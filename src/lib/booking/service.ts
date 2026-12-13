@@ -1,0 +1,116 @@
+import type { BookingState } from "@/generated/prisma/client";
+import { prisma } from "@/lib/db";
+import { isKnownSeatId, TOTAL_SEATS } from "@/lib/hall-layout";
+import { isUniqueViolation, lockSeats, readState, type SeatError } from "./common";
+
+export type BookInput = { telegramId: number; firstName: string; lastName: string; seatId: string };
+export type BookError = SeatError | "not_open" | "already_booked";
+export type BookResult = { ok: true; seatId: string } | { ok: false; error: BookError };
+
+/**
+ * Бронирование места. Гарантии:
+ *  - строка места блокируется (FOR UPDATE) — бронь и резерв одного места не пересекутся;
+ *  - уникальные индексы Booking(userId) и Booking(seatId) исключают двойные брони на уровне БД;
+ *  - повторное нажатие «Подтвердить» на то же место возвращает успех (идемпотентность).
+ */
+export async function bookSeat(input: BookInput): Promise<BookResult> {
+  if (!isKnownSeatId(input.seatId)) return { ok: false, error: "unknown_seat" };
+  const telegramId = BigInt(input.telegramId);
+
+  try {
+    return await prisma.$transaction(async (tx): Promise<BookResult> => {
+      if ((await readState(tx)) !== "OPEN") return { ok: false, error: "not_open" };
+
+      const [seat] = await lockSeats(tx, [input.seatId]);
+      if (!seat) return { ok: false, error: "unknown_seat" };
+
+      const user = await tx.user.upsert({
+        where: { telegramId },
+        create: { telegramId, firstName: input.firstName, lastName: input.lastName },
+        update: {},
+        include: { booking: true },
+      });
+      if (user.booking) {
+        return user.booking.seatId === input.seatId
+          ? { ok: true, seatId: input.seatId }
+          : { ok: false, error: "already_booked" };
+      }
+      if (seat.reserved) return { ok: false, error: "reserved" };
+      if (await tx.booking.findUnique({ where: { seatId: input.seatId } })) return { ok: false, error: "taken" };
+
+      // имя обновляем только при фактическом бронировании
+      await tx.user.update({ where: { id: user.id }, data: { firstName: input.firstName, lastName: input.lastName } });
+      await tx.booking.create({ data: { userId: user.id, seatId: input.seatId } });
+      return { ok: true, seatId: input.seatId };
+    });
+  } catch (e) {
+    if (!isUniqueViolation(e)) throw e;
+    // Гонка: параллельный запрос успел раньше. Смотрим, чем всё закончилось.
+    const user = await prisma.user.findUnique({ where: { telegramId }, include: { booking: true } });
+    if (user?.booking) {
+      return user.booking.seatId === input.seatId
+        ? { ok: true, seatId: input.seatId }
+        : { ok: false, error: "already_booked" };
+    }
+    return { ok: false, error: "taken" };
+  }
+}
+
+export type PublicSeatStatus = "free" | "taken" | "reserved" | "mine";
+
+export type PublicSeatMap = {
+  state: BookingState;
+  seats: { id: string; status: PublicSeatStatus }[];
+  counts: { total: number; free: number; taken: number; reserved: number };
+  myBooking: null | {
+    seatId: string;
+    tableNumber: number;
+    seatNumber: number;
+    firstName: string;
+    lastName: string;
+    createdAt: string;
+  };
+};
+
+/** Карта мест для участника. Чужие имена сюда не попадают — только статусы. */
+export async function getPublicSeatMap(telegramId: number): Promise<PublicSeatMap> {
+  const [state, seats, me] = await Promise.all([
+    readState(),
+    prisma.seat.findMany({
+      select: { id: true, reserved: true, booking: { select: { user: { select: { telegramId: true } } } } },
+      orderBy: { id: "asc" },
+    }),
+    prisma.user.findUnique({
+      where: { telegramId: BigInt(telegramId) },
+      select: { firstName: true, lastName: true, booking: { include: { seat: true } } },
+    }),
+  ]);
+
+  const counts = { total: TOTAL_SEATS, free: 0, taken: 0, reserved: 0 };
+  const result = seats.map((s) => {
+    let status: PublicSeatStatus = "free";
+    if (s.booking) status = s.booking.user.telegramId === BigInt(telegramId) ? "mine" : "taken";
+    else if (s.reserved) status = "reserved";
+    if (status === "free") counts.free++;
+    else if (status === "reserved") counts.reserved++;
+    else counts.taken++;
+    return { id: s.id, status };
+  });
+
+  const b = me?.booking;
+  return {
+    state,
+    seats: result,
+    counts,
+    myBooking: b
+      ? {
+          seatId: b.seatId,
+          tableNumber: b.seat.tableNumber,
+          seatNumber: b.seat.seatNumber,
+          firstName: me!.firstName,
+          lastName: me!.lastName,
+          createdAt: b.createdAt.toISOString(),
+        }
+      : null,
+  };
+}

@@ -1,0 +1,83 @@
+import { expect, type Page } from "@playwright/test";
+import pg from "pg";
+import { E2E } from "./env";
+import { SEATS, TABLES } from "../src/lib/hall-layout";
+import { signInitData } from "../src/lib/telegram/init-data";
+import { signLoginWidget } from "../src/lib/telegram/login-widget";
+
+type State = "WAITING" | "OPEN" | "CLOSED";
+
+export async function sql(query: string, params: unknown[] = []) {
+  const client = new pg.Client({ connectionString: E2E.databaseUrl });
+  await client.connect();
+  try {
+    return (await client.query(query, params)).rows;
+  } finally {
+    await client.end();
+  }
+}
+
+export async function resetDb(state: State = "OPEN") {
+  await sql(`TRUNCATE "Booking","User","Admin","AuditLog","EventSettings","Seat" RESTART IDENTITY CASCADE`);
+  const values = SEATS.map((s, i) => `($${i * 3 + 1},$${i * 3 + 2},$${i * 3 + 3})`).join(",");
+  await sql(
+    `INSERT INTO "Seat"("id","tableNumber","seatNumber") VALUES ${values}`,
+    SEATS.flatMap((s) => [s.id, s.tableNumber, s.seatNumber]),
+  );
+  await sql(`INSERT INTO "EventSettings"("id","state","updatedAt") VALUES (1,$1,now())`, [state]);
+  await sql(`INSERT INTO "Admin"("telegramId") VALUES ($1)`, [E2E.adminId]);
+}
+
+export function initData(
+  userId: number,
+  { token = E2E.botToken, ageSeconds = 30, first = "Тест", last = "Тестов" } = {},
+) {
+  const params: Record<string, string> = {
+    auth_date: String(Math.floor(Date.now() / 1000) - ageSeconds),
+    query_id: "AAE",
+    user: JSON.stringify({ id: userId, first_name: first, last_name: last }),
+  };
+  params.hash = signInitData(params, token);
+  return new URLSearchParams(params).toString();
+}
+
+export const tma = (userId: number) => ({ Authorization: `tma ${initData(userId)}` });
+
+export function loginWidget(userId: number) {
+  const data: Record<string, string> = { id: String(userId), first_name: "Admin", auth_date: String(Math.floor(Date.now() / 1000)) };
+  data.hash = signLoginWidget(data, E2E.botToken);
+  return data;
+}
+
+/** Открыть Mini App так, как это делает Telegram: initData в hash-параметре. */
+export async function openMiniApp(page: Page, userId: number, opts?: Parameters<typeof initData>[1]) {
+  await page.route("https://telegram.org/**", (r) => r.fulfill({ body: "", contentType: "text/javascript" }));
+  await page.goto(`/#tgWebAppData=${encodeURIComponent(initData(userId, opts))}`);
+}
+
+const MAP = "svg[aria-label='Схема зала']";
+
+/** Тап по точке схемы в координатах зала. */
+export async function tapHall(page: Page, x: number, y: number) {
+  const svg = page.locator(MAP);
+  const box = (await svg.boundingBox())!;
+  const [vx, vy, vw, vh] = (await svg.getAttribute("viewBox"))!.split(" ").map(Number);
+  const px = box.x + ((x - vx) / vw) * box.width;
+  const py = box.y + ((y - vy) / vh) * box.height;
+  if (await page.evaluate(() => navigator.maxTouchPoints > 0)) await page.touchscreen.tap(px, py);
+  else await page.mouse.click(px, py);
+}
+
+export async function viewBoxWidth(page: Page) {
+  return Number((await page.locator(MAP).getAttribute("viewBox"))!.split(" ")[2]);
+}
+
+/** Приблизить стол и нажать на стул. */
+export async function pickSeat(page: Page, seatId: string) {
+  const seat = SEATS.find((s) => s.id === seatId)!;
+  const table = TABLES.find((t) => t.number === seat.tableNumber)!;
+  await tapHall(page, table.x, table.y);
+  await expect.poll(() => viewBoxWidth(page)).toBeLessThan(600);
+  await page.waitForTimeout(300); // окончание анимации приближения
+  await tapHall(page, seat.x, seat.y);
+}

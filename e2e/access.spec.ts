@@ -1,0 +1,60 @@
+import { expect, test } from "@playwright/test";
+import { E2E } from "./env";
+import { openMiniApp, resetDb, tma } from "./helpers";
+
+test.beforeEach(() => resetDb("OPEN"));
+
+test("участник закрытого канала входит и видит схему", async ({ page }) => {
+  await openMiniApp(page, 101);
+  await expect(page.getByRole("heading", { name: "Рождественский вечер" })).toBeVisible();
+  await expect(page.locator("svg[aria-label='Схема зала']")).toBeVisible();
+});
+
+test("скопированная ссылка вне Telegram не открывает приложение", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Откройте через Telegram" })).toBeVisible();
+  await expect(page.locator("svg[aria-label='Схема зала']")).toHaveCount(0);
+});
+
+test("посторонний (не в канале) не получает доступ", async ({ page }) => {
+  await openMiniApp(page, E2E.outsiderId);
+  await expect(page.getByRole("heading", { name: "Нет доступа" })).toBeVisible();
+});
+
+test("поддельные авторизационные данные отклоняются", async ({ page }) => {
+  await openMiniApp(page, 101, { token: "999:forged" });
+  await expect(page.getByRole("heading", { name: "Откройте через Telegram" })).toBeVisible();
+});
+
+test("просроченная авторизация отклоняется", async ({ page }) => {
+  await openMiniApp(page, 101, { ageSeconds: 2 * 24 * 3600 });
+  await expect(page.getByRole("heading", { name: "Откройте через Telegram" })).toBeVisible();
+});
+
+test("API не отдаёт чужие персональные данные", async ({ request }) => {
+  await request.post("/api/bookings", {
+    headers: tma(201),
+    data: { seatId: "T01-S01", firstName: "Секрет", lastName: "Секретов" },
+  });
+  const res = await request.get("/api/seats", { headers: tma(202) });
+  expect(res.ok()).toBe(true);
+  const body = await res.text();
+  expect(body).not.toContain("Секрет");
+  expect(body).not.toContain("201");
+  expect(JSON.parse(body).seats.find((s: { id: string }) => s.id === "T01-S01").status).toBe("taken");
+});
+
+test("API без авторизации закрыт", async ({ request }) => {
+  expect((await request.get("/api/seats")).status()).toBe(401);
+  expect((await request.post("/api/bookings", { data: {} })).status()).toBe(401);
+  expect((await request.post("/api/bookings", { headers: tma(E2E.outsiderId), data: { seatId: "T01-S01", firstName: "А", lastName: "Б" } })).status()).toBe(403);
+});
+
+test("административное API без прав закрыто", async ({ request }) => {
+  for (const url of ["/api/admin/overview", "/api/admin/participants", "/api/admin/export?format=xlsx"]) {
+    expect((await request.get(url)).status()).toBe(401);
+  }
+  expect((await request.post("/api/admin/state", { data: { state: "OPEN" } })).status()).toBe(401);
+  // участник Mini App с валидной initData — всё равно не админ
+  expect((await request.get("/api/admin/overview", { headers: tma(E2E.adminId) })).status()).toBe(401);
+});

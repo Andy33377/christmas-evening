@@ -1,0 +1,100 @@
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { prisma } from "@/lib/db";
+import { bookSeat } from "@/lib/booking/service";
+import {
+  cancelBooking,
+  getBookingState,
+  listParticipants,
+  moveBooking,
+  reserveSeat,
+  setBookingState,
+  unreserveSeat,
+} from "@/lib/booking/admin";
+import { buildPdf, buildXlsx } from "@/lib/export";
+import ExcelJS from "exceljs";
+import { ADMIN_ID, resetDb } from "./helpers/db";
+
+beforeEach(() => resetDb("OPEN"));
+afterAll(() => prisma.$disconnect());
+
+async function book(telegramId: number, seatId: string, firstName = "Анна", lastName = "Иванова") {
+  const r = await bookSeat({ telegramId, firstName, lastName, seatId });
+  if (!r.ok) throw new Error(r.error);
+  return prisma.booking.findFirstOrThrow({ where: { seatId } });
+}
+
+describe("admin operations", () => {
+  it("opens and closes booking, with an audit trail", async () => {
+    await setBookingState(ADMIN_ID, "CLOSED");
+    expect(await getBookingState()).toBe("CLOSED");
+    await setBookingState(ADMIN_ID, "OPEN");
+    expect(await getBookingState()).toBe("OPEN");
+    expect(await prisma.auditLog.count({ where: { action: "set_state" } })).toBe(2);
+  });
+
+  it("cancels a booking and frees the seat for the same person", async () => {
+    const b = await book(1, "T01-S01");
+    expect(await cancelBooking(ADMIN_ID, b.id)).toEqual({ ok: true });
+    expect(await prisma.booking.count()).toBe(0);
+    expect((await bookSeat({ telegramId: 1, firstName: "А", lastName: "Б", seatId: "T02-S01" })).ok).toBe(true);
+  });
+
+  it("moves a participant to a free seat", async () => {
+    const b = await book(1, "T01-S01");
+    expect(await moveBooking(ADMIN_ID, b.id, "T05-S09")).toEqual({ ok: true });
+    expect((await prisma.booking.findUniqueOrThrow({ where: { id: b.id } })).seatId).toBe("T05-S09");
+  });
+
+  it("refuses to move onto an occupied or reserved seat", async () => {
+    const a = await book(1, "T01-S01");
+    await book(2, "T01-S02");
+    await reserveSeat(ADMIN_ID, "T01-S03");
+    expect(await moveBooking(ADMIN_ID, a.id, "T01-S02")).toEqual({ ok: false, error: "taken" });
+    expect(await moveBooking(ADMIN_ID, a.id, "T01-S03")).toEqual({ ok: false, error: "reserved" });
+    expect(await moveBooking(ADMIN_ID, a.id, "nope")).toEqual({ ok: false, error: "unknown_seat" });
+  });
+
+  it("reserves only free seats and can release them", async () => {
+    await book(1, "T01-S01");
+    expect(await reserveSeat(ADMIN_ID, "T01-S01")).toEqual({ ok: false, error: "taken" });
+    expect(await reserveSeat(ADMIN_ID, "T01-S02", "Семья Петровых")).toEqual({ ok: true });
+    expect((await prisma.seat.findUniqueOrThrow({ where: { id: "T01-S02" } })).reserveNote).toBe("Семья Петровых");
+    expect(await unreserveSeat(ADMIN_ID, "T01-S02")).toEqual({ ok: true });
+    expect((await prisma.seat.findUniqueOrThrow({ where: { id: "T01-S02" } })).reserved).toBe(false);
+  });
+
+  it("never lets a reserve and a booking land on the same seat at once", async () => {
+    await Promise.all([
+      reserveSeat(ADMIN_ID, "T07-S07"),
+      bookSeat({ telegramId: 5, firstName: "А", lastName: "Б", seatId: "T07-S07" }),
+    ]);
+    const seat = await prisma.seat.findUniqueOrThrow({ where: { id: "T07-S07" }, include: { booking: true } });
+    expect(seat.reserved && seat.booking).toBeFalsy();
+  });
+
+  it("searches participants by name, sorted by table and seat", async () => {
+    await book(1, "T02-S04", "Александр", "Смирнов");
+    await book(2, "T01-S07", "Иван", "Петров");
+    await book(3, "T01-S02", "Анна", "Иванова");
+    expect((await listParticipants()).map((p) => p.seatId)).toEqual(["T01-S02", "T01-S07", "T02-S04"]);
+    expect((await listParticipants("петр")).map((p) => p.lastName)).toEqual(["Петров"]);
+  });
+});
+
+describe("export", () => {
+  it("builds Excel and PDF with the required columns", async () => {
+    await book(1, "T02-S04", "Александр", "Смирнов");
+    await book(2, "T01-S07", "Иван", "Петров");
+    const rows = await listParticipants();
+
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await buildXlsx(rows)) as unknown as Parameters<typeof wb.xlsx.load>[0]);
+    const ws = wb.worksheets[0];
+    expect(ws.getRow(1).values).toEqual([undefined, "№", "Имя и фамилия", "Стол", "Место", "Дата и время бронирования"]);
+    expect(ws.getRow(2).getCell(2).value).toBe("Иван Петров");
+    expect(ws.getRow(2).getCell(3).value).toBe(1);
+
+    const pdf = await buildPdf(rows);
+    expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
+  });
+});

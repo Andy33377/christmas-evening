@@ -1,0 +1,401 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Legend, SeatMap, type SeatVisual } from "@/components/seat-map";
+import { STATE_LABEL, StateBadge } from "@/components/ui";
+import type { AdminSeat, Participant } from "@/lib/booking/admin";
+import type { BookingState } from "@/generated/prisma/enums";
+import { SEATS } from "@/lib/hall-layout";
+import { formatEventTime } from "@/lib/time";
+import { usePolling } from "@/lib/use-polling";
+
+type Overview = {
+  state: BookingState;
+  counts: { total: number; free: number; taken: number; reserved: number };
+  seats: AdminSeat[];
+};
+
+const ERRORS: Record<string, string> = {
+  taken: "Это место уже занято.",
+  reserved: "Это место зарезервировано.",
+  not_found: "Бронь не найдена — возможно, её уже отменили.",
+  unknown_seat: "Такого места нет.",
+};
+
+class Unauthorized extends Error {}
+
+async function api(path: string, init?: RequestInit) {
+  const r = await fetch(path, {
+    ...init,
+    cache: "no-store",
+    headers: init?.body ? { "Content-Type": "application/json" } : undefined,
+  });
+  if (r.status === 401) throw new Unauthorized();
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(ERRORS[body.error] ?? "Не удалось выполнить действие.");
+  return body;
+}
+
+export function AdminApp({ botUsername }: { botUsername: string }) {
+  const [authed, setAuthed] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    api("/api/admin/overview")
+      .then(() => setAuthed(true))
+      .catch(() => setAuthed(false));
+  }, []);
+
+  if (authed === null) return <p className="p-10 text-center text-stone-500">Загрузка…</p>;
+  if (!authed) return <Login botUsername={botUsername} onSuccess={() => setAuthed(true)} />;
+  return <Dashboard onLogout={() => setAuthed(false)} />;
+}
+
+function Login({ botUsername, onSuccess }: { botUsername: string; onSuccess: () => void }) {
+  const [error, setError] = useState<string | null>(null);
+
+  const widgetRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!node || node.childElementCount) return;
+      (window as unknown as { onTelegramAuth: (u: Record<string, unknown>) => void }).onTelegramAuth = async (user) => {
+        const r = await fetch("/api/admin/login", { method: "POST", body: JSON.stringify(user) });
+        if (r.ok) return onSuccess();
+        setError(r.status === 403 ? "Этот аккаунт не входит в список администраторов." : "Не удалось войти. Попробуйте ещё раз.");
+      };
+      const s = document.createElement("script");
+      s.src = "https://telegram.org/js/telegram-widget.js?22";
+      s.async = true;
+      s.setAttribute("data-telegram-login", botUsername);
+      s.setAttribute("data-size", "large");
+      s.setAttribute("data-radius", "8");
+      s.setAttribute("data-onauth", "onTelegramAuth(user)");
+      node.appendChild(s);
+    },
+    [botUsername, onSuccess],
+  );
+
+  return (
+    <main className="flex min-h-dvh items-center justify-center p-6">
+      <div className="w-full max-w-sm rounded-2xl border border-stone-200 bg-white p-8 text-center">
+        <h1 className="text-xl font-semibold">Управление рассадкой</h1>
+        <p className="mt-1 text-sm text-stone-500">Вход для администраторов</p>
+        <div ref={widgetRef} className="mt-6 flex min-h-12 justify-center" />
+        {error && <p className="mt-4 text-sm text-red-700">{error}</p>}
+      </div>
+    </main>
+  );
+}
+
+function Dashboard({ onLogout }: { onLogout: () => void }) {
+  const loadOverview = useCallback(async () => {
+    try {
+      return (await api("/api/admin/overview")) as Overview;
+    } catch (e) {
+      if (e instanceof Unauthorized) onLogout();
+      throw e;
+    }
+  }, [onLogout]);
+  const { data, offline, refresh } = usePolling(loadOverview, 5000);
+
+  const [query, setQuery] = useState("");
+  const [participants, setParticipants] = useState<Participant[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [moving, setMoving] = useState<Participant | null>(null);
+  const [note, setNote] = useState("");
+  const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // список участников перезагружаем при изменении брони или поискового запроса
+  const takenKey = data?.seats.filter((s) => s.status === "taken").map((s) => `${s.id}:${s.bookingId}`).join(",");
+  useEffect(() => {
+    const t = setTimeout(() => {
+      api(`/api/admin/participants?q=${encodeURIComponent(query)}`).then(setParticipants).catch(() => {});
+    }, 200);
+    return () => clearTimeout(t);
+  }, [query, takenKey]);
+
+  const allByseat = useMemo(() => new Map(participants.map((p) => [p.seatId, p])), [participants]);
+  const seatInfo = selected ? data?.seats.find((s) => s.id === selected) : null;
+  const seatGeo = selected ? SEATS.find((s) => s.id === selected) : null;
+
+  const statuses = useMemo(() => {
+    const m: Record<string, SeatVisual> = {};
+    data?.seats.forEach((s) => (m[s.id] = s.status));
+    if (moving) m[moving.seatId] = "mine";
+    if (selected && !moving) m[selected] = "selected";
+    return m;
+  }, [data, selected, moving]);
+
+  const titles = useMemo(() => {
+    const t: Record<string, string> = {};
+    data?.seats.forEach((s) => {
+      if (s.name) t[s.id] = s.name;
+      else if (s.note) t[s.id] = `Резерв: ${s.note}`;
+    });
+    return t;
+  }, [data]);
+
+  if (!data) return <p className="p-10 text-center text-stone-500">{offline ? "Нет соединения…" : "Загрузка…"}</p>;
+
+  const run = async (fn: () => Promise<unknown>, ok: string) => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await fn();
+      setMessage({ tone: "ok", text: ok });
+    } catch (e) {
+      if (e instanceof Unauthorized) return onLogout();
+      setMessage({ tone: "error", text: (e as Error).message });
+    } finally {
+      setBusy(false);
+      refresh();
+    }
+  };
+
+  const onSeatTap = (id: string) => {
+    const s = data.seats.find((x) => x.id === id);
+    if (moving) {
+      if (s?.status !== "free") return setMessage({ tone: "error", text: "Выберите свободное место." });
+      const m = moving;
+      setMoving(null);
+      setSelected(id);
+      return run(
+        () => api(`/api/admin/bookings/${m.bookingId}`, { method: "PATCH", body: JSON.stringify({ seatId: id }) }),
+        `${m.firstName} ${m.lastName} → ${label(id)}`,
+      );
+    }
+    setMessage(null);
+    setNote("");
+    setSelected(selected === id ? null : id);
+  };
+
+  const setState = (state: BookingState) => {
+    if (state === data.state) return;
+    if (!window.confirm(`Перевести бронирование в состояние «${STATE_LABEL[state]}»?`)) return;
+    run(() => api("/api/admin/state", { method: "POST", body: JSON.stringify({ state }) }), `Состояние: ${STATE_LABEL[state]}`);
+  };
+
+  const selectedParticipant = selected ? allByseat.get(selected) : undefined;
+
+  return (
+    <main className="mx-auto max-w-7xl p-4 lg:p-6">
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <h1 className="text-xl font-semibold tracking-tight">Управление рассадкой</h1>
+          <StateBadge state={data.state} />
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="inline-flex rounded-lg border border-stone-300 bg-white p-0.5">
+            {(["WAITING", "OPEN", "CLOSED"] as const).map((s) => (
+              <button
+                key={s}
+                onClick={() => setState(s)}
+                disabled={busy}
+                className={`rounded-md px-3 py-1.5 text-sm ${data.state === s ? "bg-stone-900 text-white" : "text-stone-600 hover:bg-stone-100"}`}
+              >
+                {STATE_LABEL[s]}
+              </button>
+            ))}
+          </div>
+          <button
+            onClick={() => fetch("/api/admin/logout", { method: "POST" }).then(onLogout)}
+            className="rounded-lg px-3 py-1.5 text-sm text-stone-500 hover:bg-stone-100"
+          >
+            Выйти
+          </button>
+        </div>
+      </header>
+
+      {offline && <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Нет соединения — данные могут быть неактуальны</p>}
+
+      <section className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Stat label="Всего мест" value={data.counts.total} />
+        <Stat label="Забронировано" value={data.counts.taken} />
+        <Stat label="Свободно" value={data.counts.free} />
+        <Stat label="Резерв" value={data.counts.reserved} />
+      </section>
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        <div className="space-y-2 lg:sticky lg:top-4 lg:self-start">
+          <div className="h-[62vh] min-h-[380px]">
+            <SeatMap statuses={statuses} onSeatTap={onSeatTap} titles={titles} focusSeatId={selected} />
+          </div>
+          <Legend />
+        </div>
+
+        <div className="space-y-4">
+          {message && (
+            <p className={`rounded-lg px-3 py-2 text-sm ${message.tone === "ok" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800"}`}>
+              {message.text}
+            </p>
+          )}
+
+          {moving ? (
+            <Panel>
+              <p className="text-sm text-stone-500">Перенос</p>
+              <p className="font-semibold">
+                {moving.firstName} {moving.lastName} · {label(moving.seatId)}
+              </p>
+              <p className="mt-1 text-sm text-stone-600">Нажмите на свободное место на схеме.</p>
+              <button onClick={() => setMoving(null)} className="mt-3 text-sm text-stone-500 underline">
+                Отмена
+              </button>
+            </Panel>
+          ) : seatInfo && seatGeo ? (
+            <Panel>
+              <p className="text-sm text-stone-500">
+                Стол {seatGeo.tableNumber} · Место {seatGeo.seatNumber}
+              </p>
+              {seatInfo.status === "taken" && (
+                <>
+                  <p className="text-lg font-semibold">{seatInfo.name}</p>
+                  {selectedParticipant && (
+                    <p className="text-sm text-stone-500">Забронировано {formatEventTime(selectedParticipant.createdAt)}</p>
+                  )}
+                  <div className="mt-3 flex gap-2">
+                    <Btn disabled={busy || !selectedParticipant} onClick={() => selectedParticipant && setMoving(selectedParticipant)}>
+                      Перенести
+                    </Btn>
+                    <Btn
+                      danger
+                      disabled={busy}
+                      onClick={() => {
+                        if (!window.confirm(`Отменить бронь: ${seatInfo.name}?`)) return;
+                        run(() => api(`/api/admin/bookings/${seatInfo.bookingId}`, { method: "DELETE" }), "Бронь отменена");
+                      }}
+                    >
+                      Отменить бронь
+                    </Btn>
+                  </div>
+                </>
+              )}
+              {seatInfo.status === "free" && (
+                <div className="mt-2 flex gap-2">
+                  <input
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    maxLength={80}
+                    placeholder="Для кого (необязательно)"
+                    className="h-10 min-w-0 flex-1 rounded-lg border border-stone-300 px-3 text-sm outline-none focus:border-stone-500"
+                  />
+                  <Btn
+                    disabled={busy}
+                    onClick={() =>
+                      run(
+                        () => api(`/api/admin/seats/${seatInfo.id}`, { method: "POST", body: JSON.stringify({ note }) }),
+                        "Место зарезервировано",
+                      )
+                    }
+                  >
+                    Зарезервировать
+                  </Btn>
+                </div>
+              )}
+              {seatInfo.status === "reserved" && (
+                <>
+                  <p className="font-semibold">Резерв{seatInfo.note ? `: ${seatInfo.note}` : ""}</p>
+                  <div className="mt-3">
+                    <Btn disabled={busy} onClick={() => run(() => api(`/api/admin/seats/${seatInfo.id}`, { method: "DELETE" }), "Резерв снят")}>
+                      Снять резерв
+                    </Btn>
+                  </div>
+                </>
+              )}
+            </Panel>
+          ) : (
+            <Panel>
+              <p className="text-sm text-stone-500">Выберите место на схеме или участника в списке.</p>
+            </Panel>
+          )}
+
+          <Panel>
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <h2 className="mr-auto font-semibold">Участники</h2>
+              <a href="/api/admin/export?format=xlsx" className="rounded-lg border border-stone-300 px-3 py-1.5 text-sm hover:bg-stone-50">
+                Excel
+              </a>
+              <a href="/api/admin/export?format=pdf" className="rounded-lg border border-stone-300 px-3 py-1.5 text-sm hover:bg-stone-50">
+                PDF
+              </a>
+            </div>
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Поиск по имени и фамилии"
+              className="mb-2 h-10 w-full rounded-lg border border-stone-300 px-3 text-sm outline-none focus:border-stone-500"
+            />
+            <div className="max-h-[50vh] overflow-auto">
+              <table className="w-full text-sm">
+                <thead className="sticky top-0 bg-white text-left text-stone-500">
+                  <tr>
+                    <th className="py-2 pr-2 font-normal">Имя и фамилия</th>
+                    <th className="py-2 pr-2 font-normal">Стол</th>
+                    <th className="py-2 pr-2 font-normal">Место</th>
+                    <th className="py-2 font-normal">Время</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {participants.map((p) => (
+                    <tr
+                      key={p.bookingId}
+                      onClick={() => {
+                        setMoving(null);
+                        setSelected(p.seatId);
+                      }}
+                      className={`cursor-pointer border-t border-stone-100 hover:bg-stone-50 ${selected === p.seatId ? "bg-amber-50" : ""}`}
+                    >
+                      <td className="py-2 pr-2">
+                        {p.firstName} {p.lastName}
+                      </td>
+                      <td className="py-2 pr-2 tabular-nums">{p.tableNumber}</td>
+                      <td className="py-2 pr-2 tabular-nums">{p.seatNumber}</td>
+                      <td className="py-2 text-stone-500 tabular-nums">{formatEventTime(p.createdAt).slice(0, -3)}</td>
+                    </tr>
+                  ))}
+                  {participants.length === 0 && (
+                    <tr>
+                      <td colSpan={4} className="py-6 text-center text-stone-400">
+                        {query ? "Никого не нашли" : "Пока нет бронирований"}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </Panel>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+function label(seatId: string) {
+  const s = SEATS.find((x) => x.id === seatId);
+  return s ? `стол ${s.tableNumber}, место ${s.seatNumber}` : seatId;
+}
+
+function Stat({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="rounded-xl border border-stone-200 bg-white px-4 py-3">
+      <p className="text-[13px] text-stone-500">{label}</p>
+      <p className="text-2xl font-semibold tabular-nums">{value}</p>
+    </div>
+  );
+}
+
+function Panel({ children }: { children: React.ReactNode }) {
+  return <section className="rounded-xl border border-stone-200 bg-white p-4">{children}</section>;
+}
+
+function Btn({ children, onClick, disabled, danger }: { children: React.ReactNode; onClick: () => void; disabled?: boolean; danger?: boolean }) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      className={`h-10 shrink-0 rounded-lg px-4 text-sm font-medium disabled:opacity-40 ${
+        danger ? "border border-red-200 text-red-700 hover:bg-red-50" : "bg-stone-900 text-white"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}

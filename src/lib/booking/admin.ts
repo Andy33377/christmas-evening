@@ -1,0 +1,159 @@
+import type { BookingState, Prisma } from "@/generated/prisma/client";
+import { prisma } from "@/lib/db";
+import { isKnownSeatId, TOTAL_SEATS } from "@/lib/hall-layout";
+import { isUniqueViolation, lockSeats, readState, type Result, type SeatError, type Tx } from "./common";
+
+function audit(tx: Tx, adminId: number, action: string, details: Prisma.InputJsonObject) {
+  return tx.auditLog.create({ data: { adminTelegramId: BigInt(adminId), action, details } });
+}
+
+export const getBookingState = () => readState();
+
+export async function setBookingState(adminId: number, state: BookingState) {
+  await prisma.$transaction(async (tx) => {
+    await tx.eventSettings.upsert({ where: { id: 1 }, create: { id: 1, state }, update: { state } });
+    await audit(tx, adminId, "set_state", { state });
+  });
+}
+
+export async function cancelBooking(adminId: number, bookingId: number): Promise<Result<"not_found">> {
+  return prisma.$transaction(async (tx) => {
+    const b = await tx.booking.findUnique({ where: { id: bookingId }, include: { user: true } });
+    if (!b) return { ok: false, error: "not_found" } as const;
+    await tx.booking.delete({ where: { id: bookingId } });
+    await audit(tx, adminId, "cancel_booking", {
+      seatId: b.seatId,
+      userTelegramId: b.user.telegramId.toString(),
+      name: `${b.user.firstName} ${b.user.lastName}`,
+    });
+    return { ok: true } as const;
+  });
+}
+
+export async function moveBooking(
+  adminId: number,
+  bookingId: number,
+  targetSeatId: string,
+): Promise<Result<SeatError | "not_found">> {
+  if (!isKnownSeatId(targetSeatId)) return { ok: false, error: "unknown_seat" };
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const b = await tx.booking.findUnique({ where: { id: bookingId } });
+      if (!b) return { ok: false, error: "not_found" } as const;
+      if (b.seatId === targetSeatId) return { ok: true } as const;
+
+      const locked = await lockSeats(tx, [b.seatId, targetSeatId]);
+      const target = locked.find((s) => s.id === targetSeatId);
+      if (!target) return { ok: false, error: "unknown_seat" } as const;
+      if (target.reserved) return { ok: false, error: "reserved" } as const;
+      if (await tx.booking.findUnique({ where: { seatId: targetSeatId } })) return { ok: false, error: "taken" } as const;
+
+      await tx.booking.update({ where: { id: bookingId }, data: { seatId: targetSeatId } });
+      await audit(tx, adminId, "move_booking", { bookingId, from: b.seatId, to: targetSeatId });
+      return { ok: true } as const;
+    });
+  } catch (e) {
+    if (isUniqueViolation(e)) return { ok: false, error: "taken" };
+    throw e;
+  }
+}
+
+export async function reserveSeat(adminId: number, seatId: string, note?: string): Promise<Result<SeatError>> {
+  if (!isKnownSeatId(seatId)) return { ok: false, error: "unknown_seat" };
+  return prisma.$transaction(async (tx) => {
+    const [seat] = await lockSeats(tx, [seatId]);
+    if (!seat) return { ok: false, error: "unknown_seat" } as const;
+    if (await tx.booking.findUnique({ where: { seatId } })) return { ok: false, error: "taken" } as const;
+    await tx.seat.update({ where: { id: seatId }, data: { reserved: true, reserveNote: note?.trim() || null } });
+    await audit(tx, adminId, "reserve_seat", { seatId, note: note ?? null });
+    return { ok: true } as const;
+  });
+}
+
+export async function unreserveSeat(adminId: number, seatId: string): Promise<Result<"unknown_seat">> {
+  if (!isKnownSeatId(seatId)) return { ok: false, error: "unknown_seat" };
+  return prisma.$transaction(async (tx) => {
+    const [seat] = await lockSeats(tx, [seatId]);
+    if (!seat) return { ok: false, error: "unknown_seat" } as const;
+    await tx.seat.update({ where: { id: seatId }, data: { reserved: false, reserveNote: null } });
+    await audit(tx, adminId, "unreserve_seat", { seatId });
+    return { ok: true } as const;
+  });
+}
+
+export type Participant = {
+  bookingId: number;
+  seatId: string;
+  tableNumber: number;
+  seatNumber: number;
+  firstName: string;
+  lastName: string;
+  telegramId: string;
+  createdAt: string;
+};
+
+export async function listParticipants(query?: string): Promise<Participant[]> {
+  const words = (query ?? "").trim().split(/\s+/).filter(Boolean).slice(0, 3);
+  const rows = await prisma.booking.findMany({
+    where: words.length
+      ? {
+          AND: words.map((w) => ({
+            OR: [
+              { user: { firstName: { contains: w, mode: "insensitive" as const } } },
+              { user: { lastName: { contains: w, mode: "insensitive" as const } } },
+            ],
+          })),
+        }
+      : undefined,
+    include: { user: true, seat: true },
+    orderBy: [{ seat: { tableNumber: "asc" } }, { seat: { seatNumber: "asc" } }],
+  });
+  return rows.map((b) => ({
+    bookingId: b.id,
+    seatId: b.seatId,
+    tableNumber: b.seat.tableNumber,
+    seatNumber: b.seat.seatNumber,
+    firstName: b.user.firstName,
+    lastName: b.user.lastName,
+    telegramId: b.user.telegramId.toString(),
+    createdAt: b.createdAt.toISOString(),
+  }));
+}
+
+export type AdminSeat = {
+  id: string;
+  status: "free" | "taken" | "reserved";
+  name?: string;
+  bookingId?: number;
+  note?: string;
+};
+
+export async function getAdminOverview() {
+  const [state, seats] = await Promise.all([
+    readState(),
+    prisma.seat.findMany({ include: { booking: { include: { user: true } } }, orderBy: { id: "asc" } }),
+  ]);
+  const counts = { total: TOTAL_SEATS, free: 0, taken: 0, reserved: 0 };
+  const result: AdminSeat[] = seats.map((s) => {
+    if (s.booking) {
+      counts.taken++;
+      return {
+        id: s.id,
+        status: "taken",
+        bookingId: s.booking.id,
+        name: `${s.booking.user.firstName} ${s.booking.user.lastName}`,
+      };
+    }
+    if (s.reserved) {
+      counts.reserved++;
+      return { id: s.id, status: "reserved", note: s.reserveNote ?? undefined };
+    }
+    counts.free++;
+    return { id: s.id, status: "free" };
+  });
+  return { state, counts, seats: result };
+}
+
+export async function isAdmin(telegramId: number): Promise<boolean> {
+  return !!(await prisma.admin.findUnique({ where: { telegramId: BigInt(telegramId) } }));
+}

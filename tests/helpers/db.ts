@@ -1,0 +1,13 @@
+import { prisma } from "@/lib/db";
+import { ensureSeats } from "@/lib/booking/seed";
+import type { BookingState } from "@/generated/prisma/client";
+
+export async function resetDb(state: BookingState = "OPEN") {
+  await prisma.$executeRawUnsafe(
+    `TRUNCATE "Booking", "User", "Admin", "AuditLog", "EventSettings", "Seat" RESTART IDENTITY CASCADE`,
+  );
+  await ensureSeats(prisma);
+  await prisma.eventSettings.create({ data: { id: 1, state } });
+}
+
+export const ADMIN_ID = 9001;

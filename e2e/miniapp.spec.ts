@@ -1,0 +1,91 @@
+import { expect, test } from "@playwright/test";
+import { openMiniApp, pickSeat, resetDb, sql, tma, viewBoxWidth } from "./helpers";
+
+const ME = 301;
+
+test.beforeEach(() => resetDb("OPEN"));
+
+test("бронирование места и сохранение после перезагрузки", async ({ page }) => {
+  await openMiniApp(page, ME, { first: "Андрей", last: "Новиков" });
+  await pickSeat(page, "T06-S02");
+  await expect(page.getByText("Стол 6 · Место 2")).toBeVisible();
+  await expect(page.getByLabel("Имя")).toHaveValue("Андрей");
+
+  await page.getByRole("button", { name: "Подтвердить бронирование" }).click();
+  await expect(page.getByText("Ваше место")).toBeVisible();
+  await expect(page.getByText("Стол 6 · Место 2")).toBeVisible();
+
+  const rows = await sql(`SELECT u."telegramId", u."firstName", s."tableNumber", s."seatNumber" FROM "Booking" b JOIN "User" u ON u.id=b."userId" JOIN "Seat" s ON s.id=b."seatId"`);
+  expect(rows).toEqual([{ telegramId: String(ME), firstName: "Андрей", tableNumber: 6, seatNumber: 2 }]);
+
+  await page.reload();
+  await expect(page.getByText("Ваше место")).toBeVisible();
+  await expect(page.getByText("Стол 6 · Место 2")).toBeVisible();
+});
+
+test("пока человек вводил имя, место заняли — понятное сообщение", async ({ page, request }) => {
+  await openMiniApp(page, ME);
+  await pickSeat(page, "T03-S05");
+  await expect(page.getByRole("button", { name: "Подтвердить бронирование" })).toBeVisible();
+
+  const other = await request.post("/api/bookings", { headers: tma(302), data: { seatId: "T03-S05", firstName: "Другой", lastName: "Человек" } });
+  expect(other.ok()).toBe(true);
+
+  await page.getByRole("button", { name: "Подтвердить бронирование" }).click();
+  await expect(page.getByText("Это место уже занято. Пожалуйста, выберите другое.")).toBeVisible();
+  await expect(page.getByText("Ваше место")).toHaveCount(0);
+});
+
+test("двойное нажатие «Подтвердить» создаёт одну бронь", async ({ page }) => {
+  await openMiniApp(page, ME);
+  await pickSeat(page, "T04-S04");
+  const button = page.getByRole("button", { name: "Подтвердить бронирование" });
+  await button.dblclick();
+  await expect(page.getByText("Ваше место")).toBeVisible();
+  expect(await sql(`SELECT count(*)::int AS n FROM "Booking"`)).toEqual([{ n: 1 }]);
+});
+
+test("до открытия рассадки выбрать место нельзя", async ({ page }) => {
+  await resetDb("WAITING");
+  await openMiniApp(page, ME);
+  await expect(page.getByText("Бронирование ещё не открыто")).toBeVisible();
+  await pickSeat(page, "T01-S01");
+  await expect(page.getByRole("button", { name: "Подтвердить бронирование" })).toHaveCount(0);
+});
+
+test("после закрытия видна схема и своё место, новых броней нет", async ({ page, request }) => {
+  await request.post("/api/bookings", { headers: tma(ME), data: { seatId: "T09-S09", firstName: "Андрей", lastName: "Новиков" } });
+  await sql(`UPDATE "EventSettings" SET state='CLOSED'`);
+  await openMiniApp(page, ME);
+  await expect(page.getByText("Ваше место")).toBeVisible();
+  await expect(page.getByText("Стол 9 · Место 9")).toBeVisible();
+  const late = await request.post("/api/bookings", { headers: tma(303), data: { seatId: "T09-S08", firstName: "А", lastName: "Б" } });
+  expect(late.status()).toBe(409);
+});
+
+test("статусы мест обновляются сами", async ({ page, request }) => {
+  await openMiniApp(page, ME);
+  await expect(page.getByText(/Свободно 144/)).toBeVisible();
+  await request.post("/api/bookings", { headers: tma(304), data: { seatId: "T12-S01", firstName: "А", lastName: "Б" } });
+  await expect(page.getByText(/Свободно 143/)).toBeVisible({ timeout: 8000 });
+});
+
+test("масштабирование схемы", async ({ page }) => {
+  await openMiniApp(page, ME);
+  const full = await viewBoxWidth(page);
+  await page.getByRole("button", { name: "Приблизить" }).click();
+  await expect.poll(() => viewBoxWidth(page)).toBeLessThan(full);
+  await page.getByRole("button", { name: "Весь зал" }).click();
+  await expect.poll(() => viewBoxWidth(page)).toBeCloseTo(full, 0);
+});
+
+test("восстановление после временной потери соединения", async ({ page, context, request }) => {
+  await openMiniApp(page, ME);
+  await expect(page.getByText(/Свободно 144/)).toBeVisible();
+  await context.setOffline(true);
+  await expect(page.getByText("Нет соединения — статусы мест могут быть неактуальны")).toBeVisible({ timeout: 10000 });
+  await request.post("/api/bookings", { headers: tma(305), data: { seatId: "T02-S02", firstName: "А", lastName: "Б" } });
+  await context.setOffline(false);
+  await expect(page.getByText(/Свободно 143/)).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText("Нет соединения — статусы мест могут быть неактуальны")).toHaveCount(0);
+});

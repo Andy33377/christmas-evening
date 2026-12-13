@@ -1,0 +1,345 @@
+"use client";
+
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { CHAIR_SIZE, HALL, SEATS, STAGE, TABLE_SIZE, TABLES } from "@/lib/hall-layout";
+
+export type SeatVisual = "free" | "taken" | "reserved" | "mine" | "selected";
+
+const FILL: Record<SeatVisual, { fill: string; stroke: string }> = {
+  free: { fill: "#dfeadb", stroke: "#86a882" },
+  selected: { fill: "#f3cd4f", stroke: "#b8921a" },
+  taken: { fill: "#d98c86", stroke: "#a85d57" },
+  mine: { fill: "#4f7fd8", stroke: "#2f5cad" },
+  reserved: { fill: "#adb1b7", stroke: "#7d8288" },
+};
+
+export const SEAT_LEGEND: { key: SeatVisual; label: string }[] = [
+  { key: "free", label: "Свободно" },
+  { key: "taken", label: "Занято" },
+  { key: "reserved", label: "Резерв" },
+  { key: "mine", label: "Моё место" },
+];
+
+type View = { cx: number; cy: number; w: number };
+
+const PAD = 30;
+const FULL: View = { cx: HALL.width / 2, cy: HALL.height / 2, w: HALL.width + PAD * 2 };
+const MIN_W = 240;
+const TABLE_VIEW_W = 330;
+/** Шире этого — стулья слишком мелкие, тап по стулу сначала приближает стол. */
+const SELECT_MAX_W = 560;
+
+type Props = {
+  statuses: Record<string, SeatVisual>;
+  onSeatTap?: (seatId: string) => void;
+  titles?: Record<string, string>;
+  focusSeatId?: string | null;
+};
+
+export function SeatMap({ statuses, onSeatTap, titles, focusSeatId }: Props) {
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [aspect, setAspect] = useState(1); // высота / ширина элемента
+  const [view, setView] = useState<View>(FULL);
+  const viewRef = useRef(view);
+  useLayoutEffect(() => {
+    viewRef.current = view;
+  }, [view]);
+  const anim = useRef<number | null>(null);
+
+  // --- размеры ---
+  useEffect(() => {
+    const el = svgRef.current!;
+    const ro = new ResizeObserver(([e]) => {
+      const { width, height } = e.contentRect;
+      if (width > 0) setAspect(height / width);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const clamp = useCallback(
+    (v: View): View => {
+      const fullW = Math.max(FULL.w, (HALL.height + PAD * 2) / aspect);
+      const w = Math.min(Math.max(v.w, MIN_W), fullW);
+      const h = w * aspect;
+      const clampAxis = (c: number, size: number, total: number) =>
+        size >= total + PAD * 2 ? total / 2 : Math.min(Math.max(c, size / 2 - PAD), total + PAD - size / 2);
+      return { w, cx: clampAxis(v.cx, w, HALL.width), cy: clampAxis(v.cy, h, HALL.height) };
+    },
+    [aspect],
+  );
+
+  const animateTo = useCallback(
+    (target: View) => {
+      if (anim.current) cancelAnimationFrame(anim.current);
+      const from = viewRef.current;
+      const to = clamp(target);
+      const start = performance.now();
+      const step = (t: number) => {
+        const k = Math.min(1, (t - start) / 220);
+        const e = 1 - (1 - k) ** 3;
+        setView({ cx: from.cx + (to.cx - from.cx) * e, cy: from.cy + (to.cy - from.cy) * e, w: from.w + (to.w - from.w) * e });
+        anim.current = k < 1 ? requestAnimationFrame(step) : null;
+      };
+      anim.current = requestAnimationFrame(step);
+    },
+    [clamp],
+  );
+
+  const zoomToTable = useCallback(
+    (tableNumber: number) => {
+      const t = TABLES.find((x) => x.number === tableNumber)!;
+      // стол целиком помещается и по ширине, и по высоте
+      animateTo({ cx: t.x, cy: t.y, w: aspect >= 1 ? TABLE_VIEW_W : TABLE_VIEW_W / aspect });
+    },
+    [animateTo, aspect],
+  );
+
+  // Показать место (например, своё) при первом появлении
+  const focused = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focusSeatId || focused.current === focusSeatId) return;
+    focused.current = focusSeatId;
+    const seat = SEATS.find((s) => s.id === focusSeatId);
+    if (seat) zoomToTable(seat.tableNumber);
+  }, [focusSeatId, zoomToTable]);
+
+  // --- жесты: перетаскивание, щипок, колесо ---
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const gesture = useRef<{
+    moved: boolean;
+    startView: View;
+    startDist: number;
+    startMid: { x: number; y: number };
+    target: Element | null;
+  } | null>(null);
+
+  const toSvg = (clientX: number, clientY: number, v: View) => {
+    const r = svgRef.current!.getBoundingClientRect();
+    const h = v.w * aspect;
+    return { x: v.cx - v.w / 2 + ((clientX - r.left) / r.width) * v.w, y: v.cy - h / 2 + ((clientY - r.top) / r.height) * h };
+  };
+
+  const startGesture = (target: Element | null) => {
+    const pts = [...pointers.current.values()];
+    const mid = pts.length === 2 ? { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 } : pts[0];
+    const dist = pts.length === 2 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : 0;
+    gesture.current = {
+      moved: gesture.current?.moved ?? false,
+      startView: viewRef.current,
+      startDist: dist,
+      startMid: mid,
+      target,
+    };
+  };
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (anim.current) cancelAnimationFrame(anim.current);
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.current.size === 1) gesture.current = null;
+    startGesture(pointers.current.size === 1 ? (e.target as Element).closest("[data-seat],[data-table]") : null);
+  };
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    if (!pointers.current.has(e.pointerId) || !gesture.current) return;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const g = gesture.current;
+    const pts = [...pointers.current.values()];
+    const r = svgRef.current!.getBoundingClientRect();
+    const sv = g.startView;
+
+    if (pts.length === 1) {
+      const dx = pts[0].x - g.startMid.x;
+      const dy = pts[0].y - g.startMid.y;
+      if (!g.moved && Math.hypot(dx, dy) < 6) return;
+      g.moved = true;
+      const k = sv.w / r.width;
+      setView(clamp({ ...sv, cx: sv.cx - dx * k, cy: sv.cy - dy * k }));
+    } else if (pts.length === 2 && g.startDist > 0) {
+      g.moved = true;
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+      const w = sv.w * (g.startDist / dist);
+      const anchor = toSvg(g.startMid.x, g.startMid.y, sv);
+      const fx = (mid.x - r.left) / r.width;
+      const fy = (mid.y - r.top) / r.height;
+      setView(clamp({ w, cx: anchor.x - (fx - 0.5) * w, cy: anchor.y - (fy - 0.5) * w * aspect }));
+    }
+  };
+
+  const onPointerUp = (e: React.PointerEvent) => {
+    pointers.current.delete(e.pointerId);
+    const g = gesture.current;
+    if (pointers.current.size > 0) {
+      startGesture(null);
+      return;
+    }
+    if (!g || g.moved || !g.target) return;
+    const seatIdAttr = g.target.getAttribute("data-seat");
+    const tableAttr = g.target.getAttribute("data-table");
+    if (seatIdAttr) {
+      if (viewRef.current.w > SELECT_MAX_W) {
+        zoomToTable(SEATS.find((s) => s.id === seatIdAttr)!.tableNumber);
+      } else {
+        onSeatTap?.(seatIdAttr);
+      }
+    } else if (tableAttr) {
+      zoomToTable(Number(tableAttr));
+    }
+  };
+
+  useEffect(() => {
+    const el = svgRef.current!;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const v = viewRef.current;
+      const factor = Math.exp(e.deltaY * 0.0015);
+      const anchor = toSvg(e.clientX, e.clientY, v);
+      const w = v.w * factor;
+      setView(clamp({ w, cx: anchor.x + (v.cx - anchor.x) * (w / v.w), cy: anchor.y + (v.cy - anchor.y) * (w / v.w) }));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clamp, aspect]);
+
+  const v = clamp(view);
+  const h = v.w * aspect;
+  const zoomedIn = v.w < FULL.w * 0.9;
+  const zoomBy = (k: number) => animateTo({ ...v, w: v.w * k });
+
+  return (
+    <div className="relative h-full w-full overflow-hidden rounded-xl border border-stone-200 bg-[#fbfbfa]">
+      <svg
+        ref={svgRef}
+        className="h-full w-full touch-none select-none"
+        viewBox={`${v.cx - v.w / 2} ${v.cy - h / 2} ${v.w} ${h}`}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        role="img"
+        aria-label="Схема зала"
+      >
+        <defs>
+          <pattern id="grid" width="65" height="65" patternUnits="userSpaceOnUse">
+            <path d="M 65 0 L 0 0 0 65" fill="none" stroke="#ecebe8" strokeWidth="1" />
+          </pattern>
+        </defs>
+        <rect x={-2000} y={-2000} width={HALL.width + 4000} height={HALL.height + 4000} fill="#fbfbfa" />
+        <rect x={0} y={0} width={HALL.width} height={HALL.height} fill="url(#grid)" stroke="#d6d4cf" strokeWidth={2} />
+
+        <rect {...STAGE} fill="#e3ebdc" stroke="#3f4a3c" strokeWidth={3} />
+        <text
+          x={STAGE.x + STAGE.width / 2}
+          y={STAGE.y + STAGE.height / 2}
+          textAnchor="middle"
+          dominantBaseline="central"
+          fontSize={40}
+          fontWeight={700}
+          letterSpacing={2}
+          fill="#3f4a3c"
+        >
+          СЦЕНА
+        </text>
+
+        {TABLES.map((t) => (
+          <g key={t.number} data-table={t.number} className="cursor-pointer">
+            <rect
+              x={t.x - TABLE_SIZE / 2}
+              y={t.y - TABLE_SIZE / 2}
+              width={TABLE_SIZE}
+              height={TABLE_SIZE}
+              fill="#fff"
+              stroke="#2b2b2b"
+              strokeWidth={3}
+            />
+            <text x={t.x} y={t.y} textAnchor="middle" dominantBaseline="central" fontSize={38} fontWeight={700} fill="#2b2b2b">
+              {String(t.number).padStart(2, "0")}
+            </text>
+          </g>
+        ))}
+
+        {SEATS.map((s) => {
+          const st = statuses[s.id] ?? "free";
+          const c = FILL[st];
+          const half = CHAIR_SIZE / 2;
+          return (
+            <g key={s.id} data-seat={s.id} className="cursor-pointer">
+              <rect x={s.x - 18} y={s.y - 18} width={36} height={36} fill="transparent" />
+              <rect
+                x={s.x - half}
+                y={s.y - half}
+                width={CHAIR_SIZE}
+                height={CHAIR_SIZE}
+                rx={4}
+                fill={c.fill}
+                stroke={c.stroke}
+                strokeWidth={st === "selected" || st === "mine" ? 2.5 : 1.5}
+              />
+              {v.w <= SELECT_MAX_W && (
+                <text
+                  x={s.x}
+                  y={s.y}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fontSize={12}
+                  fontWeight={600}
+                  fill={st === "mine" || st === "taken" ? "#fff" : "#3a3a3a"}
+                  pointerEvents="none"
+                >
+                  {s.seatNumber}
+                </text>
+              )}
+              {titles?.[s.id] && <title>{titles[s.id]}</title>}
+            </g>
+          );
+        })}
+      </svg>
+
+      <div className="absolute right-2 top-2 flex flex-col gap-1.5">
+        <MapButton label="Приблизить" onClick={() => zoomBy(0.7)}>+</MapButton>
+        <MapButton label="Отдалить" onClick={() => zoomBy(1.4)}>−</MapButton>
+      </div>
+      {zoomedIn && (
+        <button
+          type="button"
+          onClick={() => animateTo(FULL)}
+          className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full border border-stone-300 bg-white/95 px-4 py-1.5 text-sm font-medium text-stone-700 shadow-sm active:bg-stone-100"
+        >
+          Весь зал
+        </button>
+      )}
+    </div>
+  );
+}
+
+function MapButton({ children, label, onClick }: { children: React.ReactNode; label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={onClick}
+      className="flex h-9 w-9 items-center justify-center rounded-lg border border-stone-300 bg-white/95 text-lg leading-none text-stone-700 shadow-sm active:bg-stone-100"
+    >
+      {children}
+    </button>
+  );
+}
+
+export function Legend() {
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[13px] text-stone-600">
+      {SEAT_LEGEND.map((l) => (
+        <span key={l.key} className="inline-flex items-center gap-1.5">
+          <span
+            className="inline-block h-3 w-3 rounded-[3px] border"
+            style={{ background: FILL[l.key].fill, borderColor: FILL[l.key].stroke }}
+          />
+          {l.label}
+        </span>
+      ))}
+    </div>
+  );
+}

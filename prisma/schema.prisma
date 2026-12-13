@@ -1,0 +1,66 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum BookingState {
+  WAITING
+  OPEN
+  CLOSED
+}
+
+model User {
+  id         Int      @id @default(autoincrement())
+  telegramId BigInt   @unique
+  firstName  String
+  lastName   String
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  booking    Booking?
+}
+
+model Admin {
+  telegramId BigInt   @id
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+}
+
+/// Места генерируются из src/lib/hall-layout.ts (npm run db:seed).
+model Seat {
+  id          String   @id // "T06-S05"
+  tableNumber Int
+  seatNumber  Int
+  reserved    Boolean  @default(false)
+  reserveNote String?
+  booking     Booking?
+
+  @@unique([tableNumber, seatNumber])
+}
+
+/// Одна строка = одна активная бронь. Отмена удаляет строку, история — в AuditLog.
+model Booking {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @unique
+  seatId    String   @unique
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  seat      Seat     @relation(fields: [seatId], references: [id], onDelete: Restrict)
+}
+
+model EventSettings {
+  id        Int          @id @default(1)
+  state     BookingState @default(WAITING)
+  updatedAt DateTime     @updatedAt @db.Timestamptz(3)
+}
+
+model AuditLog {
+  id              Int      @id @default(autoincrement())
+  adminTelegramId BigInt
+  action          String
+  details         Json
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([createdAt])
+}

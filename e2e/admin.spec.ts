@@ -1,0 +1,112 @@
+import { expect, test, type Page } from "@playwright/test";
+import ExcelJS from "exceljs";
+import { E2E } from "./env";
+import { loginWidget, resetDb, sql, tma } from "./helpers";
+
+async function book(page: Page, userId: number, seatId: string, firstName: string, lastName: string) {
+  const r = await page.request.post("/api/bookings", { headers: tma(userId), data: { seatId, firstName, lastName } });
+  expect(r.ok()).toBe(true);
+}
+
+async function login(page: Page) {
+  expect((await page.request.post("/api/admin/login", { data: loginWidget(E2E.adminId) })).status()).toBe(200);
+  await page.goto("/admin");
+  await expect(page.getByRole("heading", { name: "Управление рассадкой" })).toBeVisible();
+}
+
+test.beforeEach(async ({ page }) => {
+  await resetDb("OPEN");
+  await page.route("https://telegram.org/**", (r) => r.fulfill({ body: "", contentType: "text/javascript" }));
+  page.on("dialog", (d) => d.accept());
+});
+
+test("без входа — экран авторизации", async ({ page }) => {
+  await page.goto("/admin");
+  await expect(page.getByText("Вход для администраторов")).toBeVisible();
+});
+
+test("не-администратор не может войти, подделка подписи — тоже", async ({ request }) => {
+  expect((await request.post("/api/admin/login", { data: loginWidget(12345) })).status()).toBe(403);
+  expect((await request.post("/api/admin/login", { data: { ...loginWidget(E2E.adminId), id: "1" } })).status()).toBe(401);
+});
+
+test("открытие и закрытие рассадки", async ({ page }) => {
+  await login(page);
+  await page.getByRole("button", { name: "Закрыто", exact: true }).click();
+  await expect(page.getByText("Состояние: Закрыто")).toBeVisible();
+  expect(await sql(`SELECT state FROM "EventSettings"`)).toEqual([{ state: "CLOSED" }]);
+  await page.getByRole("button", { name: "Открыто", exact: true }).click();
+  await expect(page.getByText("Состояние: Открыто")).toBeVisible();
+});
+
+test("отмена бронирования", async ({ page }) => {
+  await book(page, 401, "T02-S04", "Иван", "Петров");
+  await login(page);
+  await page.getByRole("cell", { name: "Иван Петров" }).click();
+  await page.getByRole("button", { name: "Отменить бронь" }).click();
+  await expect(page.getByText("Бронь отменена")).toBeVisible();
+  await expect(page.getByText("Пока нет бронирований")).toBeVisible();
+  expect(await sql(`SELECT action FROM "AuditLog"`)).toEqual([{ action: "cancel_booking" }]);
+});
+
+test("перенос участника и запрет переноса на занятое место", async ({ page }) => {
+  await book(page, 401, "T06-S02", "Иван", "Петров");
+  await book(page, 402, "T06-S03", "Анна", "Иванова");
+  await login(page);
+
+  // перенос через API на занятое место — отказ
+  const bookingId = (await sql(`SELECT id FROM "Booking" WHERE "seatId"='T06-S02'`))[0].id;
+  expect((await page.request.patch(`/api/admin/bookings/${bookingId}`, { data: { seatId: "T06-S03" } })).status()).toBe(409);
+
+  // перенос через интерфейс на свободное место
+  await page.getByRole("cell", { name: "Иван Петров" }).click();
+  await page.getByRole("button", { name: "Перенести" }).click();
+  await expect(page.getByText("Нажмите на свободное место на схеме.")).toBeVisible();
+  await page.locator("[data-seat='T06-S04'] rect").last().click();
+  await expect(page.getByText("Иван Петров → стол 6, место 4")).toBeVisible();
+  expect(await sql(`SELECT "seatId" FROM "Booking" WHERE id=$1`, [bookingId])).toEqual([{ seatId: "T06-S04" }]);
+});
+
+test("резервирование и снятие резерва", async ({ page }) => {
+  await login(page);
+  // через API надёжнее, чем целиться в стул на общей схеме; кнопки проверяем ниже
+  expect((await page.request.post("/api/admin/seats/T05-S12", { data: { note: "Семья Петровых" } })).ok()).toBe(true);
+  await expect(page.getByText("Резерв", { exact: true }).locator("..").getByText("1")).toBeVisible({ timeout: 8000 });
+
+  const res = await page.request.post("/api/bookings", { headers: tma(403), data: { seatId: "T05-S12", firstName: "А", lastName: "Б" } });
+  expect(res.status()).toBe(409);
+
+  await page.locator("[data-table='5']").click();
+  await page.waitForTimeout(400);
+  await page.locator("[data-seat='T05-S12'] rect").last().click();
+  await expect(page.locator("p", { hasText: "Резерв: Семья Петровых" })).toBeVisible();
+  await page.getByRole("button", { name: "Снять резерв" }).click();
+  await expect(page.getByText("Резерв снят")).toBeVisible();
+  expect(await sql(`SELECT reserved FROM "Seat" WHERE id='T05-S12'`)).toEqual([{ reserved: false }]);
+});
+
+test("поиск участников", async ({ page }) => {
+  await book(page, 401, "T01-S01", "Иван", "Петров");
+  await book(page, 402, "T01-S02", "Анна", "Иванова");
+  await login(page);
+  await page.getByPlaceholder("Поиск по имени и фамилии").fill("петр");
+  await expect(page.getByRole("cell", { name: "Иван Петров" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Анна Иванова" })).toHaveCount(0);
+});
+
+test("корректный экспорт Excel и PDF", async ({ page }) => {
+  await book(page, 401, "T02-S04", "Александр", "Смирнов");
+  await book(page, 402, "T01-S07", "Иван", "Петров");
+  await login(page);
+
+  const [xlsx] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Excel" }).click()]);
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.readFile((await xlsx.path())!);
+  const ws = wb.worksheets[0];
+  expect(ws.rowCount).toBe(3);
+  expect(ws.getRow(2).getCell(2).value).toBe("Иван Петров"); // сортировка по столу
+  expect(ws.getRow(3).getCell(3).value).toBe(2);
+
+  const [pdf] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "PDF" }).click()]);
+  expect(pdf.suggestedFilename()).toMatch(/\.pdf$/);
+});
