@@ -1,30 +1,17 @@
 import { listParticipants } from "@/lib/booking/admin";
 import { adminRoute } from "@/lib/admin-route";
-import { buildPdf, buildXlsx } from "@/lib/export";
+import { buildExport, type ExportFormat } from "@/lib/export";
 import { fail } from "@/lib/http";
 
 export const GET = adminRoute(async (req) => {
   const format = req.nextUrl.searchParams.get("format");
-  const rows = await listParticipants();
-  const date = new Date().toISOString().slice(0, 10);
-
-  if (format === "xlsx") {
-    return new Response(new Uint8Array(await buildXlsx(rows)), {
-      headers: {
-        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "Content-Disposition": `attachment; filename="seating-${date}.xlsx"`,
-        "Cache-Control": "no-store",
-      },
-    });
-  }
-  if (format === "pdf") {
-    return new Response(new Uint8Array(await buildPdf(rows)), {
-      headers: {
-        "Content-Type": "application/pdf",
-        "Content-Disposition": `attachment; filename="seating-${date}.pdf"`,
-        "Cache-Control": "no-store",
-      },
-    });
-  }
-  return fail(400, "invalid_format");
+  if (format !== "xlsx" && format !== "pdf") return fail(400, "invalid_format");
+  const file = await buildExport(format as ExportFormat, await listParticipants());
+  return new Response(new Uint8Array(file.data), {
+    headers: {
+      "Content-Type": file.contentType,
+      "Content-Disposition": `attachment; filename="${file.filename}"`,
+      "Cache-Control": "no-store",
+    },
+  });
 });

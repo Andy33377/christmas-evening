@@ -13,9 +13,9 @@ export default defineConfig({
   reporter: process.env.CI ? "github" : "list",
   use: { baseURL: E2E.baseURL, trace: "retain-on-failure" },
   projects: [
-    { name: "iphone", use: { ...devices["iPhone 13"], browserName: "chromium" }, testMatch: /miniapp|access/ },
+    { name: "iphone", use: { ...devices["iPhone 13"], browserName: "chromium" }, testMatch: /miniapp|access|admin-telegram/ },
     { name: "android", use: { ...devices["Pixel 7"] }, testMatch: /miniapp/ },
-    { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1400, height: 900 } }, testMatch: /admin/ },
+    { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1400, height: 900 } }, testMatch: /admin\.spec/ },
   ],
   webServer: [
     { command: "npx tsx e2e/telegram-stub.ts", port: E2E.stubPort, reuseExistingServer: !process.env.CI },

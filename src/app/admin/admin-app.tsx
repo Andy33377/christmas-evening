@@ -8,6 +8,7 @@ import type { BookingState } from "@/generated/prisma/enums";
 import { SEATS } from "@/lib/hall-layout";
 import { formatEventTime } from "@/lib/time";
 import { usePolling } from "@/lib/use-polling";
+import { confirmAction, getInitData, getWebApp } from "@/lib/telegram/webapp-client";
 
 type Overview = {
   state: BookingState;
@@ -20,16 +21,21 @@ const ERRORS: Record<string, string> = {
   reserved: "Это место зарезервировано.",
   not_found: "Бронь не найдена — возможно, её уже отменили.",
   unknown_seat: "Такого места нет.",
+  bot_blocked: "Откройте чат с ботом и нажмите «Запустить», затем повторите.",
+  send_failed: "Telegram не принял файл. Попробуйте ещё раз.",
 };
 
 class Unauthorized extends Error {}
 
+/** Админка открыта внутри Telegram — авторизация по initData, без входа через сайт. */
+const inTelegram = () => !!getInitData();
+
 async function api(path: string, init?: RequestInit) {
-  const r = await fetch(path, {
-    ...init,
-    cache: "no-store",
-    headers: init?.body ? { "Content-Type": "application/json" } : undefined,
-  });
+  const headers = new Headers();
+  if (init?.body) headers.set("Content-Type", "application/json");
+  const initData = getInitData();
+  if (initData) headers.set("Authorization", `tma ${initData}`);
+  const r = await fetch(path, { ...init, cache: "no-store", headers });
   if (r.status === 401) throw new Unauthorized();
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(ERRORS[body.error] ?? "Не удалось выполнить действие.");
@@ -40,12 +46,23 @@ export function AdminApp({ botUsername }: { botUsername: string }) {
   const [authed, setAuthed] = useState<boolean | null>(null);
 
   useEffect(() => {
+    const wa = getWebApp();
+    wa?.ready();
+    wa?.expand();
     api("/api/admin/overview")
       .then(() => setAuthed(true))
       .catch(() => setAuthed(false));
   }, []);
 
   if (authed === null) return <p className="p-10 text-center text-stone-500">Загрузка…</p>;
+  if (!authed && inTelegram()) {
+    return (
+      <main className="flex min-h-dvh flex-col items-center justify-center gap-2 px-8 text-center">
+        <h1 className="text-lg font-semibold">Нет прав администратора</h1>
+        <p className="max-w-xs text-sm text-stone-500">Этот Telegram-аккаунт не входит в список администраторов.</p>
+      </main>
+    );
+  }
   if (!authed) return <Login botUsername={botUsername} onSuccess={() => setAuthed(true)} />;
   return <Dashboard onLogout={() => setAuthed(false)} />;
 }
@@ -168,9 +185,9 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
     setSelected(selected === id ? null : id);
   };
 
-  const setState = (state: BookingState) => {
+  const setState = async (state: BookingState) => {
     if (state === data.state) return;
-    if (!window.confirm(`Перевести бронирование в состояние «${STATE_LABEL[state]}»?`)) return;
+    if (!(await confirmAction(`Перевести бронирование в состояние «${STATE_LABEL[state]}»?`))) return;
     run(() => api("/api/admin/state", { method: "POST", body: JSON.stringify({ state }) }), `Состояние: ${STATE_LABEL[state]}`);
   };
 
@@ -196,12 +213,12 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
               </button>
             ))}
           </div>
-          <button
+          {!inTelegram() && <button
             onClick={() => fetch("/api/admin/logout", { method: "POST" }).then(onLogout)}
             className="rounded-lg px-3 py-1.5 text-sm text-stone-500 hover:bg-stone-100"
           >
             Выйти
-          </button>
+          </button>}
         </div>
       </header>
 
@@ -258,8 +275,8 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
                     <Btn
                       danger
                       disabled={busy}
-                      onClick={() => {
-                        if (!window.confirm(`Отменить бронь: ${seatInfo.name}?`)) return;
+                      onClick={async () => {
+                        if (!(await confirmAction(`Отменить бронь: ${seatInfo.name}?`))) return;
                         run(() => api(`/api/admin/bookings/${seatInfo.bookingId}`, { method: "DELETE" }), "Бронь отменена");
                       }}
                     >
@@ -310,12 +327,31 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
           <Panel>
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <h2 className="mr-auto font-semibold">Участники</h2>
-              <a href="/api/admin/export?format=xlsx" className="rounded-lg border border-stone-300 px-3 py-1.5 text-sm hover:bg-stone-50">
-                Excel
-              </a>
-              <a href="/api/admin/export?format=pdf" className="rounded-lg border border-stone-300 px-3 py-1.5 text-sm hover:bg-stone-50">
-                PDF
-              </a>
+              {(["xlsx", "pdf"] as const).map((format) =>
+                inTelegram() ? (
+                  <button
+                    key={format}
+                    disabled={busy}
+                    onClick={() =>
+                      run(
+                        () => api("/api/admin/export/send", { method: "POST", body: JSON.stringify({ format }) }),
+                        "Файл отправлен вам в чат с ботом",
+                      )
+                    }
+                    className="rounded-lg border border-stone-300 px-3 py-1.5 text-sm hover:bg-stone-50 disabled:opacity-40"
+                  >
+                    {format === "xlsx" ? "Excel" : "PDF"}
+                  </button>
+                ) : (
+                  <a
+                    key={format}
+                    href={`/api/admin/export?format=${format}`}
+                    className="rounded-lg border border-stone-300 px-3 py-1.5 text-sm hover:bg-stone-50"
+                  >
+                    {format === "xlsx" ? "Excel" : "PDF"}
+                  </a>
+                ),
+              )}
             </div>
             <input
               value={query}

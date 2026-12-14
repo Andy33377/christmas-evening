@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Legend, SeatMap, type SeatVisual } from "@/components/seat-map";
 import { StateBadge } from "@/components/ui";
 import type { PublicSeatMap } from "@/lib/booking/service";
 import { SEATS } from "@/lib/hall-layout";
 import { formatEventTime } from "@/lib/time";
-import { getInitData, getWebApp, tmaFetch } from "@/lib/telegram/webapp-client";
+import { getInitData, getStartParam, getWebApp, tmaFetch } from "@/lib/telegram/webapp-client";
 import { usePolling } from "@/lib/use-polling";
 
 type Access =
@@ -29,12 +30,20 @@ const BOOK_ERRORS: Record<string, string> = {
 
 export function MiniApp() {
   const [access, setAccess] = useState<Access>({ kind: "loading" });
+  const router = useRouter();
 
   useEffect(() => {
     const wa = getWebApp();
     wa?.ready();
     wa?.expand();
     wa?.disableVerticalSwipes?.();
+
+    // Ссылка для администраторов: t.me/<бот>/seats?startapp=admin
+    if (getStartParam() === "admin") {
+      getInitData(); // сохранить initData до перехода
+      router.replace("/admin");
+      return;
+    }
 
     (async () => {
       const res = await tmaFetch("/api/me").catch(() => null);
@@ -54,7 +63,7 @@ export function MiniApp() {
       if (res.status === 403) return setAccess({ kind: "error", title: "Нет доступа", text: "Приложение доступно только участникам закрытого канала." });
       setAccess({ kind: "error", title: "Не удалось проверить доступ", text: "Telegram временно недоступен. Попробуйте через минуту." });
     })();
-  }, []);
+  }, [router]);
 
   if (access.kind === "loading") return <Centered title="Загрузка…" />;
   if (access.kind === "error") return <Centered title={access.title} text={access.text} />;

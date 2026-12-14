@@ -32,9 +32,13 @@ export async function getMembership(user: TelegramUser): Promise<MembershipResul
   return checkChannelMembership(user.id, { botToken: env.botToken, channelId: env.channelId, apiBase: env.telegramApiBase });
 }
 
-/** Администратор: подписанная cookie + проверка по таблице Admin на каждом запросе. */
+/**
+ * Администратор: подписанная cookie (вход через сайт) или initData Telegram (админка открыта
+ * внутри Telegram). В обоих случаях Telegram ID проверяется по таблице Admin на каждом запросе.
+ */
 export async function getAdminId(req: NextRequest): Promise<number | null> {
-  const id = verifySessionToken(req.cookies.get(SESSION_COOKIE)?.value, env.sessionSecret);
+  let id = verifySessionToken(req.cookies.get(SESSION_COOKIE)?.value, env.sessionSecret);
+  if (!id && req.headers.get("authorization")?.startsWith("tma ")) id = getMiniAppUser(req)?.id ?? null;
   if (!id) return null;
   return (await isAdmin(id)) ? id : null;
 }

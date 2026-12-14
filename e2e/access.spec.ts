@@ -55,6 +55,6 @@ test("административное API без прав закрыто", asyn
     expect((await request.get(url)).status()).toBe(401);
   }
   expect((await request.post("/api/admin/state", { data: { state: "OPEN" } })).status()).toBe(401);
-  // участник Mini App с валидной initData — всё равно не админ
-  expect((await request.get("/api/admin/overview", { headers: tma(E2E.adminId) })).status()).toBe(401);
+  // участник Mini App с валидной initData, но не из списка админов
+  expect((await request.get("/api/admin/overview", { headers: tma(101) })).status()).toBe(401);
 });

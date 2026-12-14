@@ -70,3 +70,16 @@ export function buildPdf(participants: Participant[]): Promise<Buffer> {
     doc.end();
   });
 }
+
+export type ExportFormat = "xlsx" | "pdf";
+
+export async function buildExport(format: ExportFormat, participants: Participant[]) {
+  const date = new Date().toISOString().slice(0, 10);
+  return format === "xlsx"
+    ? {
+        data: await buildXlsx(participants),
+        filename: `seating-${date}.xlsx`,
+        contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      }
+    : { data: await buildPdf(participants), filename: `seating-${date}.pdf`, contentType: "application/pdf" };
+}

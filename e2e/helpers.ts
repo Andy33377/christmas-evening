@@ -30,13 +30,14 @@ export async function resetDb(state: State = "OPEN") {
 
 export function initData(
   userId: number,
-  { token = E2E.botToken, ageSeconds = 30, first = "Тест", last = "Тестов" } = {},
+  { token = E2E.botToken, ageSeconds = 30, first = "Тест", last = "Тестов", startParam = "" } = {},
 ) {
   const params: Record<string, string> = {
     auth_date: String(Math.floor(Date.now() / 1000) - ageSeconds),
     query_id: "AAE",
     user: JSON.stringify({ id: userId, first_name: first, last_name: last }),
   };
+  if (startParam) params.start_param = startParam;
   params.hash = signInitData(params, token);
   return new URLSearchParams(params).toString();
 }
@@ -52,7 +53,8 @@ export function loginWidget(userId: number) {
 /** Открыть Mini App так, как это делает Telegram: initData в hash-параметре. */
 export async function openMiniApp(page: Page, userId: number, opts?: Parameters<typeof initData>[1]) {
   await page.route("https://telegram.org/**", (r) => r.fulfill({ body: "", contentType: "text/javascript" }));
-  await page.goto(`/#tgWebAppData=${encodeURIComponent(initData(userId, opts))}`);
+  const start = opts?.startParam ? `&tgWebAppStartParam=${opts.startParam}` : "";
+  await page.goto(`/#tgWebAppData=${encodeURIComponent(initData(userId, opts))}${start}`);
 }
 
 const MAP = "svg[aria-label='Схема зала']";
