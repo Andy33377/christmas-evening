@@ -132,3 +132,18 @@ test("корректный экспорт Excel и PDF", async ({ page }) => {
   const [pdf] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "PDF" }).click()]);
   expect(pdf.suggestedFilename()).toMatch(/\.pdf$/);
 });
+
+test("публикация поста в канал с кнопкой и открытием бронирования", async ({ page }) => {
+  await sql(`UPDATE "EventSettings" SET state='WAITING'`);
+  await login(page);
+  await expect(page.getByLabel("Текст поста")).toHaveValue(/Рождественский вечер/);
+  await page.getByLabel("Текст поста").fill("Рождественский вечер — выбор мест открыт!");
+  await page.getByRole("button", { name: "Опубликовать в канал" }).click();
+
+  await expect(page.getByText("Пост опубликован в канале")).toBeVisible();
+  await expect(page.getByText(/^Опубликован /)).toBeVisible();
+  expect(await sql(`SELECT state FROM "EventSettings"`)).toEqual([{ state: "OPEN" }]);
+  expect(await sql(`SELECT details->>'text' AS text FROM "AuditLog" WHERE action='channel_post'`)).toEqual([
+    { text: "Рождественский вечер — выбор мест открыт!" },
+  ]);
+});

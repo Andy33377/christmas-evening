@@ -328,10 +328,10 @@ function MapButton({ children, label, onClick }: { children: React.ReactNode; la
   );
 }
 
-export function Legend() {
+export function Legend({ admin = false }: { admin?: boolean }) {
   return (
     <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[13px] text-stone-600">
-      {SEAT_LEGEND.map((l) => (
+      {SEAT_LEGEND.filter((l) => !admin || l.key !== "mine").map((l) => (
         <span key={l.key} className="inline-flex items-center gap-1.5">
           <span
             className="inline-block h-3 w-3 rounded-[3px] border"

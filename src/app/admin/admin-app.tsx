@@ -10,6 +10,7 @@ import { SEATS } from "@/lib/hall-layout";
 import { formatEventTime } from "@/lib/time";
 import { usePolling } from "@/lib/use-polling";
 import { confirmAction, getInitData, getWebApp } from "@/lib/telegram/webapp-client";
+import { DEFAULT_POST_TEXT, POST_BUTTON_TEXT } from "@/lib/channel-post-text";
 
 type Overview = {
   state: BookingState;
@@ -23,6 +24,8 @@ const ERRORS: Record<string, string> = {
   not_found: "Бронь не найдена — возможно, её уже отменили.",
   unknown_seat: "Такого места нет.",
   bot_blocked: "Откройте чат с ботом и нажмите «Запустить», затем повторите.",
+  channel_not_set: "Не задан ID канала (TELEGRAM_CHANNEL_ID в Vercel).",
+  bot_no_rights: "Бот не может публиковать в канал: дайте ему право «Публикация сообщений».",
   send_failed: "Telegram не принял файл. Попробуйте ещё раз.",
 };
 
@@ -281,7 +284,7 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
           <div className="h-[62vh] min-h-[380px]">
             <SeatMap statuses={statuses} onSeatTap={onSeatTap} titles={titles} focusSeatId={selected} />
           </div>
-          <Legend />
+          <Legend admin />
         </div>
 
         <div className="space-y-4">
@@ -443,9 +446,75 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
               </table>
             </div>
           </Panel>
+          <ChannelPostPanel state={data.state} onDone={refresh} />
         </div>
       </div>
     </main>
+  );
+}
+
+function ChannelPostPanel({ state, onDone }: { state: BookingState; onDone: () => void }) {
+  const [text, setText] = useState(DEFAULT_POST_TEXT);
+  const [openBooking, setOpenBooking] = useState(true);
+  const [lastPostAt, setLastPostAt] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+
+  useEffect(() => {
+    api("/api/admin/channel-post").then((r) => setLastPostAt(r.lastPostAt)).catch(() => {});
+  }, []);
+
+  const publish = async () => {
+    const extra = openBooking && state !== "OPEN" ? " и откроет бронирование" : "";
+    const again = lastPostAt ? `\nПост уже публиковался ${formatEventTime(lastPostAt)}.` : "";
+    if (!(await confirmAction(`Бот опубликует пост в канал${extra}. Продолжить?${again}`))) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      await api("/api/admin/channel-post", { method: "POST", body: JSON.stringify({ text, openBooking }) });
+      setLastPostAt(new Date().toISOString());
+      setMessage({ tone: "ok", text: "Пост опубликован в канале" });
+    } catch (e) {
+      setMessage({ tone: "error", text: (e as Error).message });
+    } finally {
+      setBusy(false);
+      onDone();
+    }
+  };
+
+  return (
+    <Panel>
+      <div className="mb-3 flex items-baseline justify-between gap-2">
+        <h2 className="font-semibold">Пост в канал</h2>
+        {lastPostAt && <span className="text-[12px] text-stone-500">Опубликован {formatEventTime(lastPostAt).slice(0, -3)}</span>}
+      </div>
+      <textarea
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        maxLength={3000}
+        rows={7}
+        aria-label="Текст поста"
+        className="w-full resize-y rounded-lg border border-stone-300 p-3 text-sm leading-relaxed outline-none focus:border-stone-500"
+      />
+      <div className="mt-2 rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 text-center text-sm font-medium text-stone-700">
+        {POST_BUTTON_TEXT}
+      </div>
+      <p className="mt-1 text-center text-[12px] text-stone-400">Кнопка под постом откроет схему зала</p>
+      <label className="mt-3 flex items-center gap-2 text-sm text-stone-700">
+        <input type="checkbox" checked={openBooking} onChange={(e) => setOpenBooking(e.target.checked)} className="h-4 w-4" />
+        Сразу открыть бронирование
+      </label>
+      {message && (
+        <p className={`mt-3 rounded-lg px-3 py-2 text-sm ${message.tone === "ok" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800"}`}>
+          {message.text}
+        </p>
+      )}
+      <div className="mt-3">
+        <Btn onClick={publish} disabled={busy || !text.trim()}>
+          {busy ? "Публикуем…" : "Опубликовать в канал"}
+        </Btn>
+      </div>
+    </Panel>
   );
 }
 
