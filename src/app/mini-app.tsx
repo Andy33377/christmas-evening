@@ -12,6 +12,7 @@ import { usePolling } from "@/lib/use-polling";
 
 type Access =
   | { kind: "loading" }
+  | { kind: "checking" }
   | { kind: "error"; title: string; text: string }
   | { kind: "ready"; firstName: string; lastName: string };
 
@@ -46,7 +47,14 @@ export function MiniApp() {
     }
 
     (async () => {
-      const res = await tmaFetch("/api/me").catch(() => null);
+      // При наплыве Telegram может попросить подождать — переспрашиваем сами, человек видит «Проверяем доступ…»
+      let res: Response | null = null;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        res = await tmaFetch("/api/me").catch(() => null);
+        if (res && res.status !== 503) break;
+        if (attempt === 0) setAccess({ kind: "checking" });
+        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+      }
       if (!res) return setAccess({ kind: "error", title: "Нет соединения", text: "Проверьте интернет и откройте приложение снова." });
       if (res.ok) {
         const me = await res.json();
@@ -66,6 +74,7 @@ export function MiniApp() {
   }, [router]);
 
   if (access.kind === "loading") return <Centered title="Загрузка…" />;
+  if (access.kind === "checking") return <Centered title="Проверяем доступ…" text="Сейчас много желающих, это займёт несколько секунд." />;
   if (access.kind === "error") return <Centered title={access.title} text={access.text} />;
   return <Booking defaultFirst={access.firstName} defaultLast={access.lastName} />;
 }

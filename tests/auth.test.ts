@@ -1,8 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { InitDataError, signInitData, validateInitData } from "@/lib/telegram/init-data";
 import { isValidWebhookSecret, webhookSecret } from "@/lib/telegram/bot-api";
 import { createSessionToken, verifySessionToken } from "@/lib/session";
-import { checkChannelMembership } from "@/lib/telegram/membership";
+import { checkChannelMembership, clearMembershipCache, MEMBER_CACHE_MS } from "@/lib/telegram/membership";
 
 const TOKEN = "123456:TEST-bot-token";
 const NOW = 1_766_700_000_000; // мс
@@ -63,23 +63,59 @@ describe("admin session", () => {
 
 describe("channel membership", () => {
   const reply = (body: unknown) => vi.fn(async () => new Response(JSON.stringify(body))) as unknown as typeof fetch;
-  const opts = (fetchImpl: typeof fetch) => ({ botToken: TOKEN, channelId: "-100123", fetchImpl });
+  const noSleep = vi.fn(async () => {});
+  const opts = (fetchImpl: typeof fetch, extra = {}) => ({ botToken: TOKEN, channelId: "-100123", fetchImpl, sleep: noSleep, ...extra });
+
+  beforeEach(() => {
+    clearMembershipCache();
+    noSleep.mockClear();
+  });
 
   it("member and admins pass", async () => {
-    for (const status of ["member", "administrator", "creator"]) {
-      expect(await checkChannelMembership(1, opts(reply({ ok: true, result: { status } })))).toBe("member");
+    for (const [id, status] of [[1, "member"], [2, "administrator"], [3, "creator"]] as const) {
+      expect(await checkChannelMembership(id, opts(reply({ ok: true, result: { status } })))).toBe("member");
     }
   });
 
   it("left / kicked are rejected", async () => {
-    expect(await checkChannelMembership(1, opts(reply({ ok: true, result: { status: "left" } })))).toBe("not_member");
-    expect(await checkChannelMembership(1, opts(reply({ ok: true, result: { status: "kicked" } })))).toBe("not_member");
+    expect(await checkChannelMembership(4, opts(reply({ ok: true, result: { status: "left" } })))).toBe("not_member");
+    expect(await checkChannelMembership(5, opts(reply({ ok: true, result: { status: "kicked" } })))).toBe("not_member");
   });
 
-  it("network failure is 'unavailable'", async () => {
+  it("network failure is 'unavailable' after retries", async () => {
     const failing = vi.fn(async () => {
       throw new Error("down");
     }) as unknown as typeof fetch;
-    expect(await checkChannelMembership(1, opts(failing))).toBe("unavailable");
+    expect(await checkChannelMembership(6, opts(failing))).toBe("unavailable");
+    expect(failing).toHaveBeenCalledTimes(3);
+  });
+
+  it("при «слишком много запросов» ждёт и повторяет — человек этого не замечает", async () => {
+    const replies = [
+      { ok: false, error_code: 429, description: "Too Many Requests: retry after 2", parameters: { retry_after: 2 } },
+      { ok: true, result: { status: "member" } },
+    ];
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify(replies.shift()))) as unknown as typeof fetch;
+    expect(await checkChannelMembership(7, opts(fetchImpl))).toBe("member");
+    expect(noSleep).toHaveBeenCalledWith(2000);
+  });
+
+  it("помнит подтверждённого участника несколько минут и не спрашивает Telegram повторно", async () => {
+    let t = 1_000_000;
+    const fetchImpl = reply({ ok: true, result: { status: "member" } });
+    const o = opts(fetchImpl, { now: () => t });
+    await checkChannelMembership(8, o);
+    await checkChannelMembership(8, o);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    t += MEMBER_CACHE_MS + 1;
+    await checkChannelMembership(8, o);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("не запоминает тех, кого нет в канале", async () => {
+    const fetchImpl = reply({ ok: true, result: { status: "left" } });
+    await checkChannelMembership(9, opts(fetchImpl));
+    await checkChannelMembership(9, opts(fetchImpl));
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 });
