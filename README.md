@@ -44,8 +44,8 @@ npm run build && npm run test:e2e
 1. **Бот.** Создать в @BotFather. Добавить бота **администратором** закрытого канала.
 2. **Neon.** Создать базу, взять pooled-строку подключения.
 3. **Vercel.** Импортировать репозиторий с GitHub, заполнить переменные из `.env.example`.
-4. **Миграции и места** (один раз, с ноутбука, с `DATABASE_URL` от Neon):
-   `npm run db:migrate && npm run db:seed`
+4. **Миграции и места** применяются автоматически при каждой сборке на Vercel
+   (скрипт `vercel-build`: `prisma migrate deploy && prisma db seed && next build`). Seed повторно безопасен.
 5. **Домен для входа в админку.** BotFather → `/setdomain` → `ваш-проект.vercel.app`.
 6. **Mini App.** BotFather → `/newapp` → URL `https://ваш-проект.vercel.app`, короткое имя, например `seats`.
    Получится ссылка `t.me/ИмяБота/seats`.

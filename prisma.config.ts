@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { defineConfig, env } from "prisma/config";
+import { defineConfig } from "prisma/config";
 
 export default defineConfig({
   schema: "prisma/schema.prisma",
@@ -8,6 +8,7 @@ export default defineConfig({
     seed: "tsx prisma/seed.mts",
   },
   datasource: {
-    url: env("DATABASE_URL"),
+    // Миграциям нужно прямое подключение (без пулера). Neon кладёт его в DATABASE_URL_UNPOOLED.
+    url: process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL || "",
   },
 });
