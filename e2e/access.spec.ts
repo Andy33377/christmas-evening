@@ -31,17 +31,19 @@ test("просроченная авторизация отклоняется", a
   await expect(page.getByRole("heading", { name: "Откройте через Telegram" })).toBeVisible();
 });
 
-test("API не отдаёт чужие персональные данные", async ({ request }) => {
+test("участники канала видят, кто где сидит; посторонние — нет; Telegram ID не утекают", async ({ request }) => {
   await request.post("/api/bookings", {
     headers: tma(201),
-    data: { seatId: "T01-S01", firstName: "Секрет", lastName: "Секретов" },
+    data: { seatId: "T01-S01", firstName: "Мария", lastName: "Смирнова" },
   });
   const res = await request.get("/api/seats", { headers: tma(202) });
   expect(res.ok()).toBe(true);
   const body = await res.text();
-  expect(body).not.toContain("Секрет");
-  expect(body).not.toContain("201");
-  expect(JSON.parse(body).seats.find((s: { id: string }) => s.id === "T01-S01").status).toBe("taken");
+  expect(JSON.parse(body).seats.find((s: { id: string }) => s.id === "T01-S01")).toEqual({ id: "T01-S01", status: "taken", name: "Мария Смирнова" });
+  expect(body).not.toContain("201"); // Telegram ID того, кто сидит
+
+  // посторонний по пересланной ссылке схему с именами не получает
+  expect((await request.get("/api/seats", { headers: tma(E2E.outsiderId) })).status()).toBe(403);
 });
 
 test("API без авторизации закрыт", async ({ request }) => {

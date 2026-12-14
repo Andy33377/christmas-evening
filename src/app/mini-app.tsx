@@ -91,6 +91,7 @@ function Booking({ defaultFirst, defaultLast }: { defaultFirst: string; defaultL
   const [lastName, setLastName] = useState(defaultLast);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
 
   // Выбранное место могли занять, пока человек вводил имя — тогда выбор сбрасывается сам.
   const selectedStatus = selected ? data?.seats.find((s) => s.id === selected)?.status : undefined;
@@ -112,11 +113,16 @@ function Booking({ defaultFirst, defaultLast }: { defaultFirst: string; defaultL
 
   const onSeatTap = (id: string) => {
     setError(null);
+    setInfo(null);
+    const seatInfo = data.seats.find((s) => s.id === id);
+    const geo = SEATS.find((s) => s.id === id)!;
+    const where = `Стол ${geo.tableNumber} · Место ${geo.seatNumber}`;
+    // Кто где сидит — видно всегда, даже если бронировать уже нельзя
+    if (seatInfo?.status === "taken") setInfo(seatInfo.name ? `${where} — ${seatInfo.name}` : `${where} — занято`);
+    if (seatInfo?.status === "reserved") setInfo(`${where} — резерв`);
+    if (seatInfo?.status === "mine") setInfo(`${where} — ваше место`);
     if (!canBook) return;
-    const st = data.seats.find((s) => s.id === id)?.status;
-    setSelected(st === "free" ? (activeSeat === id ? null : id) : null);
-    if (st === "taken") setError("Это место занято.");
-    if (st === "reserved") setError("Это место зарезервировано.");
+    setSelected(seatInfo?.status === "free" ? (activeSeat === id ? null : id) : null);
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -167,6 +173,7 @@ function Booking({ defaultFirst, defaultLast }: { defaultFirst: string; defaultL
       <Legend />
 
       {shownError && <Notice tone="error">{shownError}</Notice>}
+      {info && !shownError && <Notice tone="info">{info}</Notice>}
 
       {data.myBooking ? (
         <section className="rounded-xl border border-blue-200 bg-blue-50/60 px-4 py-3">
@@ -200,7 +207,7 @@ function Booking({ defaultFirst, defaultLast }: { defaultFirst: string; defaultL
           </button>
         </form>
       ) : (
-        <Notice>Нажмите на стол, затем выберите свободный стул.</Notice>
+        <Notice>Нажмите на стол, затем выберите свободный стул. На занятом стуле видно, кто там сидит.</Notice>
       )}
     </main>
   );
@@ -222,13 +229,15 @@ function Input(props: { label: string; value: string; onChange: (v: string) => v
   );
 }
 
-function Notice({ children, tone }: { children: React.ReactNode; tone?: "error" | "warn" }) {
+function Notice({ children, tone }: { children: React.ReactNode; tone?: "error" | "warn" | "info" }) {
   const cls =
     tone === "error"
       ? "border-red-200 bg-red-50 text-red-800"
       : tone === "warn"
         ? "border-amber-200 bg-amber-50 text-amber-900"
-        : "border-stone-200 bg-white text-stone-600";
+        : tone === "info"
+          ? "border-stone-300 bg-white text-stone-900 font-medium"
+          : "border-stone-200 bg-white text-stone-600";
   return <p className={`rounded-xl border px-4 py-3 text-center text-[14px] ${cls}`}>{children}</p>;
 }
 

@@ -89,3 +89,11 @@ test("восстановление после временной потери с
   await expect(page.getByText(/Свободно 155/)).toBeVisible({ timeout: 10000 });
   await expect(page.getByText("Нет соединения — статусы мест могут быть неактуальны")).toHaveCount(0);
 });
+
+test("нажатие на занятый стул показывает, кто там сидит", async ({ page, request }) => {
+  await request.post("/api/bookings", { headers: tma(306), data: { seatId: "T05-S04", firstName: "Анна", lastName: "Иванова" } });
+  await openMiniApp(page, ME);
+  await pickSeat(page, "T05-S04");
+  await expect(page.getByText("Стол 5 · Место 4 — Анна Иванова")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Подтвердить бронирование" })).toHaveCount(0);
+});

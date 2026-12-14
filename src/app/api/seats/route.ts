@@ -1,10 +1,16 @@
 import type { NextRequest } from "next/server";
 import { getPublicSeatMap } from "@/lib/booking/service";
-import { fail, getMiniAppUser, json } from "@/lib/http";
+import { fail, getMembership, getMiniAppUser, json } from "@/lib/http";
 
-/** Статусы мест (опрос каждые ~4 с). Только статусы, без имён. */
+/**
+ * Схема зала (опрос каждые ~4 с). Имена сидящих видят только участники закрытого канала.
+ * Членство кешируется на несколько минут, поэтому Telegram не опрашивается на каждый запрос.
+ */
 export async function GET(req: NextRequest) {
   const user = getMiniAppUser(req);
   if (!user) return fail(401, "unauthorized");
-  return json(await getPublicSeatMap(user.id));
+  const membership = await getMembership(user);
+  if (membership === "not_member") return fail(403, "not_member");
+  // Если Telegram временно не отвечает — отдаём схему без имён, а не ошибку
+  return json(await getPublicSeatMap(user.id, { withNames: membership === "member" }));
 }

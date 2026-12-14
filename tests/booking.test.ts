@@ -80,10 +80,10 @@ describe("bookSeat", () => {
 });
 
 describe("public seat map", () => {
-  it("shows my seat after reload and never exposes other people's names", async () => {
+  it("shows my seat after reload; names only with withNames, never Telegram IDs or reserve notes", async () => {
     await bookSeat(person(1, "T01-S01"));
     await bookSeat({ ...person(2, "T01-S02"), firstName: "Секрет", lastName: "Секретов" });
-    await reserveSeat(ADMIN_ID, "T01-S03");
+    await reserveSeat(ADMIN_ID, "T01-S03", "Семья Тайных");
 
     const map = await getPublicSeatMap(1);
     const status = (id: string) => map.seats.find((s) => s.id === id)?.status;
@@ -93,7 +93,12 @@ describe("public seat map", () => {
     expect(status("T01-S04")).toBe("free");
     expect(map.myBooking?.seatId).toBe("T01-S01");
     expect(map.counts).toEqual({ total: 156, free: 153, taken: 2, reserved: 1 });
-    expect(JSON.stringify(map)).not.toMatch(/Секрет/);
+    expect(JSON.stringify(map)).not.toMatch(/Секрет|Тайных/);
+
+    const named = await getPublicSeatMap(1, { withNames: true });
+    expect(named.seats.find((s) => s.id === "T01-S02")?.name).toBe("Секрет Секретов");
+    expect(named.seats.find((s) => s.id === "T01-S01")?.name).toBeUndefined(); // своё место — в myBooking
+    expect(JSON.stringify(named)).not.toMatch(/Тайных|"telegramId"|"2"/);
   });
 });
 
