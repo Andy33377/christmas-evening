@@ -15,6 +15,7 @@ export async function POST(req: NextRequest) {
   const membership = await getMembership(user);
   if (membership === "not_member") return fail(403, "not_member");
   if (membership === "unavailable") return fail(503, "membership_unavailable");
+  if (membership === "preview") return fail(403, "preview");
 
   const result = await bookSeat({ telegramId: user.id, ...parsed.data });
   if (result.ok) return json(result);

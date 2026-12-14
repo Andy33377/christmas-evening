@@ -11,6 +11,6 @@ export async function GET(req: NextRequest) {
   if (!user) return fail(401, "unauthorized");
   const membership = await getMembership(user);
   if (membership === "not_member") return fail(403, "not_member");
-  // Если Telegram временно не отвечает — отдаём схему без имён, а не ошибку
+  // Предпросмотр или Telegram временно не отвечает — схема без имён, а не ошибка
   return json(await getPublicSeatMap(user.id, { withNames: membership === "member" }));
 }

@@ -8,8 +8,13 @@ export const env = {
   get botToken() {
     return required("TELEGRAM_BOT_TOKEN");
   },
-  get channelId() {
-    return required("TELEGRAM_CHANNEL_ID");
+  /**
+   * ID закрытого канала или группы. Пока не задан (пусто или "0") — режим предпросмотра:
+   * схему видит любой пользователь Telegram, бронировать нельзя.
+   */
+  get channelId(): string | null {
+    const v = (process.env.TELEGRAM_CHANNEL_ID ?? "").trim();
+    return /^-\d{5,}$/.test(v) || /^@\w{4,}$/.test(v) ? v : null;
   },
   get sessionSecret() {
     const s = required("SESSION_SECRET");

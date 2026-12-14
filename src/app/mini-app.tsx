@@ -14,7 +14,7 @@ type Access =
   | { kind: "loading" }
   | { kind: "checking" }
   | { kind: "error"; title: string; text: string }
-  | { kind: "ready"; firstName: string; lastName: string };
+  | { kind: "ready"; firstName: string; lastName: string; preview: boolean };
 
 const POLL_MS = 4000;
 
@@ -27,6 +27,7 @@ const BOOK_ERRORS: Record<string, string> = {
   membership_unavailable: "Не удалось проверить доступ. Попробуйте через минуту.",
   rate_limited: "Слишком много попыток. Подождите минуту.",
   invalid_input: "Проверьте имя и фамилию — только буквы.",
+  preview: "Это предварительный просмотр — бронирование откроется позже.",
 };
 
 export function MiniApp() {
@@ -59,7 +60,12 @@ export function MiniApp() {
       if (res.ok) {
         const me = await res.json();
         const u = wa?.initDataUnsafe?.user;
-        return setAccess({ kind: "ready", firstName: me.firstName || u?.first_name || "", lastName: me.lastName || u?.last_name || "" });
+        return setAccess({
+          kind: "ready",
+          firstName: me.firstName || u?.first_name || "",
+          lastName: me.lastName || u?.last_name || "",
+          preview: !!me.preview,
+        });
       }
       if (res.status === 401) {
         return setAccess({
@@ -76,10 +82,10 @@ export function MiniApp() {
   if (access.kind === "loading") return <Centered title="Загрузка…" />;
   if (access.kind === "checking") return <Centered title="Проверяем доступ…" text="Сейчас много желающих, это займёт несколько секунд." />;
   if (access.kind === "error") return <Centered title={access.title} text={access.text} />;
-  return <Booking defaultFirst={access.firstName} defaultLast={access.lastName} />;
+  return <Booking defaultFirst={access.firstName} defaultLast={access.lastName} preview={access.preview} />;
 }
 
-function Booking({ defaultFirst, defaultLast }: { defaultFirst: string; defaultLast: string }) {
+function Booking({ defaultFirst, defaultLast, preview }: { defaultFirst: string; defaultLast: string; preview: boolean }) {
   const { data, offline, refresh } = usePolling<PublicSeatMap>(async () => {
     const r = await tmaFetch("/api/seats");
     if (!r.ok) throw new Error(String(r.status));
@@ -107,7 +113,7 @@ function Booking({ defaultFirst, defaultLast }: { defaultFirst: string; defaultL
 
   if (!data) return <Centered title={offline ? "Нет соединения" : "Загрузка…"} text={offline ? "Пробуем подключиться снова…" : undefined} />;
 
-  const canBook = data.state === "OPEN" && !data.myBooking;
+  const canBook = data.state === "OPEN" && !data.myBooking && !preview;
   const seat = activeSeat ? SEATS.find((s) => s.id === activeSeat) : null;
   const shownError = error ?? (lostSeat ? BOOK_ERRORS.taken : null);
 
@@ -185,6 +191,8 @@ function Booking({ defaultFirst, defaultLast }: { defaultFirst: string; defaultL
             {data.myBooking.firstName} {data.myBooking.lastName} · {formatEventTime(data.myBooking.createdAt)}
           </p>
         </section>
+      ) : preview ? (
+        <Notice>Предварительный просмотр схемы зала. Бронирование откроется позже.</Notice>
       ) : data.state === "WAITING" ? (
         <Notice>Бронирование ещё не открыто. Схема доступна для просмотра.</Notice>
       ) : data.state === "CLOSED" ? (

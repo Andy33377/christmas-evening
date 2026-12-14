@@ -27,9 +27,12 @@ export function getMiniAppUser(req: NextRequest): TelegramUser | null {
   }
 }
 
-export async function getMembership(user: TelegramUser): Promise<MembershipResult> {
+/** "preview" — канал ещё не задан: смотреть можно всем, бронировать нельзя. */
+export async function getMembership(user: TelegramUser): Promise<MembershipResult | "preview"> {
   if (env.devTelegramId === user.id) return "member";
-  return checkChannelMembership(user.id, { botToken: env.botToken, channelId: env.channelId, apiBase: env.telegramApiBase });
+  const channelId = env.channelId;
+  if (!channelId) return "preview";
+  return checkChannelMembership(user.id, { botToken: env.botToken, channelId, apiBase: env.telegramApiBase });
 }
 
 /**
