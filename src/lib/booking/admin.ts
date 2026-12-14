@@ -1,6 +1,6 @@
 import type { BookingState, Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
-import { isKnownSeatId, TOTAL_SEATS } from "@/lib/hall-layout";
+import { isKnownSeatId, SEATS, TOTAL_SEATS } from "@/lib/hall-layout";
 import { isUniqueViolation, lockSeats, readState, type Result, type SeatError, type Tx } from "./common";
 
 function audit(tx: Tx, adminId: number, action: string, details: Prisma.InputJsonObject) {
@@ -131,7 +131,11 @@ export type AdminSeat = {
 export async function getAdminOverview() {
   const [state, seats] = await Promise.all([
     readState(),
-    prisma.seat.findMany({ include: { booking: { include: { user: true } } }, orderBy: { id: "asc" } }),
+    prisma.seat.findMany({
+      where: { id: { in: SEATS.map((s) => s.id) } },
+      include: { booking: { include: { user: true } } },
+      orderBy: { id: "asc" },
+    }),
   ]);
   const counts = { total: TOTAL_SEATS, free: 0, taken: 0, reserved: 0 };
   const result: AdminSeat[] = seats.map((s) => {

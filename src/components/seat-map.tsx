@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { CHAIR_SIZE, HALL, SEATS, STAGE, TABLE_SIZE, TABLES } from "@/lib/hall-layout";
+import { CHAIR_SIZE, HALL, PILLAR_SIZE, PILLARS, SEATS, STAGE, TABLE_SIZE, TABLES } from "@/lib/hall-layout";
 
 export type SeatVisual = "free" | "taken" | "reserved" | "mine" | "selected";
 
@@ -244,6 +244,17 @@ export function SeatMap({ statuses, onSeatTap, titles, focusSeatId }: Props) {
           СЦЕНА
         </text>
 
+        {PILLARS.map((p) => (
+          <g key={`${p.x}-${p.y}`} pointerEvents="none" aria-hidden>
+            <rect x={p.x} y={p.y} width={PILLAR_SIZE} height={PILLAR_SIZE} fill="#b5b0aa" stroke="#57534e" strokeWidth={2.5} />
+            <path
+              d={`M${p.x} ${p.y}L${p.x + PILLAR_SIZE} ${p.y + PILLAR_SIZE}M${p.x + PILLAR_SIZE} ${p.y}L${p.x} ${p.y + PILLAR_SIZE}`}
+              stroke="#57534e"
+              strokeWidth={2}
+            />
+          </g>
+        ))}
+
         {TABLES.map((t) => (
           <g key={t.number} data-table={t.number} className="cursor-pointer">
             <rect
@@ -251,6 +262,7 @@ export function SeatMap({ statuses, onSeatTap, titles, focusSeatId }: Props) {
               y={t.y - TABLE_SIZE / 2}
               width={TABLE_SIZE}
               height={TABLE_SIZE}
+              transform={`rotate(${t.rotation} ${t.x} ${t.y})`}
               fill="#fff"
               stroke="#2b2b2b"
               strokeWidth={3}
@@ -267,12 +279,13 @@ export function SeatMap({ statuses, onSeatTap, titles, focusSeatId }: Props) {
           const half = CHAIR_SIZE / 2;
           return (
             <g key={s.id} data-seat={s.id} className="cursor-pointer">
-              <rect x={s.x - 18} y={s.y - 18} width={36} height={36} fill="transparent" />
+              <rect x={s.x - 18} y={s.y - 18} width={36} height={36} fill="transparent" transform={`rotate(${s.rotation} ${s.x} ${s.y})`} />
               <rect
                 x={s.x - half}
                 y={s.y - half}
                 width={CHAIR_SIZE}
                 height={CHAIR_SIZE}
+                transform={`rotate(${s.rotation} ${s.x} ${s.y})`}
                 rx={4}
                 fill={c.fill}
                 stroke={c.stroke}

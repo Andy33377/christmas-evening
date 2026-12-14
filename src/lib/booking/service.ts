@@ -1,6 +1,8 @@
 import type { BookingState } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
-import { isKnownSeatId, TOTAL_SEATS } from "@/lib/hall-layout";
+import { isKnownSeatId, SEATS, TOTAL_SEATS } from "@/lib/hall-layout";
+
+const SEAT_IDS = SEATS.map((s) => s.id);
 import { isUniqueViolation, lockSeats, readState, type SeatError } from "./common";
 
 export type BookInput = { telegramId: number; firstName: string; lastName: string; seatId: string };
@@ -77,6 +79,7 @@ export async function getPublicSeatMap(telegramId: number): Promise<PublicSeatMa
   const [state, seats, me] = await Promise.all([
     readState(),
     prisma.seat.findMany({
+      where: { id: { in: SEAT_IDS } },
       select: { id: true, reserved: true, booking: { select: { user: { select: { telegramId: true } } } } },
       orderBy: { id: "asc" },
     }),

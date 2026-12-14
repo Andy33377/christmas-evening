@@ -92,7 +92,19 @@ describe("public seat map", () => {
     expect(status("T01-S03")).toBe("reserved");
     expect(status("T01-S04")).toBe("free");
     expect(map.myBooking?.seatId).toBe("T01-S01");
-    expect(map.counts).toEqual({ total: 144, free: 141, taken: 2, reserved: 1 });
+    expect(map.counts).toEqual({ total: 156, free: 153, taken: 2, reserved: 1 });
     expect(JSON.stringify(map)).not.toMatch(/Секрет/);
+  });
+});
+
+describe("seat sync with hall layout", () => {
+  it("removes seats of deleted tables unless booked, and hides them from the map", async () => {
+    const { ensureSeats } = await import("@/lib/booking/seed");
+    await prisma.seat.createMany({ data: [{ id: "T20-S01", tableNumber: 20, seatNumber: 1 }, { id: "T20-S02", tableNumber: 20, seatNumber: 2 }] });
+    const user = await prisma.user.create({ data: { telegramId: 999n, firstName: "А", lastName: "Б" } });
+    await prisma.booking.create({ data: { userId: user.id, seatId: "T20-S02" } });
+
+    expect(await ensureSeats(prisma)).toEqual({ created: 0, removed: 1, orphaned: 1 });
+    expect((await getPublicSeatMap(1)).seats.find((s) => s.id === "T20-S02")).toBeUndefined();
   });
 });
