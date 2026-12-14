@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import ExcelJS from "exceljs";
 import { E2E } from "./env";
-import { loginWidget, resetDb, sql, tma } from "./helpers";
+import { adminLogin, botUpdate, resetDb, sql, tma } from "./helpers";
 
 async function book(page: Page, userId: number, seatId: string, firstName: string, lastName: string) {
   const r = await page.request.post("/api/bookings", { headers: tma(userId), data: { seatId, firstName, lastName } });
@@ -9,7 +9,7 @@ async function book(page: Page, userId: number, seatId: string, firstName: strin
 }
 
 async function login(page: Page) {
-  expect((await page.request.post("/api/admin/login", { data: loginWidget(E2E.adminId) })).status()).toBe(200);
+  expect(await adminLogin(page.request)).toEqual({ status: "approved" });
   await page.goto("/admin");
   await expect(page.getByRole("heading", { name: "Управление рассадкой" })).toBeVisible();
 }
@@ -20,14 +20,36 @@ test.beforeEach(async ({ page }) => {
   page.on("dialog", (d) => d.accept());
 });
 
-test("без входа — экран авторизации", async ({ page }) => {
+test("вход по QR-коду: подтверждение в боте пускает в админку", async ({ page, request }) => {
   await page.goto("/admin");
   await expect(page.getByText("Вход для администраторов")).toBeVisible();
+  await expect(page.getByLabel("QR-код для входа").locator("svg")).toBeVisible();
+
+  const link = await page.getByRole("link", { name: /Telegram/ }).getAttribute("href");
+  const nonce = link!.split("login_")[1];
+  expect(link).toMatch(/^https:\/\/t\.me\/.+\?start=login_[a-f0-9]{32}$/);
+
+  const from = { id: E2E.adminId };
+  expect((await botUpdate(request, { message: { chat: { id: E2E.adminId, type: "private" }, from, text: `/start login_${nonce}` } })).ok()).toBe(true);
+  await botUpdate(request, { callback_query: { id: "1", from, data: `login:${nonce}`, message: { chat: { id: E2E.adminId }, message_id: 1 } } });
+
+  await expect(page.getByRole("heading", { name: "Управление рассадкой" })).toBeVisible({ timeout: 8000 });
+  await expect(page.getByText("Всего мест")).toBeVisible();
 });
 
-test("не-администратор не может войти, подделка подписи — тоже", async ({ request }) => {
-  expect((await request.post("/api/admin/login", { data: loginWidget(12345) })).status()).toBe(403);
-  expect((await request.post("/api/admin/login", { data: { ...loginWidget(E2E.adminId), id: "1" } })).status()).toBe(401);
+test("не-администратор не может подтвердить вход, поддельный вебхук отклоняется", async ({ page, request }) => {
+  await page.goto("/admin");
+  const nonce = (await page.getByRole("link", { name: /Telegram/ }).getAttribute("href"))!.split("login_")[1];
+
+  // поддельный запрос «от Telegram» без секрета
+  const forged = await botUpdate(request, { callback_query: { id: "1", from: { id: E2E.adminId }, data: `login:${nonce}` } }, "wrong");
+  expect(forged.status()).toBe(403);
+
+  // настоящий вебхук, но человек не админ
+  await botUpdate(request, { callback_query: { id: "2", from: { id: 12345 }, data: `login:${nonce}` } });
+  const poll = await request.post("/api/admin/login/poll", { data: { nonce } });
+  expect(await poll.json()).toEqual({ status: "pending" });
+  await expect(page.getByText("Вход для администраторов")).toBeVisible();
 });
 
 test("открытие и закрытие рассадки", async ({ page }) => {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import QRCode from "qrcode";
 import { Legend, SeatMap, type SeatVisual } from "@/components/seat-map";
 import { STATE_LABEL, StateBadge } from "@/components/ui";
 import type { AdminSeat, Participant } from "@/lib/booking/admin";
@@ -42,7 +43,7 @@ async function api(path: string, init?: RequestInit) {
   return body;
 }
 
-export function AdminApp({ botUsername }: { botUsername: string }) {
+export function AdminApp() {
   const [authed, setAuthed] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -63,39 +64,83 @@ export function AdminApp({ botUsername }: { botUsername: string }) {
       </main>
     );
   }
-  if (!authed) return <Login botUsername={botUsername} onSuccess={() => setAuthed(true)} />;
+  if (!authed) return <Login onSuccess={() => setAuthed(true)} />;
   return <Dashboard onLogout={() => setAuthed(false)} />;
 }
 
-function Login({ botUsername, onSuccess }: { botUsername: string; onSuccess: () => void }) {
+function Login({ onSuccess }: { onSuccess: () => void }) {
+  const [login, setLogin] = useState<{ nonce: string; link: string; qr: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
-  const widgetRef = useCallback(
-    (node: HTMLDivElement | null) => {
-      if (!node || node.childElementCount) return;
-      (window as unknown as { onTelegramAuth: (u: Record<string, unknown>) => void }).onTelegramAuth = async (user) => {
-        const r = await fetch("/api/admin/login", { method: "POST", body: JSON.stringify(user) });
-        if (r.ok) return onSuccess();
-        setError(r.status === 403 ? "Этот аккаунт не входит в список администраторов." : "Не удалось войти. Попробуйте ещё раз.");
-      };
-      const s = document.createElement("script");
-      s.src = "https://telegram.org/js/telegram-widget.js?22";
-      s.async = true;
-      s.setAttribute("data-telegram-login", botUsername);
-      s.setAttribute("data-size", "large");
-      s.setAttribute("data-radius", "8");
-      s.setAttribute("data-onauth", "onTelegramAuth(user)");
-      node.appendChild(s);
-    },
-    [botUsername, onSuccess],
-  );
+  // 1. Получаем ссылку в бота и рисуем QR-код
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const r = await fetch("/api/admin/login/start", { method: "POST" });
+        if (!r.ok) throw new Error();
+        const { nonce, link } = await r.json();
+        const qr = await QRCode.toString(link, { type: "svg", margin: 0, color: { dark: "#1c1917", light: "#ffffff" } });
+        if (!cancelled) setLogin({ nonce, link, qr });
+      } catch {
+        if (!cancelled) setError("Не удалось начать вход. Обновите страницу.");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [attempt]);
+
+  // 2. Ждём подтверждения в боте
+  useEffect(() => {
+    if (!login) return;
+    const timer = setInterval(async () => {
+      const r = await fetch("/api/admin/login/poll", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ nonce: login.nonce }),
+      }).catch(() => null);
+      const body = r?.ok ? await r.json() : null;
+      if (body?.status === "approved") onSuccess();
+      if (body?.status === "expired") {
+        setLogin(null);
+        setAttempt((a) => a + 1); // ссылка устарела — новая
+      }
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [login, onSuccess]);
 
   return (
     <main className="flex min-h-dvh items-center justify-center p-6">
       <div className="w-full max-w-sm rounded-2xl border border-stone-200 bg-white p-8 text-center">
         <h1 className="text-xl font-semibold">Управление рассадкой</h1>
         <p className="mt-1 text-sm text-stone-500">Вход для администраторов</p>
-        <div ref={widgetRef} className="mt-6 flex min-h-12 justify-center" />
+
+        <div className="mx-auto mt-6 hidden h-48 w-48 items-center justify-center sm:flex">
+          {login ? (
+            <div aria-label="QR-код для входа" className="h-48 w-48" dangerouslySetInnerHTML={{ __html: login.qr }} />
+          ) : (
+            <div className="h-48 w-48 animate-pulse rounded-lg bg-stone-100" />
+          )}
+        </div>
+        <p className="mt-4 hidden text-sm text-stone-600 sm:block">
+          Отсканируйте камерой телефона и нажмите «Подтвердить вход» в боте.
+        </p>
+
+        <a
+          href={login?.link}
+          target="_blank"
+          rel="noreferrer"
+          aria-disabled={!login}
+          className={`mt-5 flex h-11 items-center justify-center rounded-lg text-[15px] font-medium sm:mt-4 sm:h-auto sm:text-sm ${
+            login ? "" : "pointer-events-none opacity-40"
+          } bg-stone-900 text-white sm:bg-transparent sm:text-stone-500 sm:underline`}
+        >
+          <span className="sm:hidden">Войти через Telegram</span>
+          <span className="hidden sm:inline">или открыть Telegram на этом компьютере</span>
+        </a>
+
         {error && <p className="mt-4 text-sm text-red-700">{error}</p>}
       </div>
     </main>

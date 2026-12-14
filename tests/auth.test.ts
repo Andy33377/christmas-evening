@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { InitDataError, signInitData, validateInitData } from "@/lib/telegram/init-data";
-import { signLoginWidget, validateLoginWidget } from "@/lib/telegram/login-widget";
+import { isValidWebhookSecret, webhookSecret } from "@/lib/telegram/bot-api";
 import { createSessionToken, verifySessionToken } from "@/lib/session";
 import { checkChannelMembership } from "@/lib/telegram/membership";
 
@@ -43,23 +43,11 @@ describe("Mini App initData", () => {
   });
 });
 
-describe("Login Widget", () => {
-  const data = () => {
-    const d: Record<string, string> = { id: "555", first_name: "Admin", auth_date: String(Math.floor(NOW / 1000)) };
-    d.hash = signLoginWidget(d, TOKEN);
-    return d;
-  };
-
-  it("accepts genuine login", () => {
-    expect(validateLoginWidget(data(), TOKEN, { now: NOW })).toBe(555);
-  });
-
-  it("rejects tampered id", () => {
-    expect(validateLoginWidget({ ...data(), id: "556" }, TOKEN, { now: NOW })).toBeNull();
-  });
-
-  it("rejects stale login", () => {
-    expect(validateLoginWidget(data(), TOKEN, { now: NOW + 3600_000 })).toBeNull();
+describe("bot webhook secret", () => {
+  it("accepts only the derived secret", () => {
+    expect(isValidWebhookSecret(webhookSecret("s3cret"), "s3cret")).toBe(true);
+    expect(isValidWebhookSecret(webhookSecret("other"), "s3cret")).toBe(false);
+    expect(isValidWebhookSecret(null, "s3cret")).toBe(false);
   });
 });
 

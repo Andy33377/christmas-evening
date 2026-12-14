@@ -3,7 +3,8 @@ import pg from "pg";
 import { E2E } from "./env";
 import { SEATS, TABLES } from "../src/lib/hall-layout";
 import { signInitData } from "../src/lib/telegram/init-data";
-import { signLoginWidget } from "../src/lib/telegram/login-widget";
+import { webhookSecret } from "../src/lib/telegram/bot-api";
+import type { APIRequestContext } from "@playwright/test";
 
 type State = "WAITING" | "OPEN" | "CLOSED";
 
@@ -18,7 +19,7 @@ export async function sql(query: string, params: unknown[] = []) {
 }
 
 export async function resetDb(state: State = "OPEN") {
-  await sql(`TRUNCATE "Booking","User","Admin","AuditLog","EventSettings","Seat" RESTART IDENTITY CASCADE`);
+  await sql(`TRUNCATE "Booking","User","Admin","AuditLog","EventSettings","Seat","LoginRequest" RESTART IDENTITY CASCADE`);
   const values = SEATS.map((s, i) => `($${i * 3 + 1},$${i * 3 + 2},$${i * 3 + 3})`).join(",");
   await sql(
     `INSERT INTO "Seat"("id","tableNumber","seatNumber") VALUES ${values}`,
@@ -44,10 +45,16 @@ export function initData(
 
 export const tma = (userId: number) => ({ Authorization: `tma ${initData(userId)}` });
 
-export function loginWidget(userId: number) {
-  const data: Record<string, string> = { id: String(userId), first_name: "Admin", auth_date: String(Math.floor(Date.now() / 1000)) };
-  data.hash = signLoginWidget(data, E2E.botToken);
-  return data;
+/** Вход админа на сайт без UI: создать запрос, подтвердить его в БД, забрать cookie. */
+export async function adminLogin(request: APIRequestContext, telegramId = E2E.adminId) {
+  const { nonce } = await (await request.post("/api/admin/login/start")).json();
+  await sql(`UPDATE "LoginRequest" SET "telegramId"=$1 WHERE id=$2`, [telegramId, nonce]);
+  return (await request.post("/api/admin/login/poll", { data: { nonce } })).json();
+}
+
+/** Сообщение «от Telegram» в вебхук бота. */
+export function botUpdate(request: APIRequestContext, update: unknown, secret = webhookSecret(E2E.sessionSecret)) {
+  return request.post("/api/telegram/webhook", { data: update, headers: { "X-Telegram-Bot-Api-Secret-Token": secret } });
 }
 
 /** Открыть Mini App так, как это делает Telegram: initData в hash-параметре. */

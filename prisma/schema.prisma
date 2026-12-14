@@ -64,3 +64,10 @@ model AuditLog {
 
   @@index([createdAt])
 }
+
+/// Вход на сайт через бота: браузер создаёт запрос, админ подтверждает его в Telegram.
+model LoginRequest {
+  id         String   @id // случайный секрет, известный только браузеру, который начал вход
+  telegramId BigInt? // заполняется после подтверждения в боте
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+}
