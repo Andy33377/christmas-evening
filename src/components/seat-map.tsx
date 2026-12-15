@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { CHAIR_SIZE, HALL, PILLAR_SIZE, PILLARS, SEATS, STAGE, TABLE_SIZE, TABLES } from "@/lib/hall-layout";
+import { HALL, PILLARS, ROOMS, SEATS, SIZES, STAGE, TABLES } from "@/lib/hall-layout";
 
 export type SeatVisual = "free" | "taken" | "reserved" | "mine" | "selected";
 
@@ -22,12 +22,12 @@ export const SEAT_LEGEND: { key: SeatVisual; label: string }[] = [
 
 type View = { cx: number; cy: number; w: number };
 
-const PAD = 30;
+const PAD = 40;
 const FULL: View = { cx: HALL.width / 2, cy: HALL.height / 2, w: HALL.width + PAD * 2 };
-const MIN_W = 240;
-const TABLE_VIEW_W = 330;
+const MIN_W = 320;
+const TABLE_VIEW_W = 430;
 /** Шире этого — стулья слишком мелкие, тап по стулу сначала приближает стол. */
-const SELECT_MAX_W = 560;
+const SELECT_MAX_W = 760;
 
 type Props = {
   statuses: Record<string, SeatVisual>;
@@ -223,51 +223,63 @@ export function SeatMap({ statuses, onSeatTap, titles, focusSeatId }: Props) {
         aria-label="Схема зала"
       >
         <defs>
-          <pattern id="grid" width="65" height="65" patternUnits="userSpaceOnUse">
-            <path d="M 65 0 L 0 0 0 65" fill="none" stroke="#ecebe8" strokeWidth="1" />
+          {/* клетка 1 × 1 м */}
+          <pattern id="grid" width="100" height="100" patternUnits="userSpaceOnUse">
+            <path d="M 100 0 L 0 0 0 100" fill="none" stroke="#ecebe8" strokeWidth="1.5" />
           </pattern>
         </defs>
         <rect x={-2000} y={-2000} width={HALL.width + 4000} height={HALL.height + 4000} fill="#fbfbfa" />
-        <rect x={0} y={0} width={HALL.width} height={HALL.height} fill="url(#grid)" stroke="#d6d4cf" strokeWidth={2} />
+        <rect x={0} y={0} width={HALL.width} height={HALL.height} fill="url(#grid)" stroke="#57534e" strokeWidth={6} />
 
-        <rect {...STAGE} fill="#e3ebdc" stroke="#3f4a3c" strokeWidth={3} />
+        <rect {...STAGE} fill="#e3ebdc" stroke="#3f4a3c" strokeWidth={4} />
         <text
           x={STAGE.x + STAGE.width / 2}
           y={STAGE.y + STAGE.height / 2}
           textAnchor="middle"
           dominantBaseline="central"
-          fontSize={40}
+          fontSize={64}
           fontWeight={700}
-          letterSpacing={2}
+          letterSpacing={3}
           fill="#3f4a3c"
         >
           СЦЕНА
         </text>
 
-        {PILLARS.map((p) => (
-          <g key={`${p.x}-${p.y}`} pointerEvents="none" aria-hidden>
-            <rect x={p.x} y={p.y} width={PILLAR_SIZE} height={PILLAR_SIZE} fill="#b5b0aa" stroke="#57534e" strokeWidth={2.5} />
-            <path
-              d={`M${p.x} ${p.y}L${p.x + PILLAR_SIZE} ${p.y + PILLAR_SIZE}M${p.x + PILLAR_SIZE} ${p.y}L${p.x} ${p.y + PILLAR_SIZE}`}
-              stroke="#57534e"
-              strokeWidth={2}
-            />
+        {ROOMS.map((r) => (
+          <g key={r.name} pointerEvents="none" aria-hidden>
+            <rect x={r.x} y={r.y} width={r.width} height={r.height} fill="#e7e5f2" stroke="#6b6880" strokeWidth={3} />
+            <RoomLabel room={r} />
           </g>
+        ))}
+
+        {PILLARS.map((p) => (
+          <rect
+            key={`${p.x}-${p.y}`}
+            x={p.x}
+            y={p.y}
+            width={p.size}
+            height={p.size}
+            fill="#78716c"
+            stroke="#44403c"
+            strokeWidth={3}
+            pointerEvents="none"
+            aria-hidden
+          />
         ))}
 
         {TABLES.map((t) => (
           <g key={t.number} data-table={t.number} className="cursor-pointer">
             <rect
-              x={t.x - TABLE_SIZE / 2}
-              y={t.y - TABLE_SIZE / 2}
-              width={TABLE_SIZE}
-              height={TABLE_SIZE}
+              x={t.x - SIZES.table.w / 2}
+              y={t.y - SIZES.table.h / 2}
+              width={SIZES.table.w}
+              height={SIZES.table.h}
               transform={`rotate(${t.rotation} ${t.x} ${t.y})`}
               fill="#fff"
               stroke="#2b2b2b"
-              strokeWidth={3}
+              strokeWidth={4}
             />
-            <text x={t.x} y={t.y} textAnchor="middle" dominantBaseline="central" fontSize={38} fontWeight={700} fill="#2b2b2b">
+            <text x={t.x} y={t.y} textAnchor="middle" dominantBaseline="central" fontSize={50} fontWeight={700} fill="#2b2b2b">
               {String(t.number).padStart(2, "0")}
             </text>
           </g>
@@ -276,20 +288,21 @@ export function SeatMap({ statuses, onSeatTap, titles, focusSeatId }: Props) {
         {SEATS.map((s) => {
           const st = statuses[s.id] ?? "free";
           const c = FILL[st];
-          const half = CHAIR_SIZE / 2;
+          const tr = `rotate(${s.rotation} ${s.x} ${s.y})`;
           return (
             <g key={s.id} data-seat={s.id} className="cursor-pointer">
-              <rect x={s.x - 18} y={s.y - 18} width={36} height={36} fill="transparent" transform={`rotate(${s.rotation} ${s.x} ${s.y})`} />
+              {/* область нажатия чуть больше стула */}
+              <rect x={s.x - s.width / 2 - 4} y={s.y - s.height / 2 - 4} width={s.width + 8} height={s.height + 8} fill="transparent" transform={tr} />
               <rect
-                x={s.x - half}
-                y={s.y - half}
-                width={CHAIR_SIZE}
-                height={CHAIR_SIZE}
-                transform={`rotate(${s.rotation} ${s.x} ${s.y})`}
-                rx={4}
+                x={s.x - s.width / 2}
+                y={s.y - s.height / 2}
+                width={s.width}
+                height={s.height}
+                transform={tr}
+                rx={7}
                 fill={c.fill}
                 stroke={c.stroke}
-                strokeWidth={st === "selected" || st === "mine" ? 2.5 : 1.5}
+                strokeWidth={st === "selected" || st === "mine" ? 3.5 : 2}
               />
               {v.w <= SELECT_MAX_W && (
                 <text
@@ -297,7 +310,7 @@ export function SeatMap({ statuses, onSeatTap, titles, focusSeatId }: Props) {
                   y={s.y}
                   textAnchor="middle"
                   dominantBaseline="central"
-                  fontSize={12}
+                  fontSize={19}
                   fontWeight={600}
                   fill={st === "mine" || st === "taken" ? "#fff" : "#3a3a3a"}
                   pointerEvents="none"
@@ -325,6 +338,29 @@ export function SeatMap({ statuses, onSeatTap, titles, focusSeatId }: Props) {
         </button>
       )}
     </div>
+  );
+}
+
+/** Подпись помещения: переносится по словам, чтобы влезть в ширину */
+function RoomLabel({ room }: { room: (typeof ROOMS)[number] }) {
+  const size = 26;
+  const maxChars = Math.floor((room.width - 30) / (size * 0.58));
+  const lines: string[] = [];
+  for (const word of room.name.split(" ")) {
+    const last = lines[lines.length - 1];
+    if (last && (last + " " + word).length <= maxChars) lines[lines.length - 1] = last + " " + word;
+    else lines.push(word);
+  }
+  const cx = room.x + room.width / 2;
+  const top = room.y + room.height / 2 - ((lines.length - 1) * size * 1.2) / 2;
+  return (
+    <text x={cx} textAnchor="middle" dominantBaseline="central" fontSize={size} fontWeight={500} fill="#4a475c">
+      {lines.map((l, i) => (
+        <tspan key={i} x={cx} y={top + i * size * 1.2}>
+          {l}
+        </tspan>
+      ))}
+    </text>
   );
 }
 

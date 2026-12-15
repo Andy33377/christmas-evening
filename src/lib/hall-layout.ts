@@ -1,49 +1,76 @@
 /**
- * Геометрия зала. Единственное место, где описано расположение столов и стульев.
+ * Геометрия зала в сантиметрах. Единственное место, где описано расположение столов и стульев.
  * Удобнее всего менять схему в «Редакторе зала» и вставлять сюда его вывод.
  * После изменения числа столов места в БД обновятся при следующей сборке (seed).
  *
  * Нумерация мест за столом (относительно самого стола, до поворота) — по часовой стрелке от верхнего левого стула:
  *   верх 1–3 (слева направо), право 4–6 (сверху вниз),
  *   низ 7–9 (справа налево), лево 10–12 (снизу вверх).
+ * Верх и низ — длинные стороны стола.
  */
 
-export const HALL = { width: 1140, height: 1140 } as const;
+/** Зал 16,74 × 15 м */
+export const HALL = { width: 1674, height: 1500 } as const;
 
-// Схема из редактора зала (14.12.2026): 13 столов, 156 мест, 4 столба
-export const STAGE = { x: 335, y: 0, width: 497, height: 267 } as const;
+/** Стол 180 × 149 см, стул 49 × 63 см */
+export const SIZES = { table: { w: 180, h: 149 }, chair: { w: 49, d: 63 } } as const;
+/**
+ * Как стулья рисуются на схеме: чуть меньше настоящих и немного отодвинуты от стола,
+ * чтобы угловые стулья не налезали друг на друга. Расстановку в редакторе считали
+ * с настоящими размерами и стульями, задвинутыми на 25 см.
+ */
+const CHAIR_TUCK = 13;
+const CHAIR_DRAW_SCALE = 0.8;
 
-export const TABLE_SIZE = 126;
-export const CHAIR_SIZE = 26;
-const CHAIR_GAP = 39; // шаг между стульями вдоль стороны
-const CHAIR_OFFSET = 85; // от центра стола до центра стула
-export const SEATS_PER_SIDE = 3;
-export const SEATS_PER_TABLE = SEATS_PER_SIDE * 4;
+// Схема из редактора зала (15.12.2026): 13 столов, 156 мест
+/** Сцена 10,40 × 5,20 м по центру у передней стены */
+export const STAGE = { x: 317, y: 0, width: 1040, height: 520 } as const;
 
-/** rotation — поворот стола по часовой стрелке, в градусах */
-export const TABLES = [
-  { number: 1, x: 145, y: 185, rotation: 40 },
-  { number: 2, x: 150, y: 450, rotation: 45 },
-  { number: 3, x: 145, y: 695, rotation: 45 },
-  { number: 4, x: 160, y: 965, rotation: 40 },
-  { number: 5, x: 400, y: 465, rotation: 40 },
-  { number: 6, x: 660, y: 415, rotation: 40 },
-  { number: 7, x: 575, y: 665, rotation: 45 },
-  { number: 8, x: 405, y: 860, rotation: 40 },
-  { number: 9, x: 645, y: 935, rotation: 35 },
-  { number: 10, x: 905, y: 900, rotation: 40 },
-  { number: 11, x: 1005, y: 675, rotation: 45 },
-  { number: 12, x: 915, y: 435, rotation: 40 },
-  { number: 13, x: 985, y: 180, rotation: 40 },
+/** Стульев по сторонам стола по умолчанию: верх, право, низ, лево */
+export const DEFAULT_SIDES = [3, 3, 3, 3] as const;
+
+type TableDef = {
+  number: number;
+  /** центр стола */
+  x: number;
+  y: number;
+  /** поворот стола по часовой стрелке, в градусах */
+  rotation: number;
+  /** стульев по сторонам [верх, право, низ, лево]; по умолчанию по 3 */
+  seats?: readonly [number, number, number, number];
+};
+
+export const TABLES: readonly TableDef[] = [
+  { number: 1, x: 120, y: 140, rotation: 90 },
+  { number: 2, x: 1530, y: 140, rotation: 90 },
+  { number: 3, x: 120, y: 500, rotation: 90 },
+  { number: 4, x: 1530, y: 500, rotation: 90 },
+  { number: 5, x: 470, y: 700, rotation: 0 },
+  { number: 6, x: 830, y: 700, rotation: 0 },
+  { number: 7, x: 1180, y: 710, rotation: 90 },
+  { number: 8, x: 120, y: 860, rotation: 90 },
+  { number: 9, x: 1530, y: 850, rotation: 0 },
+  { number: 10, x: 760, y: 1030, rotation: 0 },
+  { number: 11, x: 140, y: 1210, rotation: 0 },
+  { number: 12, x: 1120, y: 1160, rotation: 0 },
+  { number: 13, x: 500, y: 1360, rotation: 0 },
+];
+
+/**
+ * Колонны 36 × 36 см (левый верхний угол): на 2,60 м внутрь от краёв сцены, между ними 4,49 м.
+ * Передние — у кромки сцены, задние — 4,68 м от задней стены.
+ */
+export const PILLARS = [
+  { x: 577, y: 520, size: 36 },
+  { x: 1061, y: 520, size: 36 },
+  { x: 577, y: 996, size: 36 },
+  { x: 1061, y: 996, size: 36 },
 ] as const;
 
-/** Столбы зала: левый верхний угол, квадрат PILLAR_SIZE × PILLAR_SIZE */
-export const PILLAR_SIZE = 65;
-export const PILLARS = [
-  { x: 325, y: 650 },
-  { x: 780, y: 650 },
-  { x: 325, y: 260 },
-  { x: 780, y: 260 },
+/** Помещения у задней стены: между ними 1,5 м */
+export const ROOMS = [
+  { name: "Операторская", x: 916, y: 1334, width: 320, height: 166 },
+  { name: "Комната матери и ребёнка", x: 1386, y: 1336, width: 288, height: 164 },
 ] as const;
 
 export type SeatGeometry = {
@@ -52,6 +79,9 @@ export type SeatGeometry = {
   seatNumber: number;
   x: number; // центр стула (с учётом поворота стола)
   y: number;
+  /** размер стула до поворота: вдоль стороны стола × вглубь */
+  width: number;
+  height: number;
   rotation: number;
 };
 
@@ -59,16 +89,27 @@ export function seatId(tableNumber: number, seatNumber: number): string {
   return `T${String(tableNumber).padStart(2, "0")}-S${String(seatNumber).padStart(2, "0")}`;
 }
 
-function chairOffsets(): { dx: number; dy: number }[] {
-  const steps = Array.from({ length: SEATS_PER_SIDE }, (_, i) => (i - (SEATS_PER_SIDE - 1) / 2) * CHAIR_GAP);
-  const top = steps.map((s) => ({ dx: s, dy: -CHAIR_OFFSET }));
-  const right = steps.map((s) => ({ dx: CHAIR_OFFSET, dy: s }));
-  const bottom = [...steps].reverse().map((s) => ({ dx: s, dy: CHAIR_OFFSET }));
-  const left = [...steps].reverse().map((s) => ({ dx: -CHAIR_OFFSET, dy: s }));
-  return [...top, ...right, ...bottom, ...left];
-}
+type ChairOffset = { dx: number; dy: number; w: number; h: number };
 
-const OFFSETS = chairOffsets();
+/** Стулья в системе координат стола, по часовой стрелке от верхнего левого. */
+function chairOffsets(sides: readonly number[] = DEFAULT_SIDES): ChairOffset[] {
+  const [top, right, bottom, left] = sides;
+  const { table, chair } = SIZES;
+  const ox = table.w / 2 + chair.d / 2 - CHAIR_TUCK;
+  const oy = table.h / 2 + chair.d / 2 - CHAIR_TUCK;
+  const steps = (n: number, len: number) => {
+    const step = Math.min(chair.w + 12, len / Math.max(n, 1));
+    return Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * step);
+  };
+  const cw = chair.w * CHAIR_DRAW_SCALE;
+  const cd = chair.d * CHAIR_DRAW_SCALE;
+  return [
+    ...steps(top, table.w).map((v) => ({ dx: v, dy: -oy, w: cw, h: cd })),
+    ...steps(right, table.h).map((v) => ({ dx: ox, dy: v, w: cd, h: cw })),
+    ...steps(bottom, table.w).reverse().map((v) => ({ dx: v, dy: oy, w: cw, h: cd })),
+    ...steps(left, table.h).reverse().map((v) => ({ dx: -ox, dy: v, w: cd, h: cw })),
+  ];
+}
 
 export function rotatePoint(dx: number, dy: number, deg: number) {
   const a = (deg * Math.PI) / 180;
@@ -76,7 +117,7 @@ export function rotatePoint(dx: number, dy: number, deg: number) {
 }
 
 export const SEATS: readonly SeatGeometry[] = TABLES.flatMap((table) =>
-  OFFSETS.map((o, i) => {
+  chairOffsets(table.seats).map((o, i) => {
     const r = rotatePoint(o.dx, o.dy, table.rotation);
     return {
       id: seatId(table.number, i + 1),
@@ -84,6 +125,8 @@ export const SEATS: readonly SeatGeometry[] = TABLES.flatMap((table) =>
       seatNumber: i + 1,
       x: table.x + r.dx,
       y: table.y + r.dy,
+      width: o.w,
+      height: o.h,
       rotation: table.rotation,
     };
   }),

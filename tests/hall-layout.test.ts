@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { PILLARS, PILLAR_SIZE, rotatePoint, SEATS, TABLES, TOTAL_SEATS, isKnownSeatId, seatId, CHAIR_SIZE, TABLE_SIZE, HALL } from "@/lib/hall-layout";
+import { DEFAULT_SIDES, HALL, PILLARS, ROOMS, SIZES, STAGE, rotatePoint, SEATS, TABLES, TOTAL_SEATS, isKnownSeatId } from "@/lib/hall-layout";
+
+type Box = { x1: number; y1: number; x2: number; y2: number };
+/** Описанный прямоугольник повёрнутого прямоугольника (для 0°/90° — точный) */
+function bbox(cx: number, cy: number, w: number, h: number, deg: number): Box {
+  const pts = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].map(([x, y]) => rotatePoint(x, y, deg));
+  const xs = pts.map((p) => cx + p.dx), ys = pts.map((p) => cy + p.dy);
+  return { x1: Math.min(...xs), y1: Math.min(...ys), x2: Math.max(...xs), y2: Math.max(...ys) };
+}
+const overlap = (a: Box, b: Box) => a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2;
+const rectBox = (r: { x: number; y: number; width: number; height: number }): Box => ({ x1: r.x, y1: r.y, x2: r.x + r.width, y2: r.y + r.height });
 
 describe("hall layout", () => {
   it("has 13 tables × 12 seats = 156", () => {
@@ -15,40 +25,64 @@ describe("hall layout", () => {
 
   it("numbers seats clockwise from the top-left chair, relative to the rotated table", () => {
     for (const t of TABLES) {
-      // перевести стул в систему координат стола (снять поворот)
-      const local = (n: number) => {
-        const s = SEATS.find((x) => x.id === seatId(t.number, n))!;
-        return rotatePoint(s.x - t.x, s.y - t.y, -t.rotation);
-      };
-      expect(local(1).dy).toBeLessThan(0);
-      expect(local(1).dx).toBeLessThan(local(3).dx);
-      expect(local(4).dx).toBeGreaterThan(0);
-      expect(local(4).dy).toBeLessThan(local(6).dy);
-      expect(local(7).dy).toBeGreaterThan(0);
-      expect(local(7).dx).toBeGreaterThan(local(9).dx);
-      expect(local(10).dx).toBeLessThan(0);
-      expect(local(10).dy).toBeGreaterThan(local(12).dy);
+      const sides = t.seats ?? DEFAULT_SIDES;
+      const seats = SEATS.filter((s) => s.tableNumber === t.number).sort((a, b) => a.seatNumber - b.seatNumber);
+      expect(seats).toHaveLength(sides.reduce((a, b) => a + b, 0));
+      // перевести стулья в систему координат стола (снять поворот)
+      const local = seats.map((s) => rotatePoint(s.x - t.x, s.y - t.y, -t.rotation));
+      let i = 0;
+      const take = (n: number) => local.slice(i, (i += n));
+      const [top, right, bottom, left] = sides.map((n) => take(n));
+      for (const p of top) expect(p.dy).toBeLessThan(0);
+      for (const p of right) expect(p.dx).toBeGreaterThan(0);
+      for (const p of bottom) expect(p.dy).toBeGreaterThan(0);
+      for (const p of left) expect(p.dx).toBeLessThan(0);
+      const increasing = (xs: number[]) => xs.every((v, k) => k === 0 || v > xs[k - 1]);
+      expect(increasing(top.map((p) => p.dx))).toBe(true); // слева направо
+      expect(increasing(right.map((p) => p.dy))).toBe(true); // сверху вниз
+      expect(increasing(bottom.map((p) => -p.dx))).toBe(true); // справа налево
+      expect(increasing(left.map((p) => -p.dy))).toBe(true); // снизу вверх
     }
   });
 
-  it("keeps every chair inside the hall and off the pillars", () => {
-    const half = CHAIR_SIZE / 2;
-    for (const s of SEATS) {
-      expect(s.x - half).toBeGreaterThan(0);
-      expect(s.y - half).toBeGreaterThan(0);
-      expect(s.x + half).toBeLessThan(HALL.width);
-      expect(s.y + half).toBeLessThan(HALL.height);
-      for (const p of PILLARS) {
-        const inside = s.x > p.x - half && s.x < p.x + PILLAR_SIZE + half && s.y > p.y - half && s.y < p.y + PILLAR_SIZE + half;
-        expect(inside, `${s.id} on pillar`).toBe(false);
-      }
+  it("matches the real hall: 16.74 × 15 m, stage, pillars and rooms", () => {
+    expect(HALL).toEqual({ width: 1674, height: 1500 });
+    expect(STAGE.width).toBe(1040);
+    expect(STAGE.height).toBe(520);
+    expect(STAGE.x).toBe((HALL.width - STAGE.width) / 2); // по центру
+    const [fl, fr, bl, br] = PILLARS;
+    expect(fl.x - STAGE.x).toBe(260); // 2,60 м от края сцены до внешней стороны колонны
+    expect(STAGE.x + STAGE.width - (fr.x + fr.size)).toBe(260);
+    expect(fr.x - (fl.x + fl.size)).toBe(448); // ≈ 4,49 м между колоннами
+    expect(HALL.height - (bl.y + bl.size)).toBe(468); // 4,68 м от задней стены
+    expect(br.y).toBe(bl.y);
+    const [op, mom] = ROOMS;
+    expect(mom.x - (op.x + op.width)).toBe(150); // 1,5 м между комнатами
+    expect(mom.x + mom.width).toBe(HALL.width);
+    expect(op.y + op.height).toBe(HALL.height);
+  });
+
+  it("keeps every table and chair inside the hall, off the stage, pillars and rooms", () => {
+    const obstacles = [rectBox(STAGE), ...PILLARS.map((p) => rectBox({ x: p.x, y: p.y, width: p.size, height: p.size })), ...ROOMS.map(rectBox)];
+    const shapes = [
+      ...TABLES.map((t) => ({ name: `table ${t.number}`, box: bbox(t.x, t.y, SIZES.table.w, SIZES.table.h, t.rotation) })),
+      ...SEATS.map((s) => ({ name: s.id, box: bbox(s.x, s.y, s.width, s.height, s.rotation) })),
+    ];
+    for (const { name, box } of shapes) {
+      expect(box.x1, name).toBeGreaterThanOrEqual(0);
+      expect(box.y1, name).toBeGreaterThanOrEqual(0);
+      expect(box.x2, name).toBeLessThanOrEqual(HALL.width);
+      expect(box.y2, name).toBeLessThanOrEqual(HALL.height);
+      for (const o of obstacles) expect(overlap(box, o), `${name} hits an obstacle`).toBe(false);
     }
-    for (const t of TABLES) {
-      for (const p of PILLARS) {
-        const d = Math.hypot(t.x - (p.x + PILLAR_SIZE / 2), t.y - (p.y + PILLAR_SIZE / 2));
-        expect(d, `table ${t.number} vs pillar`).toBeGreaterThan(TABLE_SIZE / 2);
+  });
+
+  it("does not let any two chairs overlap on the map", () => {
+    for (const a of SEATS)
+      for (const b of SEATS) {
+        if (a.id >= b.id) continue;
+        expect(overlap(bbox(a.x, a.y, a.width, a.height, a.rotation), bbox(b.x, b.y, b.width, b.height, b.rotation)), `${a.id} vs ${b.id}`).toBe(false);
       }
-    }
   });
 
   it("validates seat ids", () => {
