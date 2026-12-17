@@ -92,7 +92,7 @@ describe("public seat map", () => {
     expect(status("T01-S03")).toBe("reserved");
     expect(status("T01-S04")).toBe("free");
     expect(map.myBooking?.seatId).toBe("T01-S01");
-    expect(map.counts).toEqual({ total: 156, free: 153, taken: 2, reserved: 1 });
+    expect(map.counts).toEqual({ total: 180, free: 177, taken: 2, reserved: 1 });
     expect(JSON.stringify(map)).not.toMatch(/Секрет|Тайных/);
 
     const named = await getPublicSeatMap(1, { withNames: true });

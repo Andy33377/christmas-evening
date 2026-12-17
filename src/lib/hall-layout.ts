@@ -19,10 +19,10 @@ export const SIZES = { table: { w: 180, h: 149 }, chair: { w: 49, d: 63 } } as c
  * чтобы угловые стулья не налезали друг на друга. Расстановку в редакторе считали
  * с настоящими размерами и стульями, задвинутыми на 25 см.
  */
-const CHAIR_TUCK = 13;
+const CHAIR_TUCK = 0;
 const CHAIR_DRAW_SCALE = 0.8;
 
-// Схема из редактора зала (15.12.2026, правка Андрея): 13 столов, 156 мест
+// Схема из редактора зала (16.12.2026): 13 столов, 180 мест
 /** Сцена 10,40 × 5,20 м по центру у передней стены */
 export const STAGE = { x: 317, y: 0, width: 1040, height: 520 } as const;
 
@@ -41,19 +41,19 @@ type TableDef = {
 };
 
 export const TABLES: readonly TableDef[] = [
-  { number: 1, x: 145, y: 170, rotation: 90 },
-  { number: 2, x: 1510, y: 170, rotation: 90 },
-  { number: 3, x: 150, y: 510, rotation: 90 },
-  { number: 4, x: 1515, y: 520, rotation: 90 },
-  { number: 5, x: 480, y: 800, rotation: 0 },
-  { number: 6, x: 830, y: 700, rotation: 0 },
-  { number: 7, x: 1180, y: 710, rotation: 90 },
-  { number: 8, x: 150, y: 860, rotation: 90 },
-  { number: 9, x: 1520, y: 885, rotation: 0 },
-  { number: 10, x: 850, y: 1030, rotation: 0 },
-  { number: 11, x: 165, y: 1215, rotation: 0 },
-  { number: 12, x: 1235, y: 1155, rotation: 0 },
-  { number: 13, x: 535, y: 1230, rotation: 0 },
+  { number: 1, x: 145, y: 170, rotation: 90, seats: [4, 3, 4, 3] },
+  { number: 2, x: 1510, y: 170, rotation: 90, seats: [4, 3, 4, 3] },
+  { number: 3, x: 150, y: 510, rotation: 90, seats: [4, 3, 4, 3] },
+  { number: 4, x: 1515, y: 520, rotation: 90, seats: [4, 4, 4, 3] },
+  { number: 5, x: 480, y: 800, rotation: 0, seats: [3, 3, 4, 4] },
+  { number: 6, x: 830, y: 700, rotation: 0, seats: [3, 4, 4, 3] },
+  { number: 7, x: 1180, y: 710, rotation: 90, seats: [4, 4, 4, 3] },
+  { number: 8, x: 150, y: 860, rotation: 90, seats: [4, 3, 4, 3] },
+  { number: 9, x: 1520, y: 885, rotation: 0, seats: [3, 4, 4, 3] },
+  { number: 10, x: 850, y: 1030, rotation: 0, seats: [3, 3, 4, 3] },
+  { number: 11, x: 165, y: 1215, rotation: 0, seats: [3, 3, 4, 3] },
+  { number: 12, x: 1235, y: 1155, rotation: 0, seats: [3, 3, 4, 3] },
+  { number: 13, x: 535, y: 1230, rotation: 0, seats: [3, 3, 4, 3] },
 ];
 
 /**
@@ -101,13 +101,14 @@ function chairOffsets(sides: readonly number[] = DEFAULT_SIDES): ChairOffset[] {
     const step = Math.min(chair.w + 12, len / Math.max(n, 1));
     return Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * step);
   };
-  const cw = chair.w * CHAIR_DRAW_SCALE;
   const cd = chair.d * CHAIR_DRAW_SCALE;
+  // ширина стула на схеме: не шире шага, иначе 4 стула на короткой стороне налезут друг на друга
+  const cw = (n: number, len: number) => Math.min(chair.w * CHAIR_DRAW_SCALE, Math.min(chair.w + 12, len / Math.max(n, 1)) - 4);
   return [
-    ...steps(top, table.w).map((v) => ({ dx: v, dy: -oy, w: cw, h: cd })),
-    ...steps(right, table.h).map((v) => ({ dx: ox, dy: v, w: cd, h: cw })),
-    ...steps(bottom, table.w).reverse().map((v) => ({ dx: v, dy: oy, w: cw, h: cd })),
-    ...steps(left, table.h).reverse().map((v) => ({ dx: -ox, dy: v, w: cd, h: cw })),
+    ...steps(top, table.w).map((v) => ({ dx: v, dy: -oy, w: cw(top, table.w), h: cd })),
+    ...steps(right, table.h).map((v) => ({ dx: ox, dy: v, w: cd, h: cw(right, table.h) })),
+    ...steps(bottom, table.w).reverse().map((v) => ({ dx: v, dy: oy, w: cw(bottom, table.w), h: cd })),
+    ...steps(left, table.h).reverse().map((v) => ({ dx: -ox, dy: v, w: cd, h: cw(left, table.h) })),
   ];
 }
 

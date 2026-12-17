@@ -12,14 +12,14 @@ const overlap = (a: Box, b: Box) => a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 &&
 const rectBox = (r: { x: number; y: number; width: number; height: number }): Box => ({ x1: r.x, y1: r.y, x2: r.x + r.width, y2: r.y + r.height });
 
 describe("hall layout", () => {
-  it("has 13 tables × 12 seats = 156", () => {
+  it("has 13 tables and 180 seats", () => {
     expect(TABLES).toHaveLength(13);
-    expect(TOTAL_SEATS).toBe(156);
+    expect(TOTAL_SEATS).toBe(180);
     expect(PILLARS).toHaveLength(4);
   });
 
   it("gives every seat a unique id and table numbers are unique", () => {
-    expect(new Set(SEATS.map((s) => s.id)).size).toBe(156);
+    expect(new Set(SEATS.map((s) => s.id)).size).toBe(180);
     expect(new Set(TABLES.map((t) => t.number)).size).toBe(TABLES.length);
   });
 
