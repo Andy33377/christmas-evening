@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import Image from "next/image";
-import { Armchair, ChevronRight, Gift, type LucideIcon } from "lucide-react";
+import { Armchair, ChevronRight, Gift, MapPin, type LucideIcon } from "lucide-react";
 import type { PublicSeatMap } from "@/lib/booking/service";
 import { EVENT_DATE_LABEL, EVENT_START, EVENT_TIME_LABEL, plural } from "@/lib/time";
 import { haptic } from "@/lib/telegram/webapp-client";
 import type { Tab } from "./glass-tab-bar";
 import type { Me } from "./types";
+
+const MAP_URL = "https://maps.app.goo.gl/gN1rXZqWVoKm4YvK8";
 
 export function Home({ me, seats, onOpen, onShowSeat }: { me: Me; seats: PublicSeatMap | null; onOpen: (t: Tab) => void; onShowSeat: () => void }) {
   const booking = seats?.myBooking;
@@ -31,6 +33,7 @@ export function Home({ me, seats, onOpen, onShowSeat }: { me: Me; seats: PublicS
       <div className="mt-3 divide-y divide-line overflow-hidden rounded-3xl bg-surface">
         {!booking && <Row Icon={Armchair} title="Рассадка" {...seatingText(me, seats)} onClick={() => onOpen("seating")} />}
         <Row Icon={Gift} title="Тайный друг" {...friendText(me)} onClick={() => onOpen("friend")} />
+        <Row Icon={MapPin} title="Как добраться" text="Открыть церковь на карте" href={MAP_URL} />
       </div>
 
       {me.announcements.length > 0 && (
@@ -75,16 +78,14 @@ function friendText(me: Me): { text: string; accent?: boolean } {
   }
 }
 
-function Row({ Icon, title, text, accent, onClick }: { Icon: LucideIcon; title: string; text: string; accent?: boolean; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={() => {
-        haptic("tap");
-        onClick();
-      }}
-      className="flex w-full items-center gap-4 px-4 py-4 text-left transition-colors active:bg-raised"
-    >
+function Row({ Icon, title, text, accent, onClick, href }: { Icon: LucideIcon; title: string; text: string; accent?: boolean; onClick?: () => void; href?: string }) {
+  const className = "flex w-full items-center gap-4 px-4 py-4 text-left transition-colors active:bg-raised";
+  const click = () => {
+    haptic("tap");
+    onClick?.();
+  };
+  const inner = (
+    <>
       <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${accent ? "bg-gold text-night" : "bg-emerald/55 text-gold-light"}`}>
         <Icon size={21} aria-hidden />
       </span>
@@ -93,6 +94,15 @@ function Row({ Icon, title, text, accent, onClick }: { Icon: LucideIcon; title: 
         <span className={`block text-[14px] leading-snug ${accent ? "text-gold-light" : "text-soft"}`}>{text}</span>
       </span>
       <ChevronRight size={18} className="shrink-0 text-muted" aria-hidden />
+    </>
+  );
+  return href ? (
+    <a href={href} target="_blank" rel="noopener noreferrer" onClick={click} className={className}>
+      {inner}
+    </a>
+  ) : (
+    <button type="button" onClick={click} className={className}>
+      {inner}
     </button>
   );
 }

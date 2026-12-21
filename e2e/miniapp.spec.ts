@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openSeating, openTab, pickSeat, resetDb, sql, tma, viewBoxWidth } from "./helpers";
+import { openMiniApp, openSeating, openTab, pickSeat, resetDb, sql, tma, viewBoxWidth } from "./helpers";
 
 const ME = 301;
 
@@ -104,4 +104,9 @@ test("нажатие на занятый стул показывает, кто �
   await pickSeat(page, "T05-S04");
   await expect(page.getByText("Стол 5 · Место 4 — Анна Иванова")).toBeVisible();
   await expect(page.getByRole("button", { name: "Подтвердить бронирование" })).toHaveCount(0);
+});
+
+test("на главной есть ссылка на карту", async ({ page }) => {
+  await openMiniApp(page, 101);
+  await expect(page.getByRole("link", { name: /Как добраться/ })).toHaveAttribute("href", /^https:\/\/maps\.app\.goo\.gl\//);
 });
