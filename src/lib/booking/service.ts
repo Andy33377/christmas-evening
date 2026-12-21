@@ -76,12 +76,12 @@ export type PublicSeatMap = {
 };
 
 /**
- * Карта мест для участника. С withNames — имена тех, кто сидит на занятых местах
- * (участники канала видят, кто где сидит). Telegram ID и подписи резервов не отдаются никогда.
+ * Карта мест для участника. Имена на занятых местах отдаются, только если смотрит участник канала
+ * (withNames) и организатор включил их показ (EventSettings.showNames, по умолчанию выключено). Telegram ID и подписи резервов не отдаются никогда.
  */
 export async function getPublicSeatMap(telegramId: number, { withNames = false } = {}): Promise<PublicSeatMap> {
-  const [state, seats, me] = await Promise.all([
-    readState(),
+  const [settings, seats, me] = await Promise.all([
+    prisma.eventSettings.findUnique({ where: { id: 1 } }),
     prisma.seat.findMany({
       where: { id: { in: SEAT_IDS } },
       select: {
@@ -97,6 +97,8 @@ export async function getPublicSeatMap(telegramId: number, { withNames = false }
     }),
   ]);
 
+  const state = settings?.state ?? "WAITING";
+  const showNames = withNames && !!settings?.showNames;
   const counts = { total: TOTAL_SEATS, free: 0, taken: 0, reserved: 0 };
   const result = seats.map((s) => {
     let status: PublicSeatStatus = "free";
@@ -105,7 +107,7 @@ export async function getPublicSeatMap(telegramId: number, { withNames = false }
     if (status === "free") counts.free++;
     else if (status === "reserved") counts.reserved++;
     else counts.taken++;
-    if (status === "taken" && withNames) {
+    if (status === "taken" && showNames) {
       return { id: s.id, status, name: `${s.booking!.user.firstName} ${s.booking!.user.lastName}` };
     }
     return { id: s.id, status };

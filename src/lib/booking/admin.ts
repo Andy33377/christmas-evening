@@ -1,11 +1,7 @@
-import type { BookingState, Prisma } from "@/generated/prisma/client";
+import type { AdminRole, BookingState } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { isKnownSeatId, SEATS, TOTAL_SEATS } from "@/lib/hall-layout";
-import { isUniqueViolation, lockSeats, readState, type Result, type SeatError, type Tx } from "./common";
-
-function audit(tx: Tx, adminId: number, action: string, details: Prisma.InputJsonObject) {
-  return tx.auditLog.create({ data: { adminTelegramId: BigInt(adminId), action, details } });
-}
+import { audit, isUniqueViolation, lockSeats, readState, type Result, type SeatError } from "./common";
 
 export const getBookingState = () => readState();
 
@@ -13,6 +9,13 @@ export async function setBookingState(adminId: number, state: BookingState) {
   await prisma.$transaction(async (tx) => {
     await tx.eventSettings.upsert({ where: { id: 1 }, create: { id: 1, state }, update: { state } });
     await audit(tx, adminId, "set_state", { state });
+  });
+}
+
+export async function setShowNames(adminId: number, showNames: boolean) {
+  await prisma.$transaction(async (tx) => {
+    await tx.eventSettings.upsert({ where: { id: 1 }, create: { id: 1, showNames }, update: { showNames } });
+    await audit(tx, adminId, "set_show_names", { showNames });
   });
 }
 
@@ -129,8 +132,8 @@ export type AdminSeat = {
 };
 
 export async function getAdminOverview() {
-  const [state, seats] = await Promise.all([
-    readState(),
+  const [settings, seats] = await Promise.all([
+    prisma.eventSettings.findUnique({ where: { id: 1 } }),
     prisma.seat.findMany({
       where: { id: { in: SEATS.map((s) => s.id) } },
       include: { booking: { include: { user: true } } },
@@ -155,9 +158,13 @@ export async function getAdminOverview() {
     counts.free++;
     return { id: s.id, status: "free" };
   });
-  return { state, counts, seats: result };
+  return { state: settings?.state ?? ("WAITING" as const), showNames: settings?.showNames ?? false, counts, seats: result };
+}
+
+export async function getAdminRole(telegramId: number): Promise<AdminRole | null> {
+  return (await prisma.admin.findUnique({ where: { telegramId: BigInt(telegramId) } }))?.role ?? null;
 }
 
 export async function isAdmin(telegramId: number): Promise<boolean> {
-  return !!(await prisma.admin.findUnique({ where: { telegramId: BigInt(telegramId) } }));
+  return !!(await getAdminRole(telegramId));
 }

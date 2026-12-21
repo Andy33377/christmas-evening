@@ -17,3 +17,43 @@ export const seatIdSchema = z.string().regex(/^T\d{2}-S\d{2}$/);
 export const stateSchema = z.object({ state: z.enum(["WAITING", "OPEN", "CLOSED"]) });
 export const moveSchema = z.object({ seatId: seatIdSchema });
 export const reserveSchema = z.object({ note: z.string().trim().max(80).optional() });
+
+const registration = z.enum(["PENDING", "CONFIRMED", "CANCELLED"]);
+const game = z.enum(["PENDING", "PARTICIPATING", "DECLINED"]);
+const username = z.string().trim().regex(/^@?[A-Za-z][A-Za-z0-9_]{3,31}$/).or(z.literal("")).nullable();
+const phone = z.string().trim().regex(/^\+?[\d\s().-]{8,25}$/).or(z.literal("")).nullable();
+
+export const guestPatchSchema = z
+  .object({
+    fullName: z.string().trim().min(1).max(100),
+    username,
+    phone,
+    registration,
+    game,
+    reviewed: z.boolean(),
+    optedOut: z.boolean(),
+  })
+  .partial()
+  .strict();
+export const guestCreateSchema = guestPatchSchema.extend({ fullName: z.string().trim().min(1).max(100) });
+export const guestActionSchema = z.object({ action: z.enum(["confirm_link", "unlink", "invite"]) });
+export const importSchema = z.object({ text: z.string().max(200_000), commit: z.boolean().default(false) });
+
+const id = z.number().int().positive();
+export const friendActionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("generate") }),
+  z.object({ action: z.literal("publish") }),
+  z.object({ action: z.literal("archive") }),
+  z.object({ action: z.literal("withdraw"), participantId: id }),
+  z.object({ action: z.literal("add_late"), participantId: id, force: z.boolean().default(false) }),
+  z.object({ action: z.literal("exclude"), a: id, b: id, mutual: z.boolean().default(true) }),
+  z.object({ action: z.literal("unexclude"), id }),
+]);
+export const announcementSchema = z.object({ title: z.string().trim().min(1).max(100), body: z.string().trim().min(1).max(1000) });
+export const settingsSchema = z.object({ showNames: z.boolean() });
+
+/** Числовой id из адреса; null — некорректный. */
+export function parseId(raw: string): number | null {
+  const n = Number(raw);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}

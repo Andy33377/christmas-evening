@@ -22,9 +22,16 @@ model User {
   booking    Booking?
 }
 
+enum AdminRole {
+  ADMIN
+  SUPERADMIN
+}
+
 model Admin {
-  telegramId BigInt   @id
-  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  telegramId BigInt    @id
+  /// SUPERADMIN дополнительно может раскрыть пары Тайного друга
+  role       AdminRole @default(ADMIN)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
 }
 
 /// Места генерируются из src/lib/hall-layout.ts (npm run db:seed).
@@ -50,9 +57,17 @@ model Booking {
 }
 
 model EventSettings {
-  id        Int          @id @default(1)
-  state     BookingState @default(WAITING)
-  updatedAt DateTime     @updatedAt @db.Timestamptz(3)
+  id            Int          @id @default(1)
+  state         BookingState @default(WAITING)
+  /// Показывать участникам имена на занятых местах
+  showNames     Boolean      @default(false)
+  /// Очередь UserBot стоит, пока организатор её не запустит
+  queuePaused   Boolean      @default(true)
+  /// Последний сигнал процесса UserBot и его режим: "mock" | "live"
+  userbotSeenAt DateTime?    @db.Timestamptz(3)
+  userbotMode   String?
+  userbotError  String?
+  updatedAt     DateTime     @updatedAt @db.Timestamptz(3)
 }
 
 model AuditLog {
@@ -70,4 +85,175 @@ model LoginRequest {
   id         String   @id // случайный секрет, известный только браузеру, который начал вход
   telegramId BigInt? // заполняется после подтверждения в боте
   createdAt  DateTime @default(now()) @db.Timestamptz(3)
+}
+
+// ---------- Участники и Тайный друг ----------
+
+enum RegistrationStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+}
+
+enum GameStatus {
+  PENDING
+  PARTICIPATING
+  DECLINED
+}
+
+enum LinkStatus {
+  UNLINKED
+  LINKED
+  VERIFICATION_REQUIRED
+}
+
+enum InviteStatus {
+  NOT_SENT
+  QUEUED
+  SENT
+  FAILED
+  ACCEPTED
+}
+
+/// Человек из списка организатора. С аккаунтом Telegram связан через telegramId (подтверждённо — только при link = LINKED).
+model Participant {
+  id               Int                @id @default(autoincrement())
+  fullName         String
+  username         String? // из списка организатора, без @, в нижнем регистре
+  phone            String? // только цифры
+  registration     RegistrationStatus @default(PENDING)
+  game             GameStatus         @default(PENDING)
+  link             LinkStatus         @default(UNLINKED)
+  invite           InviteStatus       @default(NOT_SENT)
+  reviewReason     String? // не пусто — нужна ручная проверка
+  optedOut         Boolean            @default(false)
+  telegramId       BigInt?            @unique
+  telegramUsername String? // что сообщил сам Telegram при привязке
+  telegramName     String?
+  createdAt        DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime           @updatedAt @db.Timestamptz(3)
+
+  invitations Invitation[]
+  gives       SecretFriendAssignment[] @relation("giver")
+  receives    SecretFriendAssignment[] @relation("receiver")
+  excludes    SecretFriendExclusion[]  @relation("exGiver")
+  excludedBy  SecretFriendExclusion[]  @relation("exReceiver")
+  messages    OutboxMessage[]
+
+  @@index([username])
+}
+
+/// Одноразовая персональная ссылка. Храним только хеш токена.
+model Invitation {
+  id            Int         @id @default(autoincrement())
+  participantId Int
+  tokenHash     String      @unique
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  expiresAt     DateTime    @db.Timestamptz(3)
+  usedAt        DateTime?   @db.Timestamptz(3)
+  usedBy        BigInt?
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+
+  @@index([participantId])
+}
+
+enum RoundStatus {
+  DRAFT
+  GENERATED
+  PUBLISHED
+  ARCHIVED
+}
+
+/// Одновременно может существовать только одна GENERATED/PUBLISHED жеребьёвка (частичный индекс в миграции).
+model SecretFriendRound {
+  id          Int                      @id @default(autoincrement())
+  status      RoundStatus              @default(DRAFT)
+  createdAt   DateTime                 @default(now()) @db.Timestamptz(3)
+  publishedAt DateTime?                @db.Timestamptz(3)
+  assignments SecretFriendAssignment[]
+}
+
+model SecretFriendAssignment {
+  id         Int               @id @default(autoincrement())
+  roundId    Int
+  giverId    Int
+  receiverId Int
+  viewedAt   DateTime?         @db.Timestamptz(3)
+  round      SecretFriendRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  giver      Participant       @relation("giver", fields: [giverId], references: [id], onDelete: Restrict)
+  receiver   Participant       @relation("receiver", fields: [receiverId], references: [id], onDelete: Restrict)
+
+  @@unique([roundId, giverId])
+  @@unique([roundId, receiverId])
+}
+
+/// giver не должен получить receiver. Взаимный запрет — две строки.
+model SecretFriendExclusion {
+  id         Int         @id @default(autoincrement())
+  giverId    Int
+  receiverId Int
+  giver      Participant @relation("exGiver", fields: [giverId], references: [id], onDelete: Cascade)
+  receiver   Participant @relation("exReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@unique([giverId, receiverId])
+}
+
+// ---------- Коммуникация ----------
+
+model Announcement {
+  id        Int      @id @default(autoincrement())
+  title     String
+  body      String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
+model MessageTemplate {
+  key       String   @id
+  body      String
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+}
+
+enum MessageChannel {
+  BOT
+  USERBOT
+}
+
+enum MessageStatus {
+  DRAFT
+  QUEUED
+  SENDING
+  SENT
+  FAILED
+  CANCELLED
+}
+
+/// Очередь сообщений. body хранит шаблон с переменными: персональная ссылка подставляется только при отправке.
+model OutboxMessage {
+  id            Int               @id @default(autoincrement())
+  participantId Int
+  channel       MessageChannel
+  template      String
+  body          String
+  status        MessageStatus     @default(DRAFT)
+  dedupeKey     String            @unique
+  attempts      Int               @default(0)
+  lastError     String?
+  notBefore     DateTime          @default(now()) @db.Timestamptz(3)
+  createdAt     DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime          @updatedAt @db.Timestamptz(3)
+  sentAt        DateTime?         @db.Timestamptz(3)
+  participant   Participant       @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  deliveries    DeliveryAttempt[]
+
+  @@index([channel, status, notBefore])
+}
+
+model DeliveryAttempt {
+  id        Int           @id @default(autoincrement())
+  messageId Int
+  ok        Boolean
+  mock      Boolean       @default(false)
+  error     String?
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+  message   OutboxMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
 }

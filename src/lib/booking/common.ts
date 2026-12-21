@@ -22,3 +22,7 @@ export async function readState(db: Tx | typeof prisma = prisma): Promise<Bookin
   const s = await db.eventSettings.findUnique({ where: { id: 1 } });
   return s?.state ?? "WAITING";
 }
+
+export function audit(tx: Tx, adminId: number, action: string, details: Prisma.InputJsonObject = {}) {
+  return tx.auditLog.create({ data: { adminTelegramId: BigInt(adminId), action, details } });
+}

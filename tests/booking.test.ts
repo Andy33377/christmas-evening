@@ -95,6 +95,10 @@ describe("public seat map", () => {
     expect(map.counts).toEqual({ total: 180, free: 177, taken: 2, reserved: 1 });
     expect(JSON.stringify(map)).not.toMatch(/Секрет|Тайных/);
 
+    // организатор не включил показ имён — их не видит даже участник канала
+    expect(JSON.stringify(await getPublicSeatMap(1, { withNames: true }))).not.toContain("Секретов");
+    await prisma.eventSettings.update({ where: { id: 1 }, data: { showNames: true } });
+
     const named = await getPublicSeatMap(1, { withNames: true });
     expect(named.seats.find((s) => s.id === "T01-S02")?.name).toBe("Секрет Секретов");
     expect(named.seats.find((s) => s.id === "T01-S01")?.name).toBeUndefined(); // своё место — в myBooking

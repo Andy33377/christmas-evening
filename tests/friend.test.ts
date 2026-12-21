@@ -1,0 +1,174 @@
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { prisma } from "@/lib/db";
+import { draw, isValidDraw } from "@/lib/friend/draw";
+import {
+  addLatePlayer,
+  archiveRound,
+  generateRound,
+  getFriendAdminState,
+  getMyFriend,
+  openMyFriend,
+  publishRound,
+  setExclusion,
+  withdrawPlayer,
+} from "@/lib/friend/service";
+import { updateGuest } from "@/lib/guests/service";
+import { ADMIN_ID, resetDb } from "./helpers/db";
+
+const range = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+
+describe("алгоритм", () => {
+  it.each([2, 3, 4, 57, 180])("%i участников: каждый дарит и получает ровно один раз", (n) => {
+    for (let i = 0; i < 50; i++) expect(isValidDraw(range(n), draw(range(n))!)).toBe(true);
+  });
+
+  it("находит единственное решение при жёстких запретах и сообщает о невозможном", () => {
+    // разрешён только цикл 1→2→…→8→1
+    const ids = range(8);
+    const banned = ids.flatMap((g) => ids.filter((r) => r !== g && r !== (g % 8) + 1).map((r) => ({ giverId: g, receiverId: r })));
+    expect(draw(ids, banned)!.every((p) => p.receiverId === (p.giverId % 8) + 1)).toBe(true);
+    expect(draw([1, 2], [{ giverId: 1, receiverId: 2 }])).toBeNull();
+    expect(draw([1])).toBeNull();
+    // двое могут дарить только одному и тому же
+    expect(draw([1, 2, 3], [{ giverId: 1, receiverId: 2 }, { giverId: 2, receiverId: 1 }])).toBeNull();
+  });
+
+  it("результаты распределены примерно равномерно", () => {
+    const seen = new Map<number, number>();
+    for (let i = 0; i < 3000; i++) {
+      const r = draw(range(4))!.find((p) => p.giverId === 1)!.receiverId;
+      seen.set(r, (seen.get(r) ?? 0) + 1);
+    }
+    for (const r of [2, 3, 4]) expect(Math.abs(seen.get(r)! - 1000)).toBeLessThan(200);
+  });
+});
+
+describe("жеребьёвка", () => {
+  beforeEach(() => resetDb());
+  afterAll(() => prisma.$disconnect());
+
+  /** Участник i: id = i, telegramId = 1000 + i */
+  async function seed(n: number, pending = 0) {
+    for (const i of range(n + pending)) {
+      const status = i <= n ? ({ registration: "CONFIRMED", game: "PARTICIPATING" } as const) : {};
+      await prisma.participant.create({ data: { fullName: `Гость ${i}`, telegramId: BigInt(1000 + i), link: "LINKED", ...status } });
+    }
+  }
+  const pairs = () => prisma.secretFriendAssignment.findMany({ where: { round: { status: { in: ["GENERATED", "PUBLISHED"] } } } });
+  const user = (i: number) => ({ id: 1000 + i });
+
+  it("ожидающие не участвуют; до публикации результата не видно", async () => {
+    await seed(5, 2);
+    expect(await generateRound(ADMIN_ID)).toEqual({ ok: true, count: 5 });
+    expect((await pairs()).some((p) => p.giverId > 5 || p.receiverId > 5)).toBe(false);
+    expect(await getMyFriend(user(1))).toEqual({ status: "waiting" });
+    expect(await openMyFriend(user(1))).toEqual({ status: "waiting" });
+    expect(await getMyFriend(user(6))).toEqual({ status: "registration_pending" });
+  });
+
+  it("после публикации каждый видит только своего получателя и только открыв подарок", async () => {
+    await seed(5);
+    await generateRound(ADMIN_ID);
+    expect(await publishRound(ADMIN_ID)).toEqual({ ok: true });
+    const p = (await pairs()).find((x) => x.giverId === 2)!;
+    expect(await getMyFriend(user(2))).toEqual({ status: "ready" });
+    expect(await openMyFriend(user(2))).toEqual({ status: "opened", recipient: `Гость ${p.receiverId}` });
+    expect(await getMyFriend(user(2))).toEqual({ status: "opened", recipient: `Гость ${p.receiverId}` });
+    expect(await openMyFriend({ id: 777 })).toEqual({ status: "unknown" });
+  });
+
+  it("неподтверждённая привязка не даёт результата", async () => {
+    await seed(3);
+    await prisma.participant.update({ where: { id: 1 }, data: { link: "VERIFICATION_REQUIRED" } });
+    await generateRound(ADMIN_ID);
+    await publishRound(ADMIN_ID);
+    expect(await openMyFriend(user(1))).toEqual({ status: "verification" });
+    expect((await pairs()).find((a) => a.giverId === 1)!.viewedAt).toBeNull();
+  });
+
+  it("после публикации повторная жеребьёвка и публикация заблокированы", async () => {
+    await seed(4);
+    await generateRound(ADMIN_ID);
+    await generateRound(ADMIN_ID); // черновик перегенерировать можно
+    await publishRound(ADMIN_ID);
+    const before = await pairs();
+    expect(await generateRound(ADMIN_ID)).toEqual({ ok: false, error: "published" });
+    expect(await publishRound(ADMIN_ID)).toEqual({ ok: false, error: "published" });
+    expect(await pairs()).toEqual(before);
+    expect(await archiveRound(ADMIN_ID)).toEqual({ ok: true });
+    expect((await generateRound(ADMIN_ID)).ok).toBe(true);
+  });
+
+  it("изменился состав — старый черновик опубликовать нельзя", async () => {
+    await seed(4, 1);
+    await generateRound(ADMIN_ID);
+    await updateGuest(ADMIN_ID, 5, { registration: "CONFIRMED", game: "PARTICIPATING" });
+    expect((await getFriendAdminState()).valid).toBe(false);
+    expect(await publishRound(ADMIN_ID)).toEqual({ ok: false, error: "stale" });
+  });
+
+  it("запреты соблюдаются, невозможная жеребьёвка — понятный отказ", async () => {
+    await seed(2);
+    await setExclusion(ADMIN_ID, 1, 2, true);
+    expect(await generateRound(ADMIN_ID)).toEqual({ ok: false, error: "impossible" });
+  });
+
+  it("одновременный запуск двумя администраторами оставляет одну жеребьёвку", async () => {
+    await seed(6);
+    await Promise.all([generateRound(1), generateRound(2), generateRound(3)]);
+    expect(await prisma.secretFriendRound.count()).toBe(1);
+    expect(await pairs()).toHaveLength(6);
+  });
+
+  it("выбывший после публикации: меняется ровно одна пара", async () => {
+    await seed(6);
+    await generateRound(ADMIN_ID);
+    await publishRound(ADMIN_ID);
+    const before = await pairs();
+    // статус напрямую сменить нельзя
+    expect(await updateGuest(ADMIN_ID, 3, { game: "DECLINED" })).toEqual({ ok: false, error: "in_published_round" });
+    const r = await withdrawPlayer(ADMIN_ID, 3);
+    const after = await pairs();
+    if (r.ok) {
+      expect(isValidDraw([1, 2, 4, 5, 6], after)).toBe(true);
+      expect(after.filter((a) => !before.some((b) => b.giverId === a.giverId && b.receiverId === a.receiverId))).toHaveLength(1);
+    } else {
+      expect(r.error).toBe("impossible"); // пара дарила друг другу
+      expect(after).toEqual(before);
+    }
+  });
+
+  it("опоздавший встраивается, не трогая тех, кто уже открыл подарок", async () => {
+    await seed(4, 1);
+    await generateRound(ADMIN_ID);
+    await publishRound(ADMIN_ID);
+    for (const i of [1, 2, 3]) await openMyFriend(user(i));
+    const before = await pairs();
+    expect(await addLatePlayer(ADMIN_ID, 5)).toEqual({ ok: true });
+    const after = await pairs();
+    expect(isValidDraw([1, 2, 3, 4, 5], after)).toBe(true);
+    for (const i of [1, 2, 3]) expect(after.find((a) => a.giverId === i)!.receiverId).toBe(before.find((a) => a.giverId === i)!.receiverId);
+    expect(await addLatePlayer(ADMIN_ID, 5)).toEqual({ ok: false, error: "already_playing" });
+  });
+
+  it("все уже открыли — опоздавшего добавляем только с явным подтверждением", async () => {
+    await seed(3, 1);
+    await generateRound(ADMIN_ID);
+    await publishRound(ADMIN_ID);
+    for (const i of [1, 2, 3]) await openMyFriend(user(i));
+    expect(await addLatePlayer(ADMIN_ID, 4)).toEqual({ ok: false, error: "all_viewed" });
+    expect(await addLatePlayer(ADMIN_ID, 4, true)).toEqual({ ok: true });
+    expect(isValidDraw([1, 2, 3, 4], await pairs())).toBe(true);
+  });
+
+  it("база сама не допускает назначения себе и двойных назначений", async () => {
+    await seed(3);
+    const round = await prisma.secretFriendRound.create({ data: { status: "GENERATED" } });
+    const add = (giverId: number, receiverId: number) => prisma.secretFriendAssignment.create({ data: { roundId: round.id, giverId, receiverId } });
+    await expect(add(1, 1)).rejects.toThrow();
+    await add(1, 2);
+    await expect(add(1, 3)).rejects.toThrow();
+    await expect(add(3, 2)).rejects.toThrow();
+    await expect(prisma.secretFriendRound.create({ data: { status: "PUBLISHED" } })).rejects.toThrow();
+  });
+});
