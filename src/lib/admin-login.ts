@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { isAdmin } from "@/lib/booking/admin";
+import { optOut } from "@/lib/comms/service";
+import { EVENT_DATE_LABEL, EVENT_TIME_LABEL } from "@/lib/time";
 
 /**
  * Вход на сайт через бота (QR-код):
@@ -59,6 +61,11 @@ export async function handleBotUpdate(update: Update, call: BotCall, botUsername
   const msg = update.message;
   if (msg?.text && msg.chat.type === "private" && msg.from) {
     const [command, arg = ""] = msg.text.trim().split(/\s+/, 2);
+    if (/^\/?(stop|стоп)$/i.test(command)) {
+      await optOut({ telegramId: BigInt(msg.from.id) });
+      await call("sendMessage", { chat_id: msg.chat.id, text: "Больше не будем присылать сообщения. Приложение по-прежнему доступно." });
+      return;
+    }
     if (command !== "/start") return;
 
     if (arg.startsWith("login_")) {
@@ -79,10 +86,12 @@ export async function handleBotUpdate(update: Update, call: BotCall, botUsername
       return;
     }
 
+    // Личную ссылку могли открыть через бота — передаём её в приложение, там она и проверяется
+    const invite = /^inv_[A-Za-z0-9_-]{22}$/.test(arg) ? `?startapp=${arg}` : "";
     await call("sendMessage", {
       chat_id: msg.chat.id,
-      text: "Рождественский вечер — выбор места.",
-      reply_markup: { inline_keyboard: [[{ text: "Открыть схему зала", url: `https://t.me/${botUsername}/seats` }]] },
+      text: `Рождественский вечер в церкви «Спасение».\n${EVENT_DATE_LABEL}, ${EVENT_TIME_LABEL}\n\nВ приложении можно выбрать место в зале и узнать своего Тайного друга.`,
+      reply_markup: { inline_keyboard: [[{ text: "Открыть приложение", url: `https://t.me/${botUsername}/seats${invite}` }]] },
     });
     return;
   }

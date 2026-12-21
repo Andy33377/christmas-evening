@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TEMPLATE_KEYS } from "@/lib/comms/templates";
 
 const namePart = z
   .string()
@@ -57,3 +58,16 @@ export function parseId(raw: string): number | null {
   const n = Number(raw);
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
+
+const channel = z.enum(["BOT", "USERBOT"]);
+const messageBody = z.string().trim().min(1).max(3500);
+export const commsActionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("save_template"), key: z.enum(TEMPLATE_KEYS), body: messageBody }),
+  z.object({ action: z.literal("draft"), channel, template: z.enum(TEMPLATE_KEYS), body: messageBody, participantIds: z.array(id).min(1).max(1000) }),
+  z.object({ action: z.literal("confirm"), channel }),
+  z.object({ action: z.literal("cancel"), channel }),
+  z.object({ action: z.literal("pause") }),
+  z.object({ action: z.literal("resume") }),
+  z.object({ action: z.literal("test"), body: messageBody }),
+  z.object({ action: z.literal("send_bot") }),
+]);

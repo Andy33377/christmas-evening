@@ -14,7 +14,9 @@
     "db:migrate": "prisma migrate deploy",
     "db:seed": "prisma db seed",
     "test:e2e": "playwright test",
-    "vercel-build": "prisma migrate deploy && prisma db seed && tsx scripts/set-webhook.mts && next build"
+    "vercel-build": "prisma migrate deploy && prisma db seed && tsx scripts/set-webhook.mts && next build",
+    "userbot": "tsx scripts/userbot/worker.mts",
+    "userbot:login": "tsx scripts/userbot/login.mts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",
@@ -27,6 +29,7 @@
     "qrcode": "^1.5.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "telegram": "^2.26.22",
     "three": "^0.188.0",
     "zod": "^4.6.7"
   },

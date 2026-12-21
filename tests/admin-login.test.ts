@@ -51,11 +51,11 @@ describe("вход на сайт через бота", () => {
     expect(await pollLoginRequest("../etc")).toEqual({ status: "expired" });
   });
 
-  it("обычный /start присылает кнопку схемы зала", async () => {
+  it("обычный /start присылает кнопку приложения", async () => {
     const call = vi.fn(async () => ({ ok: true }));
     await handleBotUpdate({ message: { chat: { id: 1, type: "private" }, from: { id: 1 }, text: "/start" } }, call, "ChristmasEveningSeatsBot");
     expect(call).toHaveBeenCalledWith("sendMessage", expect.objectContaining({
-      reply_markup: { inline_keyboard: [[{ text: "Открыть схему зала", url: "https://t.me/ChristmasEveningSeatsBot/seats" }]] },
+      reply_markup: { inline_keyboard: [[{ text: "Открыть приложение", url: "https://t.me/ChristmasEveningSeatsBot/seats" }]] },
     }));
   });
 });
