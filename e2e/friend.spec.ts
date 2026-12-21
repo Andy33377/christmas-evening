@@ -77,3 +77,41 @@ test("без WebGL автоматически открывается 2D", async 
   await openTab(page, "Рассадка");
   await expect(page.locator("svg[aria-label='Схема зала']")).toBeVisible();
 });
+
+const phase = (page: import("@playwright/test").Page) => page.getByLabel("3D-зал");
+
+test("вступление показывается один раз и пропускается нажатием", async ({ page }) => {
+  await openSeating(page, 301, { mode: "3d" });
+  await expect(phase(page)).toHaveAttribute("data-phase", "intro", { timeout: 20_000 });
+  await phase(page).locator("canvas").tap();
+  await expect(phase(page)).toHaveAttribute("data-phase", "ready");
+  await page.reload();
+  await openTab(page, "Рассадка");
+  const outside: string[] = [];
+  page.on("request", (r) => r.url().includes("exterior.glb") && outside.push(r.url()));
+  await expect(phase(page)).toHaveAttribute("data-phase", "ready", { timeout: 20_000 });
+  expect(outside).toEqual([]);
+});
+
+test("при уменьшенном движении вступления нет", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openSeating(page, 301, { mode: "3d" });
+  await expect(phase(page)).toHaveAttribute("data-phase", "ready", { timeout: 20_000 });
+  expect(await page.evaluate(() => localStorage.getItem("venueIntro"))).toBeNull();
+});
+
+for (const [name, handler] of [
+  ["не найдена", (r: import("@playwright/test").Route) => r.fulfill({ status: 404 })],
+  ["повреждена", (r: import("@playwright/test").Route) => r.fulfill({ body: "not a model" })],
+  ["грузится слишком долго", () => {}],
+] as const) {
+  test(`модель ${name}: зал всё равно открывается, место можно выбрать`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.route("**/models/*.glb*", handler);
+    await openSeating(page, 301, { mode: "3d" });
+    await expect(phase(page)).toHaveAttribute("data-phase", "ready", { timeout: 25_000 });
+    await expect(page.getByText("Нажмите на стол")).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}

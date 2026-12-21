@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SIDES, HALL, PILLARS, ROOMS, SIZES, STAGE, rotatePoint, SEATS, TABLES, TOTAL_SEATS, isKnownSeatId } from "@/lib/hall-layout";
+import { layoutHash } from "@/lib/venue";
 
 type Box = { x1: number; y1: number; x2: number; y2: number };
 /** Описанный прямоугольник повёрнутого прямоугольника (для 0°/90° — точный) */
@@ -12,6 +14,14 @@ const overlap = (a: Box, b: Box) => a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 &&
 const rectBox = (r: { x: number; y: number; width: number; height: number }): Box => ({ x1: r.x, y1: r.y, x2: r.x + r.width, y2: r.y + r.height });
 
 describe("hall layout", () => {
+  it("модель зала запечена под текущую расстановку (иначе: npm run venue:build)", () => {
+    const baked = JSON.parse(readFileSync("assets/venue/venue-layout.json", "utf8"));
+    expect(baked.hash).toBe(layoutHash());
+    const glb = readFileSync("public/models/venue.glb");
+    expect(glb.includes(`"layout":"${layoutHash()}"`)).toBe(true);
+    expect(glb.length).toBeLessThan(5_000_000);
+  });
+
   it("has 13 tables and 180 seats", () => {
     expect(TABLES).toHaveLength(13);
     expect(TOTAL_SEATS).toBe(180);

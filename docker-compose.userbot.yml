@@ -1,0 +1,9 @@
+# docker compose -f docker-compose.userbot.yml up -d --build
+services:
+  userbot:
+    build:
+      context: .
+      dockerfile: Dockerfile.userbot
+    env_file: .env.userbot
+    restart: unless-stopped
+    stop_grace_period: 60s

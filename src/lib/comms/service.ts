@@ -205,7 +205,8 @@ export async function optOut(where: { telegramId: bigint } | { username: string 
 }
 
 export async function heartbeat(mode: "mock" | "live") {
-  await prisma.eventSettings.update({ where: { id: 1 }, data: { userbotSeenAt: new Date(), userbotMode: mode } });
+  const data = { userbotSeenAt: new Date(), userbotMode: mode };
+  await prisma.eventSettings.upsert({ where: { id: 1 }, create: { id: 1, ...data }, update: data });
 }
 
 export async function getCommsState() {

@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { SEATS, TABLES } from "@/lib/hall-layout";
 import { seatById, STAGE_FOCUS, toWorld, VENUE } from "@/lib/venue";
 import { createHallScene } from "./hall-scene";
 import type { SeatVisual } from "./seat-map";
+import { loadExterior, loadVenue, type Exterior } from "./venue-model";
 
 type Props = {
   statuses: Record<string, SeatVisual>;
@@ -22,6 +23,8 @@ type Props = {
   onFail: (reason: "unavailable" | "slow") => void;
   /** не отключать 3D из-за низкой скорости: человек включил его сам */
   forced: boolean;
+  /** показать вступление (снаружи → зал), если человек его ещё не видел */
+  intro?: boolean;
 };
 
 type Pose = { pos: THREE.Vector3; target: THREE.Vector3; fov: number };
@@ -30,13 +33,29 @@ type Api = { focusTable: (n: number, seatId?: string) => void; stageView: (id: s
 const TAP_PX = 8;
 /** Дальше этого расстояния стулья мелкие: нажатие сначала приближает стол */
 const PICK_DISTANCE = 11;
+/** Дольше ждать модель зала нельзя: человек пришёл выбрать место */
+const MODEL_TIMEOUT = 9000;
+const INTRO_KEY = "venueIntro";
+const INTRO_MS = 5200;
+const NIGHT = new THREE.Color(0x101713);
+const DUSK = new THREE.Color(0x33475a);
 
-export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, resetKey, active, onFail, forced }: Props) {
+const smooth = (from: number, to: number, x: number) => THREE.MathUtils.smoothstep(x, from, to);
+const introSeen = () => {
+  try {
+    return !!localStorage.getItem(INTRO_KEY);
+  } catch {
+    return true;
+  }
+};
+
+export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, resetKey, active, onFail, forced, intro: withIntro = false }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const api = useRef<Api | null>(null);
-  const cb = useRef({ onSeatTap, onFail, forced, active });
+  const [phase, setPhase] = useState<"loading" | "intro" | "ready">("loading");
+  const cb = useRef({ onSeatTap, onFail, forced, active, withIntro });
   useEffect(() => {
-    cb.current = { onSeatTap, onFail, forced, active };
+    cb.current = { onSeatTap, onFail, forced, active, withIntro };
   });
 
   useEffect(() => {
@@ -93,7 +112,10 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
     const render = (now: number) => {
       frame = 0;
       let more = false;
-      if (tween) {
+      if (intro) {
+        introFrame(Math.min(1, (now - intro.start) / INTRO_MS));
+        more = true;
+      } else if (tween) {
         const k = Math.min(1, (now - tween.start) / tween.ms);
         const e = k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2;
         camera.position.lerpVectors(tween.from.pos, tween.to.pos, e);
@@ -116,6 +138,7 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
           controls.target.y = 0;
         }
       }
+      hall.setInside(camera.position.y < VENUE.wallHeight - 0.05 && !intro);
       renderer.render(hall.scene, camera);
       if (more) {
         if (last) measure(now - last);
@@ -126,6 +149,78 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
     const invalidate = () => {
       if (!frame && cb.current.active) frame = requestAnimationFrame(render);
     };
+
+    // --- вступление: вечер у ворот → крыша поднимается → зал. Один раз на устройстве, пропускается нажатием ---
+    let intro: { start: number; ext: Exterior; path: THREE.CatmullRomCurve3; look: THREE.CatmullRomCurve3; end: Pose } | null = null;
+    let disposed = false;
+    const startIntro = (ext: Exterior) => {
+      const end = overview();
+      const narrow = camera.aspect < 0.8;
+      const from = narrow ? new THREE.Vector3(23, 2.6, 33) : new THREE.Vector3(20.5, 2.6, 27);
+      intro = {
+        ext,
+        end,
+        start: performance.now(),
+        path: new THREE.CatmullRomCurve3([from, from.clone().add(new THREE.Vector3(-3.5, 1.2, -4.5)), new THREE.Vector3(11, 15, 21), end.pos]),
+        look: new THREE.CatmullRomCurve3([new THREE.Vector3(5.6, 3.2, 0), new THREE.Vector3(4.6, 3, -0.5), new THREE.Vector3(0.8, 0.5, 0), end.target]),
+      };
+      controls.enabled = false;
+      hall.scene.add(ext.root);
+      introFrame(0);
+      setPhase("intro");
+    };
+    const introFrame = (k: number) => {
+      if (!intro) return;
+      const { ext, path, look } = intro;
+      const e = k * k * (3 - 2 * k);
+      path.getPoint(e, camera.position);
+      look.getPoint(e, controls.target);
+      camera.lookAt(controls.target);
+      const roof = 1 - smooth(0.4, 0.62, k);
+      const walls = 1 - smooth(0.55, 0.82, k);
+      ext.roof.position.y = roofY(ext) + (1 - roof) * 2.4;
+      for (const m of ext.materials) {
+        const o = m === ext.roofMaterial ? roof : walls;
+        m.transparent = o < 1;
+        m.opacity = o;
+        m.visible = o > 0.004;
+      }
+      const night = smooth(0.35, 0.85, k);
+      (hall.scene.background as THREE.Color).lerpColors(DUSK, NIGHT, night);
+      const fog = hall.scene.fog as THREE.Fog;
+      fog.color.copy(hall.scene.background as THREE.Color);
+      fog.near = THREE.MathUtils.lerp(34, 60, night);
+      fog.far = THREE.MathUtils.lerp(62, 120, night);
+      if (k >= 1) endIntro();
+    };
+    const roofBase = new WeakMap<THREE.Object3D, number>();
+    const roofY = (ext: Exterior) => {
+      if (!roofBase.has(ext.roof)) roofBase.set(ext.roof, ext.roof.position.y);
+      return roofBase.get(ext.roof)!;
+    };
+    const endIntro = () => {
+      if (!intro) return;
+      const { ext, end } = intro;
+      intro = null;
+      hall.scene.remove(ext.root);
+      ext.root.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
+      for (const m of ext.materials) {
+        m.map?.dispose();
+        m.dispose();
+      }
+      (hall.scene.background as THREE.Color).copy(NIGHT);
+      const fog = hall.scene.fog as THREE.Fog;
+      fog.color.copy(NIGHT);
+      fog.near = 60;
+      fog.far = 120;
+      camera.position.copy(end.pos);
+      controls.target.copy(end.target);
+      controls.enabled = true;
+      slow.length = 0;
+      setPhase("ready");
+      invalidate();
+    };
+
     /** Сначала снижаем чёткость; если и так медленно — предлагаем 2D */
     const measure = (ms: number) => {
       if (ms > 1000) return; // вкладка была в фоне
@@ -136,10 +231,13 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
       if (median > 34 && dpr > 1) {
         dpr = 1;
         resize();
-      } else if (median > 110 && !cb.current.forced) cb.current.onFail("slow");
+      } else if (median > 110 && !cb.current.forced && !intro) cb.current.onFail("slow");
     };
 
+    let moved = false;
     const flyTo = (to: Pose, ms = 900, done?: () => void) => {
+      moved = true;
+      endIntro();
       controls.enabled = false;
       const from = { pos: camera.position.clone(), target: controls.target.clone(), fov: camera.fov };
       tween = { from, to, start: performance.now(), ms: reduced ? 1 : ms, done };
@@ -218,7 +316,7 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
     let touches = 0;
     const onDown = (e: PointerEvent) => {
       touches++;
-      down = touches === 1 ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null;
+      down = touches === 1 && !intro ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null;
     };
     const onUp = (e: PointerEvent) => {
       touches = Math.max(0, touches - 1);
@@ -255,25 +353,30 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
     canvas.addEventListener("webglcontextlost", onLost);
     canvas.addEventListener("webglcontextrestored", onRestored);
 
-    // Вступление — один раз за сеанс; любое касание его прерывает
-    try {
-      if (!reduced && !sessionStorage.getItem("hallIntro")) {
-        sessionStorage.setItem("hallIntro", "1");
-        const to = overview();
-        camera.position.copy(to.pos).multiplyScalar(1.35).applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.7);
-        flyTo(to, 1700);
-        canvas.addEventListener(
-          "pointerdown",
-          () => {
-            if (tween?.ms === 1700) tween.start = -1e9;
-          },
-          { once: true },
-        );
-      }
-    } catch {}
-    invalidate();
+    const skip = () => endIntro();
+    canvas.addEventListener("pointerdown", skip);
+
+    // Модель грузится один раз; вид снаружи — только тем, кто ещё не видел вступление
+    const wantIntro = cb.current.withIntro && !reduced && !introSeen();
+    const timeout = new Promise<null>((r) => setTimeout(() => r(null), MODEL_TIMEOUT));
+    const venue = loadVenue().catch(() => null);
+    const outside = wantIntro ? loadExterior().catch(() => null) : Promise.resolve(null);
+    Promise.all([Promise.race([venue, timeout]), Promise.race([outside, timeout])]).then(([model, ext]) => {
+      if (disposed) return;
+      if (model) hall.useModel(model);
+      else hall.useSimple();
+      if (model && ext && !moved && cb.current.active) {
+        try {
+          localStorage.setItem(INTRO_KEY, "1");
+        } catch {}
+        startIntro(ext);
+      } else setPhase("ready");
+      invalidate();
+    });
 
     return () => {
+      disposed = true;
+      endIntro();
       api.current = null;
       cancelAnimationFrame(frame);
       clearTimeout(lostTimer);
@@ -312,5 +415,16 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
     if (resetKey) api.current?.reset();
   }, [resetKey]);
 
-  return <div ref={host} role="img" aria-label="3D-зал" className="h-full w-full" />;
+  return (
+    <>
+      <div ref={host} role="img" aria-label="3D-зал" data-phase={phase} className={`h-full w-full transition-opacity duration-500 ${phase === "loading" ? "opacity-0" : ""}`} />
+      {phase === "loading" && (
+        <div role="status" className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 text-[14px] text-soft">
+          <span aria-hidden className="h-7 w-7 animate-spin rounded-full border-2 border-ivory/15 border-t-gold" />
+          Готовим зал…
+        </div>
+      )}
+      {phase === "intro" && <p className="pointer-events-none absolute inset-x-0 bottom-5 text-center text-[13px] text-ivory/80">Нажмите, чтобы пропустить</p>}
+    </>
+  );
 }

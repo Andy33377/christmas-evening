@@ -54,3 +54,9 @@ next-env.d.ts
 *.csv
 *.xlsx
 *.session
+
+# Исходная сцена Blender пересобирается командой npm run venue:build
+/assets/venue/venue.blend*
+
+# локальные скрипты скриншотов
+/e2e/.*.mts

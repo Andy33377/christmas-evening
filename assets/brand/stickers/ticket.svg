@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs>
+<linearGradient id="em" x1="0" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#5E8D74"/><stop offset=".5" stop-color="#3C6250"/><stop offset="1" stop-color="#254335"/></linearGradient>
+<linearGradient id="emd" x1="0" y1="0" x2=".5" y2="1"><stop offset="0" stop-color="#3C6250"/><stop offset="1" stop-color="#1D3529"/></linearGradient>
+<linearGradient id="go" x1="0" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#F6E8CB"/><stop offset=".5" stop-color="#DCC49A"/><stop offset="1" stop-color="#B3945F"/></linearGradient>
+<linearGradient id="god" x1="0" y1="0" x2=".5" y2="1"><stop offset="0" stop-color="#CDB082"/><stop offset="1" stop-color="#937547"/></linearGradient>
+<linearGradient id="iv" x1="0" y1="0" x2=".5" y2="1"><stop offset="0" stop-color="#FFFDF7"/><stop offset="1" stop-color="#DDD5C3"/></linearGradient>
+<radialGradient id="glow"><stop offset="0" stop-color="#FFE7B0" stop-opacity=".95"/><stop offset="1" stop-color="#FFD98A" stop-opacity="0"/></radialGradient>
+</defs>
+<defs><filter id="edge" x="-10%" y="-10%" width="120%" height="120%"><feMorphology in="SourceAlpha" operator="dilate" radius="9" result="d"/><feGaussianBlur in="d" stdDeviation="1.2" result="b"/><feComponentTransfer in="b" result="s"><feFuncA type="linear" slope="6" intercept="-2.5"/></feComponentTransfer><feFlood flood-color="#F7F3E9"/><feComposite in2="s" operator="in" result="o"/><feMerge><feMergeNode in="o"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+<g filter="url(#edge)"><g transform="rotate(-12 256 256)"><path d="M70 150H442Q464 150 464 172V214A42 42 0 0 0 464 298V340Q464 362 442 362H70Q48 362 48 340V298A42 42 0 0 0 48 214V172Q48 150 70 150Z" fill="url(#go)"/>
+<path d="M340 168V344" stroke="#8a6d40" stroke-width="8" stroke-dasharray="4 20" stroke-linecap="round"/><rect x="112" y="182" width="200" height="148" rx="18" fill="url(#em)"/><path fill="url(#go)" d="M212 194Q216.732 237.888 249.44 246Q216.732 254.112 212 303.2Q207.268 254.112 174.56 246Q207.268 237.888 212 194Z"/>
+<path d="M374 214H420M374 256H420M374 298H404" stroke="#7a5f36" stroke-width="13" stroke-linecap="round"/></g></g></svg>

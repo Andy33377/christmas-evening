@@ -3,19 +3,21 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { HALL, PILLARS, ROOMS, SEATS, SIZES, STAGE, TABLES } from "@/lib/hall-layout";
 import { chairYaw, toWorld, VENUE } from "@/lib/venue";
 import type { SeatVisual } from "./seat-map";
+import { glowTexture, type VenueModel } from "./venue-model";
 
 /**
- * Сцена зала. Мебель строится из hall-layout.ts, поэтому 3D всегда совпадает с 2D-схемой и базой.
- * Повторяющиеся предметы — InstancedMesh: весь зал рисуется за ~40 вызовов.
+ * Сцена зала. Стулья, номера столов и области нажатия строятся из hall-layout.ts, поэтому 3D всегда совпадает
+ * с 2D-схемой и базой. Помещение, сцена и столы — запечённая модель из Blender (venue-model.ts);
+ * если она не загрузилась или устарела, рисуется упрощённый зал buildSimpleHall().
  */
 const W = HALL.width / 100;
 const D = HALL.height / 100;
 
 const SEAT_COLOR: Record<SeatVisual, number> = {
-  free: 0x6fa587,
+  free: 0x4a7a65,
   selected: 0xffe3a8,
   mine: 0xe9c987,
-  taken: 0x37423c,
+  taken: 0x4a4f4b,
   reserved: 0x5b5340,
 };
 
@@ -76,19 +78,6 @@ function numberTexture(n: number) {
   return t;
 }
 
-function glowTexture() {
-  const c = document.createElement("canvas");
-  c.width = c.height = 64;
-  const ctx = c.getContext("2d")!;
-  const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-  g.addColorStop(0, "rgba(255,240,205,1)");
-  g.addColorStop(0.25, "rgba(255,214,140,.55)");
-  g.addColorStop(1, "rgba(255,200,120,0)");
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 64, 64);
-  return new THREE.CanvasTexture(c);
-}
-
 function shadowTexture() {
   const c = document.createElement("canvas");
   c.width = c.height = 128;
@@ -101,24 +90,58 @@ function shadowTexture() {
   return new THREE.CanvasTexture(c);
 }
 
-export type HallScene = {
-  scene: THREE.Scene;
-  /** невидимые увеличенные области нажатия; instanceId = индекс в SEATS */
-  seatHits: THREE.InstancedMesh;
-  tableHits: THREE.InstancedMesh;
-  setStatuses: (s: Record<string, SeatVisual>, hiddenSeatId?: string | null) => void;
-  dispose: () => void;
-};
+const m4 = new THREE.Matrix4();
+const q = new THREE.Quaternion();
+const up = new THREE.Vector3(0, 1, 0);
+const one = new THREE.Vector3(1, 1, 1);
+const place = (inst: THREE.InstancedMesh, i: number, x: number, y: number, z: number, yaw = 0, scale = one) =>
+  inst.setMatrixAt(i, m4.compose(new THREE.Vector3(x, y, z), q.setFromAxisAngle(up, yaw), scale));
 
-export function createHallScene(): HallScene {
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x101713);
-  scene.fog = new THREE.Fog(0x101713, 60, 120);
+function disposeTree(root: THREE.Object3D) {
+  root.traverse((o) => {
+    const obj = o as Partial<THREE.Mesh>;
+    obj.geometry?.dispose();
+    for (const m of obj.material ? [obj.material].flat() : []) {
+      (m as THREE.MeshBasicMaterial).map?.dispose();
+      m.dispose();
+    }
+    if (o instanceof THREE.InstancedMesh) o.dispose();
+  });
+}
 
-  scene.add(new THREE.HemisphereLight(0xfff2dc, 0x24352b, 1.7));
-  const sun = new THREE.DirectionalLight(0xfff0d8, 1.8);
-  sun.position.set(7, 14, 9);
-  scene.add(sun);
+/**
+ * Срезы: верх колонн и внешние грани комнат в модели чёрные — там они упираются в потолок и стены.
+ * При взгляде сверху, без потолка, эти места закрываем плоскостями.
+ */
+function cutFaces(): THREE.Group {
+  const g = new THREE.Group();
+  const plane = (w: number, d: number, color: number) => new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color, toneMapped: false }));
+  for (const p of PILLARS) {
+    const c = toWorld(p.x + p.size / 2, p.y + p.size / 2);
+    // верхние 30 см спрятаны внутри потолочной балки и тоже чёрные
+    const side = p.size / 100 + 0.012;
+    const cap = new THREE.Mesh(box(side, 0.34, side, c.x, VENUE.wallHeight - 0.16, c.z), new THREE.MeshBasicMaterial({ color: 0xc3b69f, toneMapped: false }));
+    g.add(cap);
+  }
+  for (const r of ROOMS) {
+    const c = toWorld(r.x + r.width / 2, r.y + r.height / 2);
+    const [w, d] = [r.width / 100, r.height / 100];
+    const front = plane(w, 2.3, 0x85775f);
+    front.position.set(c.x, 1.15, c.z + d / 2 + 0.005);
+    g.add(front);
+    if (r.x + r.width >= HALL.width - 5) {
+      const side = plane(d, 2.3, 0x6f634f);
+      side.rotation.y = Math.PI / 2;
+      side.position.set(c.x + w / 2 + 0.005, 1.15, c.z);
+      g.add(side);
+    }
+  }
+  return g;
+}
+
+/** Упрощённый зал из примитивов: показывается, когда модель недоступна. */
+function buildSimpleHall(): THREE.Group {
+  const scene = new THREE.Group();
   const stageLight = new THREE.PointLight(0xffd9a0, 20, 13, 1.8);
   const stageAt = toWorld(STAGE.x + STAGE.width / 2, STAGE.y + STAGE.height / 2);
   stageLight.position.set(stageAt.x, 3.6, stageAt.z + 0.4);
@@ -238,14 +261,6 @@ export function createHallScene(): HallScene {
   const pointMat = new THREE.PointsMaterial({ map: glow, size: 0.2, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffdf9e });
   scene.add(new THREE.Points(pointGeo, pointMat));
 
-  // --- столы ---
-  const m4 = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const up = new THREE.Vector3(0, 1, 0);
-  const one = new THREE.Vector3(1, 1, 1);
-  const place = (inst: THREE.InstancedMesh, i: number, x: number, y: number, z: number, yaw = 0, scale = one) =>
-    inst.setMatrixAt(i, m4.compose(new THREE.Vector3(x, y, z), q.setFromAxisAngle(up, yaw), scale));
-
   const tw = SIZES.table.w / 100;
   const td = SIZES.table.h / 100;
   const th = VENUE.tableHeight;
@@ -262,27 +277,61 @@ export function createHallScene(): HallScene {
   const tables = new THREE.InstancedMesh(tableGeo, matte, TABLES.length);
   const shadowMat = new THREE.MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false });
   const shadows = new THREE.InstancedMesh(new THREE.PlaneGeometry(4.3, 4).rotateX(-Math.PI / 2), shadowMat, TABLES.length);
-  const hitMat = new THREE.MeshBasicMaterial();
-  const tableHits = new THREE.InstancedMesh(box(tw, 0.3, td, 0, th, 0), hitMat, TABLES.length);
   const flames: number[] = [];
   TABLES.forEach((t, i) => {
     const p = toWorld(t.x, t.y);
     const yaw = (-t.rotation * Math.PI) / 180;
     place(tables, i, p.x, 0, p.z, yaw);
-    place(tableHits, i, p.x, 0, p.z, yaw);
     place(shadows, i, p.x, 0.012 + i * 0.0004, p.z, yaw);
     for (const [dz, y] of [[-0.42, th + 0.24], [0.42, th + 0.2]]) flames.push(p.x + Math.sin(yaw) * dz, y, p.z + Math.cos(yaw) * dz);
-    const label = mesh(new THREE.PlaneGeometry(0.62, 0.62).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: numberTexture(t.number), transparent: true, depthWrite: false }));
-    label.position.set(p.x + Math.cos(yaw) * 0.5, th + 0.034, p.z - Math.sin(yaw) * 0.5);
   });
   scene.add(shadows, tables);
   const flameGeo = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(flames, 3));
-  const flameMat = pointMat.clone();
-  flameMat.size = 0.2;
-  scene.add(new THREE.Points(flameGeo, flameMat));
+  scene.add(new THREE.Points(flameGeo, pointMat));
+  return scene;
+}
+
+export type HallScene = {
+  scene: THREE.Scene;
+  /** поставить запечённый зал */
+  useModel: (m: VenueModel) => void;
+  /** упрощённый зал, если модели нет */
+  useSimple: () => void;
+  /** камера под потолком: показать потолок, фермы и балдахин, которые мешают виду сверху */
+  setInside: (inside: boolean) => void;
+  /** невидимые увеличенные области нажатия; instanceId = индекс в SEATS */
+  seatHits: THREE.InstancedMesh;
+  tableHits: THREE.InstancedMesh;
+  setStatuses: (s: Record<string, SeatVisual>, hiddenSeatId?: string | null) => void;
+  dispose: () => void;
+};
+
+export function createHallScene(): HallScene {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x101713);
+  scene.fog = new THREE.Fog(0x101713, 60, 120);
+
+  scene.add(new THREE.HemisphereLight(0xfff2dc, 0x24352b, 1.7));
+  const sun = new THREE.DirectionalLight(0xfff0d8, 1.8);
+  sun.position.set(7, 14, 9);
+  scene.add(sun);
+  // --- номера столов и области нажатия ---
+  const th = VENUE.tableHeight;
+  const hitMat = new THREE.MeshBasicMaterial();
+  const tableHits = new THREE.InstancedMesh(box(SIZES.table.w / 100, 0.3, SIZES.table.h / 100, 0, th, 0), hitMat, TABLES.length);
+  const labels = new THREE.Group();
+  scene.add(labels);
+  TABLES.forEach((t, i) => {
+    const p = toWorld(t.x, t.y);
+    const yaw = (-t.rotation * Math.PI) / 180;
+    place(tableHits, i, p.x, 0, p.z, yaw);
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: numberTexture(t.number), transparent: true, depthWrite: false }));
+    label.position.set(p.x + Math.cos(yaw) * 0.5, th + 0.034, p.z - Math.sin(yaw) * 0.5);
+    labels.add(label);
+  });
 
   // --- стулья ---
-  const chairMat = new THREE.MeshStandardMaterial({ roughness: 0.7 });
+  const chairMat = new THREE.MeshStandardMaterial({ roughness: 0.7, flatShading: true });
   const chairs = new THREE.InstancedMesh(chairGeometry(), chairMat, SEATS.length);
   const people = new THREE.InstancedMesh(personGeometry(), new THREE.MeshStandardMaterial({ color: 0x9aa69d, roughness: 0.95 }), SEATS.length);
   // табличка «резерв» на сиденье
@@ -304,11 +353,12 @@ export function createHallScene(): HallScene {
 
   // золотой указатель над выбранным / своим местом
   const pinMat = new THREE.MeshStandardMaterial({ color: 0xffd98a, emissive: 0xb98a35, emissiveIntensity: 0.7, roughness: 0.35 });
-  const pin = mesh(
+  const pin = new THREE.Mesh(
     mergeGeometries([new THREE.SphereGeometry(0.15, 18, 14).translate(0, 0.3, 0), new THREE.ConeGeometry(0.115, 0.28, 18).rotateX(Math.PI).translate(0, 0.1, 0)])!,
     pinMat,
   );
   pin.visible = false;
+  scene.add(pin);
 
   const zero = new THREE.Vector3(0, 0, 0);
   const color = new THREE.Color();
@@ -329,8 +379,28 @@ export function createHallScene(): HallScene {
   };
   setStatuses({});
 
+  let top: THREE.Object3D[] = [];
+  let cuts: THREE.Object3D | null = null;
+
   return {
     scene,
+    useModel(m) {
+      top = m.top;
+      cuts = cutFaces();
+      scene.add(m.root, cuts);
+      chairs.geometry.dispose();
+      chairs.geometry = m.chair;
+      chairMat.vertexColors = true; // чёрный каркас задан цветом вершин
+      chairMat.needsUpdate = true;
+    },
+    useSimple() {
+      scene.add(buildSimpleHall());
+    },
+    setInside(inside) {
+      for (const o of top) o.visible = inside;
+      if (cuts) cuts.visible = !inside;
+      labels.visible = !inside; // с места номер на столе только мешает
+    },
     seatHits,
     tableHits,
     setStatuses,
@@ -340,15 +410,7 @@ export function createHallScene(): HallScene {
         hit.geometry.dispose();
         hit.dispose();
       }
-      scene.traverse((o) => {
-        const obj = o as Partial<THREE.Mesh> & { dispose?: () => void };
-        obj.geometry?.dispose();
-        for (const m of obj.material ? [obj.material].flat() : []) {
-          (m as THREE.MeshBasicMaterial).map?.dispose();
-          m.dispose();
-        }
-        if (o instanceof THREE.InstancedMesh) o.dispose();
-      });
+      disposeTree(scene);
     },
   };
 }

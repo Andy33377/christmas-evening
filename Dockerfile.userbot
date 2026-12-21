@@ -1,0 +1,13 @@
+# Процесс UserBot. Сборка: docker build -f Dockerfile.userbot -t christmas-userbot .
+# Секреты передаются только при запуске (--env-file), в образ не попадают.
+FROM node:22-slim
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY package.json package-lock.json prisma.config.ts tsconfig.json ./
+COPY prisma ./prisma
+# postinstall создаёт Prisma Client; к базе он при этом не обращается
+RUN DATABASE_URL=postgresql://build/none npm ci --no-audit --no-fund
+COPY src ./src
+COPY scripts/userbot ./scripts/userbot
+USER node
+CMD ["node_modules/.bin/tsx", "scripts/userbot/worker.mts"]

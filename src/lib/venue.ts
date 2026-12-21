@@ -1,14 +1,16 @@
-import { HALL, SEATS, SIZES, STAGE, TABLES, rotatePoint, type SeatGeometry } from "./hall-layout";
+import { HALL, PILLARS, ROOMS, SEATS, SIZES, STAGE, TABLES, rotatePoint, type SeatGeometry } from "./hall-layout";
 
 /**
- * Параметры 3D-зала, которых нет на плане. ПРЕДВАРИТЕЛЬНЫЕ: подобраны без фотографий и замеров —
- * уточнить и поставить confirmed: true (тогда исчезнет пометка «Ориентировочный вид»).
+ * Параметры 3D-зала, которых нет на плане. Оценены по фотографии зала (масштаб — расстояние 4,49 м между колоннами),
+ * рулеткой не проверены. После замеров поставить confirmed: true — исчезнет пометка «Ориентировочный вид».
  * Столы, стулья, сцена, колонны и комнаты берутся из hall-layout.ts и здесь не дублируются.
  */
 export const VENUE = {
   confirmed: false,
-  wallHeight: 4.2,
-  stageHeight: 0.6,
+  wallHeight: 3.5,
+  stageHeight: 0.4,
+  /** верхняя ступень сцены у задней стены: крест, ясли, ёлки */
+  stageUpper: { width: 7.2, depth: 2.5, height: 0.22 },
   tableHeight: 0.75,
   /** высота глаз сидящего человека */
   eyeHeight: 1.2,
@@ -17,7 +19,7 @@ export const VENUE = {
 /** Сантиметры плана → метры сцены; центр зала в начале координат, сцена в сторону −Z. */
 export const toWorld = (x: number, y: number) => ({ x: (x - HALL.width / 2) / 100, z: (y - HALL.height / 2) / 100 });
 
-export const STAGE_FOCUS = { ...toWorld(STAGE.x + STAGE.width / 2, STAGE.y + STAGE.height * 0.35), y: VENUE.stageHeight + 1.3 };
+export const STAGE_FOCUS = { ...toWorld(STAGE.x + STAGE.width / 2, STAGE.y + STAGE.height * 0.25), y: VENUE.stageHeight + 1.2 };
 
 /** Поворот стула вокруг вертикали так, чтобы сидящий смотрел на свой стол (0 — смотрит в −Z). */
 export function chairYaw(seat: SeatGeometry): number {
@@ -29,3 +31,24 @@ export function chairYaw(seat: SeatGeometry): number {
 }
 
 export const seatById = new Map(SEATS.map((s) => [s.id, s]));
+
+/** Всё, что нужно модели зала, в метрах сцены. Из этого же объекта строится venue-layout.json для Blender. */
+export function venueLayout() {
+  const rect = (r: { x: number; y: number; width: number; height: number }) => ({ ...toWorld(r.x + r.width / 2, r.y + r.height / 2), w: r.width / 100, d: r.height / 100 });
+  return {
+    hall: { w: HALL.width / 100, d: HALL.height / 100, h: VENUE.wallHeight },
+    stage: { ...rect(STAGE), h: VENUE.stageHeight, upper: { w: VENUE.stageUpper.width, d: VENUE.stageUpper.depth, h: VENUE.stageUpper.height } },
+    pillars: PILLARS.map((p) => rect({ x: p.x, y: p.y, width: p.size, height: p.size })),
+    rooms: ROOMS.map((r) => rect(r)),
+    table: { w: SIZES.table.w / 100, d: SIZES.table.h / 100, h: VENUE.tableHeight },
+    tables: TABLES.map((t) => ({ number: t.number, ...toWorld(t.x, t.y), yaw: (-t.rotation * Math.PI) / 180 })),
+    seats: SEATS.map((s) => ({ id: s.id, ...toWorld(s.x, s.y), yaw: chairYaw(s) })),
+  };
+}
+
+/** Отпечаток расстановки. Запечённая модель с другим отпечатком не используется: в ней тени и столы на старых местах. */
+export function layoutHash(): string {
+  let h = 0x811c9dc5;
+  for (const c of JSON.stringify(venueLayout(), (_, v) => (typeof v === "number" ? Math.round(v * 1000) : v))) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
+  return h.toString(16).padStart(8, "0");
+}

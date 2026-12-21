@@ -27,6 +27,8 @@ const nextConfig: NextConfig = {
       { source: "/", headers: [...base, { key: "Content-Security-Policy", value: "frame-ancestors https://web.telegram.org https://*.telegram.org" }] },
       { source: "/admin", headers: [...base, { key: "Content-Security-Policy", value: "frame-ancestors 'none'" }] },
       { source: "/api/:path*", headers: base },
+      // модели зала тяжёлые и меняются редко
+      { source: "/models/:path*", headers: [...base, { key: "Cache-Control", value: "public, max-age=3600, stale-while-revalidate=604800" }] },
     ];
   },
 };

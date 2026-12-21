@@ -178,7 +178,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine }: Props
         </div>
       </header>
 
-      <div className="relative min-h-0 flex-1">
+      <div className="group relative min-h-0 flex-1">
         {mode === "3d" ? (
           <>
             <Hall3D
@@ -190,6 +190,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine }: Props
               resetKey={resetKey}
               active={active}
               forced={forced}
+              intro
               onFail={(reason) => {
                 setViewing(null);
                 setMode({ mode: "2d", forced: false });
@@ -204,7 +205,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine }: Props
                 </GlassButton>
               </div>
             ) : (
-              <GlassButton aria-label="Весь зал" className="absolute bottom-3 right-4 w-11 px-0!" onClick={() => setResetKey((k) => k + 1)}>
+              <GlassButton aria-label="Весь зал" className="absolute bottom-3 right-4 w-11 px-0! group-has-data-[phase=intro]:invisible group-has-data-[phase=loading]:invisible" onClick={() => setResetKey((k) => k + 1)}>
                 <RotateCcw size={18} aria-hidden />
               </GlassButton>
             )}
