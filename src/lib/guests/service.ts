@@ -1,7 +1,7 @@
 import type { Participant } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { audit, type Tx } from "@/lib/booking/common";
-import { normalizeName, normalizeUsername, parseGuestList, type ParsedGuest } from "./parse";
+import { normalizeName, normalizeUsername, parseGuestList, type ParsedGuest, normalizePhone } from "./parse";
 
 export type ImportRow = ParsedGuest & { duplicate: boolean };
 
@@ -110,7 +110,7 @@ export type GuestInput = {
 const clean = (i: GuestInput) => ({
   fullName: i.fullName?.replace(/\s+/g, " ").trim(),
   username: i.username === undefined ? undefined : i.username ? normalizeUsername(i.username) : null,
-  phone: i.phone === undefined ? undefined : i.phone?.replace(/\D/g, "") || null,
+  phone: i.phone === undefined ? undefined : (i.phone && normalizePhone(i.phone)) || null,
   gender: i.gender,
   registration: i.registration,
   game: i.game,

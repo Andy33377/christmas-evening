@@ -69,7 +69,7 @@ export const PILLARS = [
 
 /** Помещения у задней стены: между ними 1,5 м */
 export const ROOMS = [
-  { name: "Операторская", x: 916, y: 1334, width: 320, height: 166 },
+  { name: "Аппаратная", x: 916, y: 1334, width: 320, height: 166 },
   { name: "Комната матери и ребёнка", x: 1386, y: 1336, width: 288, height: 164 },
 ] as const;
 

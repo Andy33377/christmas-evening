@@ -90,7 +90,7 @@ export function SeatingSection() {
         <div className="space-y-2 xl:sticky xl:top-4 xl:self-start">
           <div className="h-[58vh] min-h-[380px] overflow-hidden rounded-3xl bg-night-2">
             {mode === "2d" ? (
-              <SeatMap statuses={statuses} onSeatTap={onSeatTap} titles={titles} focusSeatId={selected} />
+              <SeatMap statuses={statuses} onSeatTap={onSeatTap} titles={titles} focusSeatId={selected} dock />
             ) : (
               <Hall3D statuses={statuses} onSeatTap={onSeatTap} resetKey={0} active forced onFail={() => setMode("2d")} />
             )}

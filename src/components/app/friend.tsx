@@ -50,12 +50,12 @@ export function Friend({ friend, onChange }: { friend: MyFriend; onChange: (f: M
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-xl flex-col px-6 pb-[calc(var(--tabbar)+20px)] pt-[calc(var(--safe-top)+20px)]">
-      <h1 className="text-[22px] font-semibold tracking-tight">Тайный друг</h1>
-      <div className="flex flex-1 flex-col items-center justify-center py-6 text-center">
+      <h1 className="font-display text-[26px] font-medium tracking-[-0.01em]">Тайный друг</h1>
+      <div className="flex flex-1 flex-col items-center justify-center py-2 text-center">
         <GiftBox open={!!recipient} dimmed={!playable && friend.status !== "waiting"} name={recipient} />
-        <div className="mt-8 min-h-24" aria-live="polite">
-          {title && <h2 className="text-[21px] font-semibold tracking-tight">{title}</h2>}
-          <p className="mx-auto mt-2 max-w-[19rem] text-[15px] leading-relaxed text-soft">{text}</p>
+        <div className="mt-5 min-h-24" aria-live="polite">
+          {title && <h2 className="font-display text-[23px] font-medium">{title}</h2>}
+          <p className="mx-auto mt-2 max-w-[19rem] text-balance text-[15px] leading-relaxed text-soft">{text}</p>
         </div>
       </div>
       {error && <div className="mb-3"><Notice tone="error">Не получилось открыть. Проверьте интернет и попробуйте ещё раз.</Notice></div>}
@@ -73,7 +73,7 @@ export function Friend({ friend, onChange }: { friend: MyFriend; onChange: (f: M
 function GiftBox({ open, dimmed, name }: { open: boolean; dimmed: boolean; name: string | null }) {
   const move = "transition-all duration-700 ease-ios";
   return (
-    <div className={`relative h-72 w-72 ${dimmed ? "opacity-45 saturate-50" : ""}`}>
+    <div className={`relative h-72 w-72 [@media(max-height:700px)]:-my-3 [@media(max-height:700px)]:scale-90 ${dimmed ? "opacity-45 saturate-50" : ""}`}>
       <div aria-hidden className={`absolute inset-x-0 top-10 mx-auto h-56 w-56 rounded-full bg-gold/25 blur-3xl ${move} ${open ? "opacity-100" : "opacity-40"}`} />
       <div
         className={`absolute inset-x-3 z-10 flex h-36 flex-col items-center justify-center rounded-2xl bg-[#f6efdf] px-4 text-night shadow-xl ${move} ${
@@ -83,7 +83,7 @@ function GiftBox({ open, dimmed, name }: { open: boolean; dimmed: boolean; name:
         {name && (
           <>
             <p className="text-[13px] text-night/60">Вы дарите подарок</p>
-            <p className="mt-1 text-balance text-[22px] font-semibold leading-tight" data-testid="recipient">
+            <p className="mt-1 text-balance font-display text-[24px] font-semibold leading-tight" data-testid="recipient">
               {name}
             </p>
           </>

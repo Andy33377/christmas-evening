@@ -2,6 +2,8 @@
 
 @theme {
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* заголовки: открытый аналог Apple New York, тот же шрифт стоит в макетах Canva */
+  --font-display: "Literata Variable", ui-serif, "New York", Georgia, serif;
   --color-night: #101713;
   --color-night-2: #151e19;
   --color-surface: #202b25;

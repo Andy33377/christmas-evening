@@ -12,6 +12,8 @@ export function GlassTabBar({ tab, onChange, dot }: { tab: Tab; onChange: (t: Ta
   const index = TABS.findIndex((t) => t.id === tab);
   return (
     <nav aria-label="Разделы" className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-5 pb-(--safe-bottom)">
+      {/* содержимое мягко гаснет под капсулой и не спорит с подписями */}
+      <span aria-hidden className="absolute inset-x-0 bottom-0 h-[calc(var(--tabbar)+4px)] bg-linear-to-t from-night via-night/80 to-transparent" />
       <div className="glass pointer-events-auto relative grid w-full max-w-[380px] grid-cols-3 rounded-full p-1">
         <span
           aria-hidden

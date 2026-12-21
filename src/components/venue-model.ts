@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { layoutHash } from "@/lib/venue";
@@ -7,7 +8,7 @@ import { layoutHash } from "@/lib/venue";
  * Модели из Blender (scripts/blender/build_venue.py). Свет уже запечён в цвет,
  * поэтому материалы без освещения и без тонмаппинга: на телефоне это дешевле всего.
  */
-export type VenueModel = { root: THREE.Object3D; top: THREE.Object3D[]; chair: THREE.BufferGeometry };
+export type VenueModel = { root: THREE.Object3D; /** колонны и комнаты: сверху показываются в разрезе */ inner: THREE.Material[]; top: THREE.Object3D[]; chair: THREE.BufferGeometry };
 export type Exterior = { root: THREE.Object3D; roof: THREE.Object3D; materials: THREE.MeshBasicMaterial[]; roofMaterial: THREE.MeshBasicMaterial };
 
 const HASH = layoutHash();
@@ -26,6 +27,9 @@ export function glowTexture() {
   return new THREE.CanvasTexture(c);
 }
 
+/** Листья, ткань, балдахин — тонкие поверхности: их видно с обеих сторон. Стены — только изнутри. */
+const THIN = /^(DECOR|TOP|DETAILS)/;
+
 /** Заменить материалы экспорта на «цвет как есть»; точки превратить в огоньки. */
 function flatten(root: THREE.Object3D): THREE.MeshBasicMaterial[] {
   const made: THREE.MeshBasicMaterial[] = [];
@@ -37,8 +41,8 @@ function flatten(root: THREE.Object3D): THREE.MeshBasicMaterial[] {
       else stray.push(o); // одиночные вершины, оставшиеся после экспорта
     } else if (o instanceof THREE.Mesh) {
       const old = o.material as THREE.MeshStandardMaterial;
-      const m = new THREE.MeshBasicMaterial({ map: old.map, vertexColors: !!o.geometry.attributes.color, side: old.side, toneMapped: false });
-      if (m.map) m.map.anisotropy = 4;
+      const m = new THREE.MeshBasicMaterial({ map: old.map, vertexColors: !!o.geometry.attributes.color, side: THIN.test(o.name) ? THREE.DoubleSide : old.side, toneMapped: false });
+      if (m.map) m.map.anisotropy = 8;
       o.material = m;
       old.dispose();
       made.push(m);
@@ -62,17 +66,28 @@ export async function loadVenue(): Promise<VenueModel | null> {
   const v = new THREE.Vector3();
   for (let i = 0; i < pos.length / 3; i++) v.fromBufferAttribute(src.attributes.position, i).applyMatrix4(chair.matrixWorld).toArray(pos, i * 3);
   chairGeo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-  if (src.attributes.color) chairGeo.setAttribute("color", src.attributes.color);
-  chairGeo.computeVertexNormals();
+  // мягкая тень книзу: стулья не выглядят плоскими, хотя свет в сцене без теней
+  const tint = src.attributes.color;
+  const colors = new Float32Array(pos.length);
+  for (let i = 0; i < pos.length / 3; i++) {
+    const shade = 0.42 + 0.58 * THREE.MathUtils.smoothstep(pos[i * 3 + 1], 0.38, 0.86);
+    for (let k = 0; k < 3; k++) colors[i * 3 + k] = shade * (tint ? tint.getComponent(i, k) : 1);
+  }
+  chairGeo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   chair.removeFromParent();
   flatten(root);
-  return { root, chair: chairGeo, top: root.children.filter((o) => o.name === "TOP" || o.name === "LIGHTS_TOP") };
+  // экспорт может разбить объект на несколько сеток, поэтому собираем материалы со всей ветки
+  const inner: THREE.Material[] = [];
+  root.getObjectByName("INNER")?.traverse((o) => o instanceof THREE.Mesh && inner.push(o.material));
+  return { root, chair: toCreasedNormals(chairGeo, 1), inner, top: root.children.filter((o) => o.name === "TOP" || o.name === "LIGHTS_TOP") };
 }
 
 export async function loadExterior(): Promise<Exterior> {
   const root = await load("exterior");
   const materials = flatten(root);
   const roof = root.getObjectByName("ROOF") as THREE.Mesh;
+  // фасад стоит за сценой: окна с улицы справа, а из зала — слева, как на фотографиях
+  root.rotation.y = Math.PI;
   root.position.y = -0.04; // пол зала чуть выше газона, чтобы поверхности не мерцали
   return { root, roof, materials, roofMaterial: roof.material as THREE.MeshBasicMaterial };
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { Minus, Plus } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { HALL, PILLARS, ROOMS, SEATS, SIZES, STAGE, TABLES } from "@/lib/hall-layout";
 
@@ -36,9 +37,11 @@ type Props = {
   onSeatTap?: (seatId: string) => void;
   titles?: Record<string, string>;
   focusSeatId?: string | null;
+  /** Кнопки масштаба под схемой, а не поверх неё */
+  dock?: boolean;
 };
 
-export function SeatMap({ statuses, onSeatTap, titles, focusSeatId }: Props) {
+export function SeatMap({ statuses, onSeatTap, titles, focusSeatId, dock }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [aspect, setAspect] = useState(1); // высота / ширина элемента
   const [view, setView] = useState<View>(FULL);
@@ -215,7 +218,7 @@ export function SeatMap({ statuses, onSeatTap, titles, focusSeatId }: Props) {
     <div className="relative h-full w-full overflow-hidden rounded-3xl bg-night">
       <svg
         ref={svgRef}
-        className="h-full w-full touch-none select-none"
+        className={`${dock ? "h-[calc(100%-60px)]" : "h-full"} w-full touch-none select-none`}
         viewBox={`${v.cx - v.w / 2} ${v.cy - h / 2} ${v.w} ${h}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -327,15 +330,16 @@ export function SeatMap({ statuses, onSeatTap, titles, focusSeatId }: Props) {
         })}
       </svg>
 
-      <div className="absolute right-2 top-2 flex flex-col gap-1.5">
-        <MapButton label="Приблизить" onClick={() => zoomBy(0.7)}>+</MapButton>
-        <MapButton label="Отдалить" onClick={() => zoomBy(1.4)}>−</MapButton>
+      <div className="glass absolute bottom-2 right-1 flex overflow-hidden rounded-full">
+        <MapButton label="Отдалить" onClick={() => zoomBy(1.4)}><Minus size={19} aria-hidden /></MapButton>
+        <span aria-hidden className="my-2.5 w-px bg-ivory/15" />
+        <MapButton label="Приблизить" onClick={() => zoomBy(0.7)}><Plus size={19} aria-hidden /></MapButton>
       </div>
       {zoomedIn && (
         <button
           type="button"
           onClick={() => animateTo(FULL)}
-          className="absolute bottom-2 left-1/2 -translate-x-1/2 glass press rounded-full px-4 py-2 text-sm font-medium text-ivory"
+          className="glass press absolute bottom-2 left-1 h-11 rounded-full px-4 text-[14px] font-medium text-ivory"
         >
           Весь зал
         </button>
@@ -373,7 +377,7 @@ function MapButton({ children, label, onClick }: { children: React.ReactNode; la
       type="button"
       aria-label={label}
       onClick={onClick}
-      className="flex glass press h-11 w-11 items-center justify-center rounded-full text-xl leading-none text-ivory"
+      className="flex h-11 w-12 items-center justify-center text-ivory transition-colors active:bg-ivory/12"
     >
       {children}
     </button>
@@ -382,7 +386,7 @@ function MapButton({ children, label, onClick }: { children: React.ReactNode; la
 
 export function Legend({ admin = false }: { admin?: boolean }) {
   return (
-    <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[12px] text-soft">
+    <div className="flex flex-wrap items-center justify-center gap-x-[clamp(6px,calc((100vw-340px)*0.3),16px)] gap-y-1 text-[12px] text-soft">
       {SEAT_LEGEND.filter((l) => !admin || l.key !== "mine").map((l) => (
         <span key={l.key} className="inline-flex items-center gap-1.5">
           <span

@@ -20,9 +20,13 @@ writeFileSync(`${out}logo.svg`, logoFile(C.gold, C.light));
 writeFileSync(`${out}logo-dark.svg`, logoFile(C.emerald, "#B3945F"));
 for (const [name, s] of Object.entries(STICKERS)) writeFileSync(`${out}stickers/${name}.svg`, s.svg);
 
-const css = `*{box-sizing:border-box;margin:0}body{font-family:Inter,"SF Pro Display","Segoe UI",Roboto,"DejaVu Sans",sans-serif;color:${C.ivory};-webkit-font-smoothing:antialiased}
+const face = (sub: string, range: string) =>
+  `@font-face{font-family:Literata;font-weight:200 900;src:url(data:font/woff2;base64,${readFileSync(`${root}node_modules/@fontsource-variable/literata/files/literata-${sub}-opsz-normal.woff2`).toString("base64")}) format("woff2");unicode-range:${range}}`;
+// тот же шрифт заголовков, что в приложении и в приглашении в Canva
+const fonts = face("cyrillic", "U+0301,U+0400-045F,U+0490-0491,U+2116") + face("latin", "U+0000-00FF,U+2000-206F");
+const css = `${fonts}*{box-sizing:border-box;margin:0}body{font-family:Inter,"SF Pro Display","Segoe UI",Roboto,"DejaVu Sans",sans-serif;color:${C.ivory};-webkit-font-smoothing:antialiased}
 .f{position:relative;overflow:hidden;background:${C.bg}}.img{position:absolute;inset:0;background-size:cover}.veil{position:absolute;inset:0}
-.t{position:absolute;display:flex;flex-direction:column}h1{font-weight:600;letter-spacing:-.02em;line-height:1.08}p{color:${C.light};line-height:1.35}`;
+.t{position:absolute;display:flex;flex-direction:column}h1{font-family:Literata,Georgia,serif;font-weight:500;letter-spacing:-.01em;line-height:1.12}p{color:${C.light};line-height:1.35}`;
 
 type Banner = { name: string; w: number; h: number; image: string; pos?: string; title: string; text: string; size: number; veil?: string; sticker?: string };
 const left = `linear-gradient(90deg,${C.bg} 6%,${C.bg}e6 38%,${C.bg}33 74%,${C.bg}00)`;
@@ -56,6 +60,7 @@ const page = await browser.newPage();
 const shot = async (html: string, w: number, h: number, file: string, transparent = false) => {
   await page.setViewportSize({ width: w, height: h });
   await page.setContent(`<style>${css}svg{max-width:100%}</style>${html}`);
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
   await page.screenshot({ path: out + file, omitBackground: transparent, type: file.endsWith(".jpg") ? "jpeg" : "png", ...(file.endsWith(".jpg") && { quality: 90 }) });
 };
 for (const b of banners) await shot(bannerHtml(b), b.w, b.h, `${b.name}.jpg`);

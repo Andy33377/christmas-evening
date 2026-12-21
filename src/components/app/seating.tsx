@@ -76,7 +76,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine }: Props
   if (!me.seating) {
     return (
       <div className="flex h-dvh flex-col items-center justify-center px-8 pb-(--tabbar) text-center">
-        <h1 className="text-lg font-semibold">Рассадка для участников канала</h1>
+        <h1 className="font-display text-[22px] font-medium">Рассадка для участников канала</h1>
         <p className="mt-2 max-w-xs text-[15px] leading-relaxed text-soft">Вступите в закрытый канал мероприятия и откройте приложение снова. Ссылку даст организатор.</p>
       </div>
     );
@@ -156,21 +156,25 @@ export function Seating({ me, data, offline, refresh, active, focusMine }: Props
     <div className="flex h-dvh flex-col pb-[calc(var(--tabbar)+8px)]">
       <header className="z-10 flex items-center justify-between gap-3 px-4 pb-2 pt-[calc(var(--safe-top)+10px)]">
         <div className="min-w-0">
-          <h1 className="flex items-center gap-2 text-[18px] font-semibold tracking-tight">
+          <h1 className="flex items-center gap-2.5 font-display text-[22px] font-medium tracking-[-0.01em]">
             Рассадка <StateBadge state={data.state} />
           </h1>
           <p className="mt-0.5 text-[13px] tabular-nums text-soft">
             Свободно {data.counts.free} · Занято {data.counts.taken + data.counts.reserved}
           </p>
         </div>
-        <div role="group" aria-label="Режим схемы" className="flex rounded-full bg-surface p-1">
+        <div role="group" aria-label="Режим схемы" className="relative flex rounded-full bg-surface p-1">
+          <span
+            aria-hidden
+            className={`absolute inset-y-1 left-1 w-12 rounded-full bg-ivory/14 shadow-[inset_0_0.5px_0_rgb(255_255_255/0.25)] transition-transform duration-500 ease-spring ${mode === "2d" ? "translate-x-full" : ""}`}
+          />
           {(["3d", "2d"] as const).map((m) => (
             <button
               key={m}
               type="button"
               aria-pressed={mode === m}
               onClick={() => mode !== m && switchMode(m)}
-              className={`h-9 rounded-full px-3.5 text-[13px] font-semibold uppercase transition-colors ${mode === m ? "bg-ivory/14 text-ivory" : "text-soft"}`}
+              className={`relative h-9 w-12 rounded-full text-[13px] font-semibold uppercase transition-colors ${mode === m ? "text-ivory" : "text-soft"}`}
             >
               {m}
             </button>
@@ -230,7 +234,8 @@ export function Seating({ me, data, offline, refresh, active, focusMine }: Props
               <div className="min-w-0">
                 <p className="text-[13px] text-soft">Ваше место</p>
                 <p className="text-[18px] font-semibold">
-                  Стол {booking.tableNumber} · Место {booking.seatNumber}
+                  Стол {booking.tableNumber} ·{" "}
+                  <span className="whitespace-nowrap">Место {booking.seatNumber}</span>
                 </p>
                 <p className="truncate text-[12px] text-soft">
                   {booking.firstName} {booking.lastName} · {formatEventTime(booking.createdAt)}
@@ -242,7 +247,8 @@ export function Seating({ me, data, offline, refresh, active, focusMine }: Props
             <form onSubmit={submit} className="rise space-y-3 rounded-3xl bg-surface p-4">
               <div className="flex items-center justify-between gap-3">
                 <p className="text-[18px] font-semibold">
-                  Стол {seat.tableNumber} · Место {seat.seatNumber}
+                  Стол {seat.tableNumber} ·{" "}
+                  <span className="whitespace-nowrap">Место {seat.seatNumber}</span>
                 </p>
                 {viewButton}
               </div>

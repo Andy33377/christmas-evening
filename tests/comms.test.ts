@@ -150,6 +150,7 @@ describe("сессия и номера", () => {
   });
   it("местный и международный формат номера совпадают", () => {
     expect(samePhone("37377712345", "077712345")).toBe(true);
+    expect(samePhone("37377712345", "77712345")).toBe(true);
     expect(samePhone("37377712346", "077712345")).toBe(false);
     expect(samePhone(undefined, "077712345")).toBe(false);
   });

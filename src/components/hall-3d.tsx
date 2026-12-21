@@ -3,9 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { SEATS, TABLES } from "@/lib/hall-layout";
+import { HALL, SEATS, TABLES } from "@/lib/hall-layout";
 import { seatById, STAGE_FOCUS, toWorld, VENUE } from "@/lib/venue";
-import { createHallScene } from "./hall-scene";
+import { createHallScene, skyDome } from "./hall-scene";
 import type { SeatVisual } from "./seat-map";
 import { loadExterior, loadVenue, type Exterior } from "./venue-model";
 
@@ -38,7 +38,7 @@ const MODEL_TIMEOUT = 9000;
 const INTRO_KEY = "venueIntro";
 const INTRO_MS = 5200;
 const NIGHT = new THREE.Color(0x101713);
-const DUSK = new THREE.Color(0x33475a);
+const DUSK = new THREE.Color(0x8f7472);
 
 const smooth = (from: number, to: number, x: number) => THREE.MathUtils.smoothstep(x, from, to);
 const introSeen = () => {
@@ -71,6 +71,7 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
     const canvas = renderer.domElement;
     canvas.className = "block h-full w-full touch-none";
     el.appendChild(canvas);
+    renderer.localClippingEnabled = true;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -85,11 +86,29 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
 
     /** Обзор: подбираем расстояние, чтобы зал поместился по ширине узкого экрана */
     const overview = (): Pose => {
-      const dist = THREE.MathUtils.clamp(25.5 / Math.max(camera.aspect, 0.35) ** 0.9, 21, 46);
       // на высоком экране смотрим круче сверху, чтобы зал занимал больше места
-      const dir = new THREE.Vector3(0, camera.aspect < 0.8 ? 1.7 : 1.1, 0.85).normalize();
-      const target = new THREE.Vector3(0, 0, camera.aspect < 1 ? 0.4 : 0);
-      return { pos: target.clone().addScaledVector(dir, dist), target, fov: 42 };
+      const dir = new THREE.Vector3(0, THREE.MathUtils.clamp(2.2 / camera.aspect, 1.15, 2.7), 0.95).normalize();
+      const target = new THREE.Vector3(0, 0, 0.35);
+      const probe = new THREE.PerspectiveCamera(34, camera.aspect, 0.1, 200);
+      const corner = new THREE.Vector3();
+      const fits = (dist: number) => {
+        probe.position.copy(target).addScaledVector(dir, dist);
+        probe.lookAt(target);
+        probe.updateMatrixWorld();
+        for (const x of [-HALL.width / 200, HALL.width / 200])
+          for (const [y, z] of [[0, HALL.height / 200], [VENUE.wallHeight, -HALL.height / 200], [VENUE.wallHeight * 0.6, HALL.height / 200]]) {
+            corner.set(x, y, z).project(probe);
+            if (Math.abs(corner.x) > 0.97 || Math.abs(corner.y) > 0.95) return false;
+          }
+        return true;
+      };
+      let [near, far] = [10, 70];
+      for (let i = 0; i < 12; i++) {
+        const mid = (near + far) / 2;
+        if (fits(mid)) far = mid;
+        else near = mid;
+      }
+      return { pos: target.clone().addScaledVector(dir, far), target, fov: 34 };
     };
 
     let seated: string | null = null;
@@ -97,7 +116,7 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
     const applyLimits = () => {
       const s = !!seated;
       controls.minDistance = s ? 0 : 3.2;
-      controls.maxDistance = s ? Infinity : 50;
+      controls.maxDistance = s ? Infinity : 70;
       controls.minPolarAngle = s ? Math.PI * 0.3 : 0.12;
       controls.maxPolarAngle = s ? Math.PI * 0.7 : 1.38;
       controls.enableZoom = controls.enablePan = !s;
@@ -151,33 +170,34 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
     };
 
     // --- вступление: вечер у ворот → крыша поднимается → зал. Один раз на устройстве, пропускается нажатием ---
-    let intro: { start: number; ext: Exterior; path: THREE.CatmullRomCurve3; look: THREE.CatmullRomCurve3; end: Pose } | null = null;
+    let intro: { start: number; ext: Exterior; sky: ReturnType<typeof skyDome>; path: THREE.CatmullRomCurve3; look: THREE.CatmullRomCurve3; end: Pose } | null = null;
     let disposed = false;
     const startIntro = (ext: Exterior) => {
       const end = overview();
       const narrow = camera.aspect < 0.8;
-      const from = narrow ? new THREE.Vector3(23, 2.6, 33) : new THREE.Vector3(20.5, 2.6, 27);
+      const from = narrow ? new THREE.Vector3(-23, 2.6, -33) : new THREE.Vector3(-20.5, 2.6, -27);
       intro = {
         ext,
+        sky: skyDome(),
         end,
         start: performance.now(),
-        path: new THREE.CatmullRomCurve3([from, from.clone().add(new THREE.Vector3(-3.5, 1.2, -4.5)), new THREE.Vector3(11, 15, 21), end.pos]),
-        look: new THREE.CatmullRomCurve3([new THREE.Vector3(5.6, 3.2, 0), new THREE.Vector3(4.6, 3, -0.5), new THREE.Vector3(0.8, 0.5, 0), end.target]),
+        path: new THREE.CatmullRomCurve3([from, from.clone().add(new THREE.Vector3(2.5, 1.2, 5)), new THREE.Vector3(-21, 13, -6), new THREE.Vector3(-13, 21, 11), end.pos]),
+        look: new THREE.CatmullRomCurve3([new THREE.Vector3(-5.6, 3.2, 0), new THREE.Vector3(-4.6, 3, 0.5), new THREE.Vector3(-1.5, 1.2, 0), new THREE.Vector3(-0.5, 0.4, 0.2), end.target]),
       };
       controls.enabled = false;
-      hall.scene.add(ext.root);
+      hall.scene.add(ext.root, intro.sky);
       introFrame(0);
       setPhase("intro");
     };
     const introFrame = (k: number) => {
       if (!intro) return;
-      const { ext, path, look } = intro;
+      const { ext, sky, path, look } = intro;
       const e = k * k * (3 - 2 * k);
       path.getPoint(e, camera.position);
       look.getPoint(e, controls.target);
       camera.lookAt(controls.target);
       const roof = 1 - smooth(0.4, 0.62, k);
-      const walls = 1 - smooth(0.55, 0.82, k);
+      const walls = 1 - smooth(0.5, 0.7, k);
       ext.roof.position.y = roofY(ext) + (1 - roof) * 2.4;
       for (const m of ext.materials) {
         const o = m === ext.roofMaterial ? roof : walls;
@@ -186,6 +206,10 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
         m.visible = o > 0.004;
       }
       const night = smooth(0.35, 0.85, k);
+      sky.material.opacity = 1 - night;
+      sky.position.copy(camera.position).setY(0);
+      camera.fov = THREE.MathUtils.lerp(42, intro.end.fov, e);
+      camera.updateProjectionMatrix();
       (hall.scene.background as THREE.Color).lerpColors(DUSK, NIGHT, night);
       const fog = hall.scene.fog as THREE.Fog;
       fog.color.copy(hall.scene.background as THREE.Color);
@@ -200,9 +224,11 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
     };
     const endIntro = () => {
       if (!intro) return;
-      const { ext, end } = intro;
+      const { ext, sky, end } = intro;
       intro = null;
-      hall.scene.remove(ext.root);
+      hall.scene.remove(ext.root, sky);
+      sky.geometry.dispose();
+      sky.material.dispose();
       ext.root.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
       for (const m of ext.materials) {
         m.map?.dispose();
@@ -215,6 +241,8 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
       fog.far = 120;
       camera.position.copy(end.pos);
       controls.target.copy(end.target);
+      camera.fov = end.fov;
+      camera.updateProjectionMatrix();
       controls.enabled = true;
       slow.length = 0;
       setPhase("ready");
@@ -259,6 +287,8 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
     const home = overview();
     camera.position.copy(home.pos);
     controls.target.copy(home.target);
+    camera.fov = home.fov;
+    camera.updateProjectionMatrix();
     camera.lookAt(home.target);
 
     const focusTable: Api["focusTable"] = (n, seatId) => {
@@ -270,11 +300,11 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
         const p = toWorld(s.x, s.y);
         target.lerp(new THREE.Vector3(p.x, 0, p.z), 0.35);
       }
-      const dist = THREE.MathUtils.clamp(5.4 / camera.aspect ** 0.8, 5.4, 9);
+      const dist = THREE.MathUtils.clamp(6.1 / camera.aspect ** 0.8, 6.1, 10);
       // сохраняем текущий разворот камеры, чтобы человек не терял ориентацию
       const yaw = Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z);
       const dir = new THREE.Vector3(Math.sin(yaw) * 0.62, 0.9, Math.cos(yaw) * 0.62).normalize();
-      flyTo({ pos: target.clone().addScaledVector(dir, dist), target, fov: 42 }, 750);
+      flyTo({ pos: target.clone().addScaledVector(dir, dist), target, fov: 36 }, 750);
     };
 
     api.current = {

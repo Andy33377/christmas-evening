@@ -14,11 +14,11 @@ const W = HALL.width / 100;
 const D = HALL.height / 100;
 
 const SEAT_COLOR: Record<SeatVisual, number> = {
-  free: 0x4a7a65,
-  selected: 0xffe3a8,
-  mine: 0xe9c987,
-  taken: 0x4a4f4b,
-  reserved: 0x5b5340,
+  free: 0x64957c,
+  selected: 0xffe0a0,
+  mine: 0xf0cd86,
+  taken: 0x4b524e,
+  reserved: 0x6b6049,
 };
 
 type Paint = [geometry: THREE.BufferGeometry, color: number];
@@ -55,27 +55,75 @@ function chairGeometry() {
   return g;
 }
 
-/** Условная фигура сидящего: занятое место видно и без различения цветов. */
+/** Условная фигура сидящего — плечи и голова: занятое место видно и без различения цветов. */
 function personGeometry() {
-  return mergeGeometries([
-    new THREE.CapsuleGeometry(0.13, 0.3, 3, 10).translate(0, 0.78, 0.02),
-    new THREE.SphereGeometry(0.105, 12, 10).translate(0, 1.2, 0),
-  ])!;
+  const profile = [[0, 0.5], [0.13, 0.5], [0.15, 0.62], [0.17, 0.78], [0.19, 0.92], [0.185, 0.99], [0.14, 1.05], [0.065, 1.08], [0.05, 1.11], [0.048, 1.18]];
+  const body = new THREE.LatheGeometry(new THREE.SplineCurve(profile.map(([x, y]) => new THREE.Vector2(x, y))).getPoints(22), 20).scale(1.12, 1, 0.7);
+  return mergeGeometries([body.translate(0, 0, 0.03), new THREE.SphereGeometry(0.092, 20, 16).scale(0.92, 1.15, 1).translate(0, 1.24, 0.01)])!;
 }
 
+/** Номер стола — круглая фишка, как метка на карте. */
 function numberTexture(n: number) {
   const c = document.createElement("canvas");
-  c.width = c.height = 128;
+  c.width = c.height = 256;
   const ctx = c.getContext("2d")!;
-  ctx.fillStyle = "#4a3f2a";
-  ctx.font = "600 78px -apple-system, 'Segoe UI', Roboto, sans-serif";
+  const disc = ctx.createLinearGradient(0, 16, 0, 240);
+  disc.addColorStop(0, "#3f6450");
+  disc.addColorStop(1, "#24392e");
+  ctx.shadowColor = "rgba(40,28,10,.45)";
+  ctx.shadowBlur = 14;
+  ctx.shadowOffsetY = 5;
+  ctx.fillStyle = disc;
+  ctx.beginPath();
+  ctx.arc(128, 126, 106, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.shadowColor = "transparent";
+  ctx.strokeStyle = "#ebd8b4";
+  ctx.lineWidth = 6;
+  ctx.stroke();
+  ctx.fillStyle = "#f7f3e8";
+  ctx.font = "600 122px -apple-system, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif";
   ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(String(n), 64, 70);
+  ctx.textBaseline = "alphabetic";
+  const m = ctx.measureText(String(n));
+  ctx.fillText(String(n), 128, 126 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 8;
   return t;
+}
+
+/** Мягкий свет вокруг зала: модель не висит в пустоте. */
+function haloTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 256;
+  const ctx = c.getContext("2d")!;
+  const g = ctx.createRadialGradient(128, 128, 20, 128, 128, 128);
+  g.addColorStop(0, "rgba(120,140,112,.55)");
+  g.addColorStop(0.45, "rgba(74,98,80,.32)");
+  g.addColorStop(1, "rgba(16,23,19,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** Вечернее небо вступления: те же цвета, что у неба в build_venue.py. */
+export function skyDome() {
+  const geo = new THREE.SphereGeometry(100, 24, 24);
+  const stops: [number, number][] = [[-1, 0xc79a86], [0, 0xc79a86], [0.07, 0xa98d92], [0.2, 0x66789a], [0.5, 0x2f4469], [1, 0x1a2947]];
+  const pos = geo.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  const [a, b] = [new THREE.Color(), new THREE.Color()];
+  for (let i = 0; i < pos.count; i++) {
+    const h = pos.getY(i) / 100;
+    const k = Math.max(1, stops.findIndex((s) => s[0] >= h));
+    a.setHex(stops[k - 1][1]).lerp(b.setHex(stops[k][1]), (h - stops[k - 1][0]) / (stops[k][0] - stops[k - 1][0]));
+    a.multiplyScalar(0.85).toArray(colors, i * 3);
+  }
+  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  return new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, toneMapped: false, transparent: true, depthWrite: false }));
 }
 
 function shadowTexture() {
@@ -109,32 +157,26 @@ function disposeTree(root: THREE.Object3D) {
   });
 }
 
-/**
- * Срезы: верх колонн и внешние грани комнат в модели чёрные — там они упираются в потолок и стены.
- * При взгляде сверху, без потолка, эти места закрываем плоскостями.
- */
+/** Высота разреза колонн и комнат при взгляде сверху, м */
+const CUT = 1.05;
+
+/** Срезы: крышки на колоннах и стенах комнат, разрезанных на высоте CUT. Обстановка комнат видна сверху. */
 function cutFaces(): THREE.Group {
   const g = new THREE.Group();
-  const plane = (w: number, d: number, color: number) => new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color, toneMapped: false }));
+  const cap = (w: number, d: number, x: number, z: number, color: number) => g.add(new THREE.Mesh(box(w, 0.02, d, x, CUT, z), new THREE.MeshBasicMaterial({ color, toneMapped: false })));
   for (const p of PILLARS) {
     const c = toWorld(p.x + p.size / 2, p.y + p.size / 2);
-    // верхние 30 см спрятаны внутри потолочной балки и тоже чёрные
-    const side = p.size / 100 + 0.012;
-    const cap = new THREE.Mesh(box(side, 0.34, side, c.x, VENUE.wallHeight - 0.16, c.z), new THREE.MeshBasicMaterial({ color: 0xc3b69f, toneMapped: false }));
-    g.add(cap);
+    cap(p.size / 100 + 0.09, p.size / 100 + 0.09, c.x, c.z, 0xd9ccb2);
   }
+  const wall = 0.12;
   for (const r of ROOMS) {
     const c = toWorld(r.x + r.width / 2, r.y + r.height / 2);
     const [w, d] = [r.width / 100, r.height / 100];
-    const front = plane(w, 2.3, 0x85775f);
-    front.position.set(c.x, 1.15, c.z + d / 2 + 0.005);
-    g.add(front);
-    if (r.x + r.width >= HALL.width - 5) {
-      const side = plane(d, 2.3, 0x6f634f);
-      side.rotation.y = Math.PI / 2;
-      side.position.set(c.x + w / 2 + 0.005, 1.15, c.z);
-      g.add(side);
-    }
+    cap(w, wall, c.x, c.z - d / 2 + 0.05, 0xe6dac0);
+    cap(wall, d, c.x - w / 2 + 0.05, c.z, 0xe6dac0);
+    if (r.x + r.width < HALL.width - 5) cap(wall, d, c.x + w / 2 - 0.05, c.z, 0xe6dac0);
+    // торцы стен, которые в модели упираются в наружную стену зала
+    for (const x of [c.x - w / 2 + 0.05, c.x + w / 2 - 0.05]) g.add(new THREE.Mesh(box(wall, CUT, 0.01, x, CUT / 2, c.z + d / 2 + 0.01), new THREE.MeshBasicMaterial({ color: 0xb3a68c, toneMapped: false })));
   }
   return g;
 }
@@ -297,7 +339,7 @@ export type HallScene = {
   useModel: (m: VenueModel) => void;
   /** упрощённый зал, если модели нет */
   useSimple: () => void;
-  /** камера под потолком: показать потолок, фермы и балдахин, которые мешают виду сверху */
+  /** камера под потолком: показать потолок, фермы, балдахин и полную высоту колонн — сверху они мешают */
   setInside: (inside: boolean) => void;
   /** невидимые увеличенные области нажатия; instanceId = индекс в SEATS */
   seatHits: THREE.InstancedMesh;
@@ -315,6 +357,9 @@ export function createHallScene(): HallScene {
   const sun = new THREE.DirectionalLight(0xfff0d8, 1.8);
   sun.position.set(7, 14, 9);
   scene.add(sun);
+  const halo = new THREE.Mesh(new THREE.PlaneGeometry(64, 58).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: haloTexture(), transparent: true, depthWrite: false, fog: false, toneMapped: false }));
+  halo.position.y = -0.4;
+  scene.add(halo);
   // --- номера столов и области нажатия ---
   const th = VENUE.tableHeight;
   const hitMat = new THREE.MeshBasicMaterial();
@@ -325,15 +370,15 @@ export function createHallScene(): HallScene {
     const p = toWorld(t.x, t.y);
     const yaw = (-t.rotation * Math.PI) / 180;
     place(tableHits, i, p.x, 0, p.z, yaw);
-    const label = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: numberTexture(t.number), transparent: true, depthWrite: false }));
-    label.position.set(p.x + Math.cos(yaw) * 0.5, th + 0.034, p.z - Math.sin(yaw) * 0.5);
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.46).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: numberTexture(t.number), transparent: true, depthWrite: false }));
+    label.position.set(p.x + Math.cos(yaw) * 0.4, th + 0.045, p.z - Math.sin(yaw) * 0.4);
     labels.add(label);
   });
 
   // --- стулья ---
-  const chairMat = new THREE.MeshStandardMaterial({ roughness: 0.7, flatShading: true });
+  const chairMat = new THREE.MeshStandardMaterial({ roughness: 0.92 });
   const chairs = new THREE.InstancedMesh(chairGeometry(), chairMat, SEATS.length);
-  const people = new THREE.InstancedMesh(personGeometry(), new THREE.MeshStandardMaterial({ color: 0x9aa69d, roughness: 0.95 }), SEATS.length);
+  const people = new THREE.InstancedMesh(personGeometry(), new THREE.MeshStandardMaterial({ color: 0x8d978f, roughness: 1 }), SEATS.length);
   // табличка «резерв» на сиденье
   const cards = new THREE.InstancedMesh(box(0.26, 0.2, 0.02, 0, 0.6, 0.02), new THREE.MeshStandardMaterial({ color: 0xe9d9b3, roughness: 0.8 }), SEATS.length);
   const seatHits = new THREE.InstancedMesh(box(0.6, 1.15, 0.66, 0, 0.6, 0), hitMat, SEATS.length);
@@ -381,12 +426,15 @@ export function createHallScene(): HallScene {
 
   let top: THREE.Object3D[] = [];
   let cuts: THREE.Object3D | null = null;
+  let inner: THREE.Material[] = [];
+  const cutPlane = [new THREE.Plane(new THREE.Vector3(0, -1, 0), CUT)];
 
   return {
     scene,
     useModel(m) {
       top = m.top;
       cuts = cutFaces();
+      inner = m.inner;
       scene.add(m.root, cuts);
       chairs.geometry.dispose();
       chairs.geometry = m.chair;
@@ -399,6 +447,8 @@ export function createHallScene(): HallScene {
     setInside(inside) {
       for (const o of top) o.visible = inside;
       if (cuts) cuts.visible = !inside;
+      for (const x of inner) x.clippingPlanes = inside ? null : cutPlane;
+      halo.visible = !inside;
       labels.visible = !inside; // с места номер на столе только мешает
     },
     seatHits,

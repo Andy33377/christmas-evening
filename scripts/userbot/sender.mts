@@ -1,4 +1,5 @@
 import { Api, type TelegramClient } from "telegram";
+import { normalizePhone } from "../../src/lib/guests/parse";
 import type { Sender, SendResult } from "../../src/lib/comms/service";
 
 /** Перевод ошибок MTProto в действия очереди. */
@@ -49,8 +50,7 @@ export function liveSender(client: TelegramClient): Sender {
   };
 }
 
-/** 0777 12345 и +373 777 12345 — один номер (Приднестровье/Молдова). */
+/** 0777 12345, 77712345 и +373 777 12345 — один номер. */
 export function samePhone(a: string | undefined, b: string): boolean {
-  const norm = (p: string) => p.replace(/\D/g, "").replace(/^00/, "").replace(/^0(?=\d{8}$)/, "373");
-  return !!a && norm(a) === norm(b);
+  return !!a && normalizePhone(a) === normalizePhone(b);
 }

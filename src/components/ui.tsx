@@ -12,7 +12,7 @@ const TONE: Record<Tone, string> = {
 };
 
 export function StatusBadge({ tone = "neutral", children }: { tone?: Tone; children: ReactNode }) {
-  return <span className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-[12px] font-medium ${TONE[tone]}`}>{children}</span>;
+  return <span className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-1 font-sans text-[12px] font-medium tracking-normal ${TONE[tone]}`}>{children}</span>;
 }
 
 export function StateBadge({ state }: { state: BookingState }) {
@@ -26,7 +26,7 @@ export function PrimaryButton({ className = "", ...p }: BtnProps) {
     <button
       type="button"
       {...p}
-      className={`press h-12 w-full rounded-2xl bg-gold px-5 text-[16px] font-semibold text-night disabled:opacity-40 ${className}`}
+      className={`press h-12 w-full rounded-2xl bg-linear-to-b from-gold-light to-gold px-5 text-[16px] font-semibold text-night shadow-[inset_0_0.5px_0_rgb(255_255_255/0.6)] disabled:opacity-40 ${className}`}
     />
   );
 }
@@ -54,7 +54,7 @@ export function GlassButton({ className = "", ...p }: BtnProps) {
 export function Notice({ children, tone }: { children: ReactNode; tone?: "error" | "warn" | "info" }) {
   const cls = tone === "error" ? "bg-danger/15 text-[#f3b4b4]" : tone === "warn" ? "bg-gold/12 text-gold-light" : tone === "info" ? "bg-raised text-ivory" : "bg-surface text-soft";
   return (
-    <p role={tone === "error" ? "alert" : undefined} className={`fade rounded-2xl px-4 py-3 text-center text-[14px] leading-snug ${cls}`}>
+    <p role={tone === "error" ? "alert" : undefined} className={`fade rounded-2xl px-4 py-3 text-pretty text-center text-[14px] leading-snug ${cls}`}>
       {children}
     </p>
   );
@@ -65,7 +65,7 @@ export function Centered({ title, text, busy, action }: { title: string; text?: 
   return (
     <main className="flex h-dvh flex-col items-center justify-center gap-2 px-8 text-center">
       {busy && <span aria-hidden className="mb-3 h-7 w-7 animate-spin rounded-full border-2 border-ivory/15 border-t-gold" />}
-      <h1 className="text-lg font-semibold">{title}</h1>
+      <h1 className="font-display text-[22px] font-medium">{title}</h1>
       {text && <p className="max-w-xs text-[14px] leading-relaxed text-soft">{text}</p>}
       {action}
     </main>

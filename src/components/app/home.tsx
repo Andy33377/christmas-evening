@@ -18,7 +18,7 @@ export function Home({ me, seats, onOpen, onShowSeat }: { me: Me; seats: PublicS
         <div className="absolute inset-0 bg-linear-to-t from-night via-night/55 to-transparent" />
         <div className="absolute inset-x-0 bottom-0 p-5">
           <p className="text-[13px] text-gold">Церковь «Спасение», Бендеры</p>
-          <h1 className="mt-1 text-[27px] font-semibold leading-tight tracking-tight">Рождественский вечер</h1>
+          <h1 className="mt-1 font-display text-[30px] font-medium leading-[1.12] tracking-[-0.01em]">Рождественский вечер</h1>
           <p className="mt-1.5 text-[15px] text-ivory/80">
             {EVENT_DATE_LABEL}, {EVENT_TIME_LABEL}
           </p>
@@ -33,12 +33,12 @@ export function Home({ me, seats, onOpen, onShowSeat }: { me: Me; seats: PublicS
       <div className="mt-3 divide-y divide-line overflow-hidden rounded-3xl bg-surface">
         {!booking && <Row Icon={Armchair} title="Рассадка" {...seatingText(me, seats)} onClick={() => onOpen("seating")} />}
         <Row Icon={Gift} title="Тайный друг" {...friendText(me)} onClick={() => onOpen("friend")} />
-        <Row Icon={MapPin} title="Как добраться" text="Открыть церковь на карте" href={MAP_URL} />
+        <Row Icon={MapPin} title="Как добраться" text={"Бендеры, ул.\u00a0Клары\u00a0Цеткин,\u00a02"} href={MAP_URL} />
       </div>
 
       {me.announcements.length > 0 && (
         <section className="mt-7">
-          <h2 className="px-1 text-[17px] font-semibold">Объявления</h2>
+          <h2 className="px-1 font-display text-[19px] font-medium">Объявления</h2>
           <ul className="mt-2.5 space-y-2.5">
             {me.announcements.map((a) => (
               <li key={a.id} className="rounded-3xl bg-surface px-5 py-4">
@@ -58,7 +58,7 @@ function seatingText(me: Me, seats: PublicSeatMap | null): { text: string; accen
   if (!seats) return { text: "Загружаем…" };
   if (me.preview || seats.state === "WAITING") return { text: "Скоро откроется. Зал уже можно осмотреть" };
   if (seats.state === "CLOSED") return { text: "Выбор мест завершён" };
-  return { text: `Выберите место, свободно ${seats.counts.free}`, accent: true };
+  return { text: `Выберите место, свободно\u00a0${seats.counts.free}`, accent: true };
 }
 
 function friendText(me: Me): { text: string; accent?: boolean } {
@@ -125,7 +125,7 @@ function Countdown() {
     <p className="mt-4 flex gap-5" aria-label="До начала вечера">
       {parts.map(([n, label]) => (
         <span key={label}>
-          <span className="text-[24px] font-semibold tabular-nums text-gold-light">{n}</span> <span className="text-[13px] text-ivory/70">{label}</span>
+          <span className="font-display text-[26px] font-medium tabular-nums text-gold-light">{n}</span> <span className="text-[13px] text-ivory/70">{label}</span>
         </span>
       ))}
     </p>
@@ -138,7 +138,7 @@ function Ticket({ name, table, seat, onShow }: { name: string; table: number; se
     <section className="rise mt-3 rounded-3xl bg-linear-to-br from-[#e6d2ab] to-[#cbb07f] text-night [animation-delay:60ms]" aria-label="Ваш билет">
       <div className="px-5 pb-4 pt-5">
         <p className="text-[13px] text-night/70">Ваш билет</p>
-        <p className="mt-0.5 text-[20px] font-semibold leading-tight">{name}</p>
+        <p className="mt-0.5 font-display text-[22px] font-semibold leading-tight">{name}</p>
         <dl className="mt-4 grid grid-cols-3 gap-3">
           <Cell label="Стол" value={table} />
           <Cell label="Место" value={seat} />
@@ -167,6 +167,6 @@ function Ticket({ name, table, seat, onShow }: { name: string; table: number; se
 const Cell = ({ label, value }: { label: string; value: string | number }) => (
   <div>
     <dt className="text-[13px] text-night/70">{label}</dt>
-    <dd className="text-[24px] font-semibold tabular-nums leading-tight">{value}</dd>
+    <dd className="font-display text-[25px] font-semibold tabular-nums leading-tight">{value}</dd>
   </div>
 );

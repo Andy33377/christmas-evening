@@ -20,6 +20,13 @@ const USERNAME_RE = /^[a-z][a-z0-9_]{3,31}$/i;
 export const normalizeName = (s: string) => s.toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ").trim();
 export const normalizeUsername = (s: string) => s.replace(/^@/, "").trim().toLowerCase();
 
+/** Номер с кодом страны. «77566217», «0775 66217» и «+373 775 66217» — один и тот же (Приднестровье/Молдова). */
+export const normalizePhone = (s: string) =>
+  s
+    .replace(/\D/g, "")
+    .replace(/^00/, "")
+    .replace(/^0?(?=\d{8}$)/, "373");
+
 export function parseLine(raw: string): ParsedGuest | null {
   let line = raw.normalize("NFC").replace(/[\u00a0\u200b-\u200d\u2060]/g, " ");
   const pending = new RegExp(PENDING_RE.source, "iu").test(line);
@@ -40,8 +47,9 @@ export function parseLine(raw: string): ParsedGuest | null {
     else reasons.push("Некорректный username");
     return " ";
   });
-  line = line.replace(/\+?\d[\d\s().-]{4,}\d/g, (m) => {
-    const digits = m.replace(/\D/g, "");
+  // цифры внутри слова — часть username без @, а не телефон
+  line = line.replace(/(?<![\p{L}\d_])\+?\d[\d\s().-]{4,}\d(?![\p{L}\d_])/gu, (m) => {
+    const digits = normalizePhone(m);
     if (digits.length >= 8 && digits.length <= 15 && !phone) phone = digits;
     else reasons.push(phone ? "Несколько телефонов" : "Неполный телефон");
     return " ";

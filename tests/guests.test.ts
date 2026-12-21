@@ -14,7 +14,10 @@ describe("разбор списка", () => {
     ["Петрова Анна anna_petrova ⛔️", { fullName: "Петрова Анна", username: "anna_petrova", phone: null, pending: true, reviewReason: null }],
     ["12) Сидоров Пётр +373 (777) 12-345", { fullName: "Сидоров Пётр", username: null, phone: "37377712345", pending: false, reviewReason: null }],
     ["Орлов Олег; https://t.me/oleg_orlov; ⛔", { fullName: "Орлов Олег", username: "oleg_orlov", phone: null, pending: true, reviewReason: null }],
-    ["Мария-Анна Кац, 077712345", { fullName: "Мария-Анна Кац", username: null, phone: "077712345", pending: false, reviewReason: null }],
+    ["Мария-Анна Кац, 077712345", { fullName: "Мария-Анна Кац", username: null, phone: "37377712345", pending: false, reviewReason: null }],
+    // цифры в username без @ — не телефон; номер без кода страны дополняется
+    ["Иванова Инна   Inna123456", { fullName: "Иванова Инна", username: "inna123456", phone: null, pending: false, reviewReason: null }],
+    ["Орлов Пётр  77712345", { fullName: "Орлов Пётр", username: null, phone: "37377712345", pending: false, reviewReason: null }],
     ["Smith John @johnsmith", { fullName: "Smith John", username: "johnsmith", phone: null, pending: false, reviewReason: null }],
   ])("%s", (line, expected) => expect(parseLine(line)).toEqual({ gender: null, ...expected }));
 
