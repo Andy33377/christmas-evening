@@ -10,6 +10,7 @@ import {
   openMyFriend,
   publishRound,
   setExclusion,
+  setNoMalePairs,
   withdrawPlayer,
 } from "@/lib/friend/service";
 import { updateGuest } from "@/lib/guests/service";
@@ -111,6 +112,55 @@ describe("жеребьёвка", () => {
     await seed(2);
     await setExclusion(ADMIN_ID, 1, 2, true);
     expect(await generateRound(ADMIN_ID)).toEqual({ ok: false, error: "impossible" });
+  });
+
+  describe("парни не дарят парням", () => {
+    /** Первые m участников — парни, остальные девушки */
+    async function mixed(m: number, f: number) {
+      await seed(m + f);
+      await prisma.participant.updateMany({ where: { id: { lte: m } }, data: { gender: "MALE" } });
+      await prisma.participant.updateMany({ where: { id: { gt: m } }, data: { gender: "FEMALE" } });
+      await setNoMalePairs(ADMIN_ID, true);
+    }
+    const clean = async (m: number) => (await pairs()).every((p) => p.giverId > m || p.receiverId > m);
+
+    it("каждому парню достаётся девушка, в том числе когда их поровну", async () => {
+      await mixed(20, 37);
+      for (let i = 0; i < 5; i++) {
+        expect((await generateRound(ADMIN_ID)).ok).toBe(true);
+        expect(await clean(20)).toBe(true);
+      }
+      await prisma.participant.updateMany({ where: { id: { in: [57, 56, 55, 54, 53, 52, 51, 50, 49, 48, 47, 46, 45, 44, 43, 42, 41] } }, data: { game: "DECLINED" } });
+      expect(await generateRound(ADMIN_ID)).toEqual({ ok: true, count: 40 });
+      expect(await clean(20)).toBe(true);
+    });
+
+    it("без отметок и при перевесе парней жеребьёвка не проводится", async () => {
+      await mixed(3, 2);
+      expect(await generateRound(ADMIN_ID)).toEqual({ ok: false, error: "too_many_males" });
+      await updateGuest(ADMIN_ID, 1, { gender: null });
+      expect(await generateRound(ADMIN_ID)).toEqual({ ok: false, error: "gender_missing" });
+      await setNoMalePairs(ADMIN_ID, false);
+      expect((await generateRound(ADMIN_ID)).ok).toBe(true);
+      await setNoMalePairs(ADMIN_ID, true);
+      expect(await publishRound(ADMIN_ID)).toEqual({ ok: false, error: "gender_missing" });
+    });
+
+    it("выход и позднее добавление тоже соблюдают правило", async () => {
+      await mixed(4, 8);
+      await generateRound(ADMIN_ID);
+      await publishRound(ADMIN_ID);
+      // выводим девушку, которая стоит между двумя: замена не должна свести парней
+      for (const id of [5, 6]) {
+        const r = await withdrawPlayer(ADMIN_ID, id);
+        expect(r.ok).toBe(true);
+        expect(await clean(4)).toBe(true);
+      }
+      expect(isValidDraw([1, 2, 3, 4, 7, 8, 9, 10, 11, 12], await pairs())).toBe(true);
+      await prisma.participant.create({ data: { fullName: "Новый", gender: "MALE" } }); // id 13
+      expect((await addLatePlayer(ADMIN_ID, 13)).ok).toBe(true);
+      expect((await pairs()).every((p) => ![1, 2, 3, 4, 13].includes(p.giverId) || ![1, 2, 3, 4, 13].includes(p.receiverId))).toBe(true);
+    });
   });
 
   it("одновременный запуск двумя администраторами оставляет одну жеребьёвку", async () => {

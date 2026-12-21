@@ -3,7 +3,7 @@ import { audit, type Tx } from "@/lib/booking/common";
 import { lockFriend } from "@/lib/guests/service";
 import { findOrClaim } from "@/lib/guests/link";
 import type { TelegramUser } from "@/lib/telegram/init-data";
-import { draw, isValidDraw, shuffle } from "./draw";
+import { draw, isValidDraw, shuffle, type Pair } from "./draw";
 
 const PLAYING = { registration: "CONFIRMED", game: "PARTICIPATING" } as const;
 const ACTIVE = { status: { in: ["GENERATED", "PUBLISHED"] as ("GENERATED" | "PUBLISHED")[] } };
@@ -11,19 +11,40 @@ const ACTIVE = { status: { in: ["GENERATED", "PUBLISHED"] as ("GENERATED" | "PUB
 const playerIds = async (tx: Tx) => (await tx.participant.findMany({ where: PLAYING, select: { id: true }, orderBy: { id: "asc" } })).map((p) => p.id);
 const activeRound = (tx: Tx) => tx.secretFriendRound.findFirst({ where: ACTIVE, include: { assignments: true } });
 
+/** Всё, что запрещено: ручные запреты и, если включено правило, пары «парень дарит парню». */
+async function rules(tx: Tx) {
+  const [exclusions, settings, males] = await Promise.all([
+    tx.secretFriendExclusion.findMany(),
+    tx.eventSettings.findUnique({ where: { id: 1 }, select: { noMalePairs: true } }),
+    tx.participant.findMany({ where: { gender: "MALE" }, select: { id: true } }),
+  ]);
+  const noMalePairs = settings?.noMalePairs ?? true;
+  return { noMalePairs, forbidden: forbiddenPairs(exclusions, noMalePairs ? males.map((m) => m.id) : []) };
+}
+const forbiddenPairs = (exclusions: Pair[], males: number[]): Pair[] => [
+  ...exclusions,
+  ...males.flatMap((giverId) => males.filter((r) => r !== giverId).map((receiverId) => ({ giverId, receiverId }))),
+];
+const genderMissing = (tx: Tx) => tx.participant.count({ where: { ...PLAYING, gender: null } });
+
 type Fail<E extends string> = { ok: false; error: E };
 
 /** Предварительная жеребьёвка. Повторный запуск до публикации заменяет предыдущий черновик. */
-export async function generateRound(adminId: number): Promise<{ ok: true; count: number } | Fail<"published" | "too_few" | "impossible">> {
+export async function generateRound(adminId: number): Promise<{ ok: true; count: number } | Fail<"published" | "too_few" | "impossible" | "gender_missing" | "too_many_males">> {
   return prisma.$transaction(async (tx) => {
     await lockFriend(tx);
     const current = await activeRound(tx);
     if (current?.status === "PUBLISHED") return { ok: false, error: "published" } as const;
-    const [ids, exclusions] = [await playerIds(tx), await tx.secretFriendExclusion.findMany()];
+    const ids = await playerIds(tx);
+    const { noMalePairs, forbidden } = await rules(tx);
     if (ids.length < 2) return { ok: false, error: "too_few" } as const;
-    const pairs = draw(ids, exclusions);
+    if (noMalePairs) {
+      if (await genderMissing(tx)) return { ok: false, error: "gender_missing" } as const;
+      if ((await tx.participant.count({ where: { ...PLAYING, gender: "MALE" } })) * 2 > ids.length) return { ok: false, error: "too_many_males" } as const;
+    }
+    const pairs = draw(ids, forbidden);
     if (!pairs) return { ok: false, error: "impossible" } as const;
-    if (!isValidDraw(ids, pairs, exclusions)) throw new Error("draw invariant violated");
+    if (!isValidDraw(ids, pairs, forbidden)) throw new Error("draw invariant violated");
     if (current) await tx.secretFriendRound.delete({ where: { id: current.id } });
     const round = await tx.secretFriendRound.create({ data: { status: "GENERATED", assignments: { createMany: { data: pairs } } } });
     await audit(tx, adminId, "friend_generate", { roundId: round.id, count: pairs.length });
@@ -31,14 +52,16 @@ export async function generateRound(adminId: number): Promise<{ ok: true; count:
   });
 }
 
-export async function publishRound(adminId: number): Promise<{ ok: true } | Fail<"nothing_to_publish" | "published" | "stale">> {
+export async function publishRound(adminId: number): Promise<{ ok: true } | Fail<"nothing_to_publish" | "published" | "stale" | "gender_missing">> {
   return prisma.$transaction(async (tx) => {
     await lockFriend(tx);
     const round = await activeRound(tx);
     if (!round) return { ok: false, error: "nothing_to_publish" } as const;
     if (round.status === "PUBLISHED") return { ok: false, error: "published" } as const;
     // Состав или запреты изменились после жеребьёвки — нужно провести её заново
-    if (!isValidDraw(await playerIds(tx), round.assignments, await tx.secretFriendExclusion.findMany())) return { ok: false, error: "stale" } as const;
+    const { noMalePairs, forbidden } = await rules(tx);
+    if (noMalePairs && (await genderMissing(tx))) return { ok: false, error: "gender_missing" } as const;
+    if (!isValidDraw(await playerIds(tx), round.assignments, forbidden)) return { ok: false, error: "stale" } as const;
     await tx.secretFriendRound.update({ where: { id: round.id }, data: { status: "PUBLISHED", publishedAt: new Date() } });
     await audit(tx, adminId, "friend_publish", { roundId: round.id });
     return { ok: true } as const;
@@ -59,7 +82,8 @@ export async function archiveRound(adminId: number): Promise<{ ok: true } | Fail
 
 /**
  * Человек выбыл после публикации: тот, кто дарил ему, теперь дарит тому, кому дарил он.
- * Меняется ровно одно назначение, остальные пары остаются прежними.
+ * Обычно меняется одно назначение. Если такая замена запрещена, обмениваемся получателем ещё с одним человеком —
+ * по возможности с тем, кто свой подарок ещё не открывал.
  */
 export async function withdrawPlayer(adminId: number, participantId: number): Promise<{ ok: true } | Fail<"no_round" | "not_playing" | "impossible">> {
   return prisma.$transaction(async (tx) => {
@@ -69,10 +93,19 @@ export async function withdrawPlayer(adminId: number, participantId: number): Pr
     const out = round.assignments.find((a) => a.giverId === participantId);
     const incoming = round.assignments.find((a) => a.receiverId === participantId);
     if (!out || !incoming) return { ok: false, error: "not_playing" } as const;
-    const banned = await tx.secretFriendExclusion.count({ where: { giverId: incoming.giverId, receiverId: out.receiverId } });
-    if (incoming.giverId === out.receiverId || banned) return { ok: false, error: "impossible" } as const;
+    const banned = new Set((await rules(tx)).forbidden.map((p) => `${p.giverId}>${p.receiverId}`));
+    const allowed = (g: number, r: number) => g !== r && !banned.has(`${g}>${r}`);
+    const [a, b] = [incoming.giverId, out.receiverId];
+    const direct = allowed(a, b);
+    const swaps = direct ? [] : shuffle(round.assignments).filter((s) => s !== out && s !== incoming && allowed(a, s.receiverId) && allowed(s.giverId, b));
+    const swap = swaps.find((s) => !s.viewedAt) ?? swaps[0];
+    if (!direct && !swap) return { ok: false, error: "impossible" } as const;
     await tx.secretFriendAssignment.delete({ where: { id: out.id } });
-    await tx.secretFriendAssignment.update({ where: { id: incoming.id }, data: { receiverId: out.receiverId, viewedAt: null } });
+    if (swap) {
+      // порядок важен: в каждый момент у получателя может быть только один даритель
+      await tx.secretFriendAssignment.update({ where: { id: swap.id }, data: { receiverId: b, viewedAt: null } });
+      await tx.secretFriendAssignment.update({ where: { id: incoming.id }, data: { receiverId: swap.receiverId, viewedAt: null } });
+    } else await tx.secretFriendAssignment.update({ where: { id: incoming.id }, data: { receiverId: b, viewedAt: null } });
     await tx.participant.update({ where: { id: participantId }, data: { game: "DECLINED" } });
     await audit(tx, adminId, "friend_withdraw", { roundId: round.id, participantId });
     return { ok: true } as const;
@@ -87,14 +120,17 @@ export async function addLatePlayer(
   adminId: number,
   participantId: number,
   force = false,
-): Promise<{ ok: true } | Fail<"no_round" | "not_found" | "already_playing" | "all_viewed" | "impossible">> {
+): Promise<{ ok: true } | Fail<"no_round" | "not_found" | "already_playing" | "all_viewed" | "impossible" | "gender_missing">> {
   return prisma.$transaction(async (tx) => {
     await lockFriend(tx);
     const round = await activeRound(tx);
     if (round?.status !== "PUBLISHED") return { ok: false, error: "no_round" } as const;
     if (round.assignments.some((a) => a.giverId === participantId)) return { ok: false, error: "already_playing" } as const;
-    if (!(await tx.participant.findUnique({ where: { id: participantId } }))) return { ok: false, error: "not_found" } as const;
-    const banned = new Set((await tx.secretFriendExclusion.findMany()).map((e) => `${e.giverId}>${e.receiverId}`));
+    const person = await tx.participant.findUnique({ where: { id: participantId } });
+    if (!person) return { ok: false, error: "not_found" } as const;
+    const { noMalePairs, forbidden } = await rules(tx);
+    if (noMalePairs && !person.gender) return { ok: false, error: "gender_missing" } as const;
+    const banned = new Set(forbidden.map((e) => `${e.giverId}>${e.receiverId}`));
     const fits = shuffle(round.assignments).filter((a) => !banned.has(`${a.giverId}>${participantId}`) && !banned.has(`${participantId}>${a.receiverId}`));
     if (!fits.length) return { ok: false, error: "impossible" } as const;
     const target = fits.find((a) => !a.viewedAt) ?? (force ? fits[0] : null);
@@ -128,28 +164,43 @@ export async function removeExclusion(adminId: number, id: number): Promise<{ ok
   });
 }
 
+export async function setNoMalePairs(adminId: number, on: boolean): Promise<{ ok: true }> {
+  return prisma.$transaction(async (tx) => {
+    await lockFriend(tx);
+    await tx.eventSettings.upsert({ where: { id: 1 }, create: { id: 1, noMalePairs: on }, update: { noMalePairs: on } });
+    await audit(tx, adminId, "friend_rule", { noMalePairs: on });
+    return { ok: true } as const;
+  });
+}
+
 export type FriendAdminState = {
+  /** правило «парень не дарит парню» */
+  noMalePairs: boolean;
   status: "DRAFT" | "GENERATED" | "PUBLISHED";
   counts: { playing: number; pending: number; declined: number; unlinked: number; assigned: number; viewed: number };
   /** результат жеребьёвки соответствует текущему составу и запретам */
   valid: boolean;
   publishedAt: string | null;
-  players: { id: number; fullName: string; playing: boolean; assigned: boolean }[];
+  players: { id: number; fullName: string; playing: boolean; assigned: boolean; gender: "MALE" | "FEMALE" | null }[];
   exclusions: { id: number; giver: string; receiver: string }[];
   history: { action: string; at: string; adminId: string }[];
 };
 
 /** Состояние игры для админки. Имён пар здесь нет намеренно. */
 export async function getFriendAdminState(): Promise<FriendAdminState> {
-  const [round, people, exclusions, log] = await Promise.all([
+  const [round, people, exclusions, log, settings] = await Promise.all([
     prisma.secretFriendRound.findFirst({ where: ACTIVE, include: { assignments: true } }),
     prisma.participant.findMany({ orderBy: { fullName: "asc" } }),
     prisma.secretFriendExclusion.findMany({ include: { giver: true, receiver: true }, orderBy: { id: "asc" } }),
     prisma.auditLog.findMany({ where: { action: { startsWith: "friend_" } }, orderBy: { id: "desc" }, take: 20 }),
+    prisma.eventSettings.findUnique({ where: { id: 1 }, select: { noMalePairs: true } }),
   ]);
+  const noMalePairs = settings?.noMalePairs ?? true;
+  const males = noMalePairs ? people.filter((p) => p.gender === "MALE").map((p) => p.id) : [];
   const playing = people.filter((p) => p.registration === "CONFIRMED" && p.game === "PARTICIPATING");
   const assigned = new Set(round?.assignments.map((a) => a.giverId));
   return {
+    noMalePairs,
     status: (round?.status as "GENERATED" | "PUBLISHED" | undefined) ?? "DRAFT",
     counts: {
       playing: playing.length,
@@ -159,9 +210,9 @@ export async function getFriendAdminState(): Promise<FriendAdminState> {
       assigned: assigned.size,
       viewed: round?.assignments.filter((a) => a.viewedAt).length ?? 0,
     },
-    valid: !!round && isValidDraw(playing.map((p) => p.id), round.assignments, exclusions),
+    valid: !!round && isValidDraw(playing.map((p) => p.id), round.assignments, forbiddenPairs(exclusions, males)) && !(noMalePairs && playing.some((p) => !p.gender)),
     publishedAt: round?.publishedAt?.toISOString() ?? null,
-    players: people.map((p) => ({ id: p.id, fullName: p.fullName, playing: playing.includes(p), assigned: assigned.has(p.id) })),
+    players: people.map((p) => ({ id: p.id, fullName: p.fullName, playing: playing.includes(p), assigned: assigned.has(p.id), gender: p.gender })),
     exclusions: exclusions.map((e) => ({ id: e.id, giver: e.giver.fullName, receiver: e.receiver.fullName })),
     history: log.map((l) => ({ action: l.action, at: l.createdAt.toISOString(), adminId: l.adminTelegramId.toString() })),
   };

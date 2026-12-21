@@ -16,7 +16,14 @@ describe("разбор списка", () => {
     ["Орлов Олег; https://t.me/oleg_orlov; ⛔", { fullName: "Орлов Олег", username: "oleg_orlov", phone: null, pending: true, reviewReason: null }],
     ["Мария-Анна Кац, 077712345", { fullName: "Мария-Анна Кац", username: null, phone: "077712345", pending: false, reviewReason: null }],
     ["Smith John @johnsmith", { fullName: "Smith John", username: "johnsmith", phone: null, pending: false, reviewReason: null }],
-  ])("%s", (line, expected) => expect(parseLine(line)).toEqual(expected));
+  ])("%s", (line, expected) => expect(parseLine(line)).toEqual({ gender: null, ...expected }));
+
+  it("пол берём только из явной пометки, инициал — не пометка", () => {
+    expect(parseLine("Иванов Иван (м) @ivan_iv")).toMatchObject({ fullName: "Иванов Иван", gender: "MALE", username: "ivan_iv" });
+    expect(parseLine("Петрова Анна (Ж) +373 777 12 345 ⛔️")).toMatchObject({ fullName: "Петрова Анна", gender: "FEMALE", pending: true, phone: "37377712345" });
+    expect(parseLine("Петрова Анна;anna_p;;ж")).toMatchObject({ fullName: "Петрова Анна", gender: "FEMALE", username: "anna_p" });
+    expect(parseLine("Иванов М. @ivan_iv")).toMatchObject({ fullName: "Иванов М.", gender: null });
+  });
 
   it("неполное и неоднозначное — на ручную проверку, без догадок", () => {
     expect(parseLine("Иванов Иван @иван")?.reviewReason).toContain("Некорректный username");

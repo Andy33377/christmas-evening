@@ -67,6 +67,8 @@ model EventSettings {
   userbotSeenAt DateTime?    @db.Timestamptz(3)
   userbotMode   String?
   userbotError  String?
+  /// Тайный друг: парень не дарит парню
+  noMalePairs   Boolean      @default(true)
   updatedAt     DateTime     @updatedAt @db.Timestamptz(3)
 }
 
@@ -101,6 +103,11 @@ enum GameStatus {
   DECLINED
 }
 
+enum Gender {
+  MALE
+  FEMALE
+}
+
 enum LinkStatus {
   UNLINKED
   LINKED
@@ -121,6 +128,7 @@ model Participant {
   fullName         String
   username         String? // из списка организатора, без @, в нижнем регистре
   phone            String? // только цифры
+  gender           Gender? // указывает организатор; по имени не угадываем
   registration     RegistrationStatus @default(PENDING)
   game             GameStatus         @default(PENDING)
   link             LinkStatus         @default(UNLINKED)

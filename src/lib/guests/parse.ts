@@ -7,11 +7,14 @@ export type ParsedGuest = {
   fullName: string;
   username: string | null;
   phone: string | null;
+  gender: "MALE" | "FEMALE" | null;
   pending: boolean;
   reviewReason: string | null;
 };
 
 const PENDING_RE = /⛔\uFE0F?|\bpending\b|ожида(?:ет|ние|ющий)/giu;
+/** Пометка пола: «(м)», «(ж)» или отдельная колонка. Одиночная буква в имени — это инициал, её не трогаем. */
+const GENDER_RE = /\(\s*(м|ж|муж|жен|m|f)\.?\s*\)|(?:^|[,;|\t])\s*(м|ж|муж|жен|мужской|женский|парень|девушка)\.?\s*(?=$|[,;|\t])/iu;
 const USERNAME_RE = /^[a-z][a-z0-9_]{3,31}$/i;
 
 export const normalizeName = (s: string) => s.toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ").trim();
@@ -20,7 +23,11 @@ export const normalizeUsername = (s: string) => s.replace(/^@/, "").trim().toLow
 export function parseLine(raw: string): ParsedGuest | null {
   let line = raw.normalize("NFC").replace(/[\u00a0\u200b-\u200d\u2060]/g, " ");
   const pending = new RegExp(PENDING_RE.source, "iu").test(line);
-  line = line.replace(PENDING_RE, " ").replace(/^\s*\d{1,3}\s*[.)]\s*/, "").replace(/\s+/g, " ").trim();
+  line = line.replace(PENDING_RE, " ").trim();
+  const mark = GENDER_RE.exec(line);
+  const gender = mark ? (/^[мmп]/i.test(mark[1] ?? mark[2]) ? "MALE" : "FEMALE") : null;
+  if (mark) line = line.replace(mark[0], " ; ");
+  line = line.replace(/^\s*\d{1,3}\s*[.)]\s*/, "").replace(/\s+/g, " ").trim();
   if (!line) return null;
 
   const reasons: string[] = [];
@@ -60,7 +67,7 @@ export function parseLine(raw: string): ParsedGuest | null {
   } else if (nameWords.length === 1) reasons.push("Указано только одно слово вместо ФИО");
   if (!username && !phone) reasons.push("Нет контакта");
 
-  return { fullName: fullName || `@${username ?? phone}`, username, phone, pending, reviewReason: [...new Set(reasons)].join("; ") || null };
+  return { fullName: fullName || `@${username ?? phone}`, username, phone, gender, pending, reviewReason: [...new Set(reasons)].join("; ") || null };
 }
 
 const isHeader = (line: string) => /(фио|имя|name)/i.test(line) && /(username|юзернейм|телефон|phone|контакт|telegram|статус)/i.test(line) && !line.includes("@");

@@ -4,7 +4,7 @@ import type { FriendAdminState } from "@/lib/friend/service";
 import { formatEventTime } from "@/lib/time";
 import { confirmAction } from "@/lib/telegram/webapp-client";
 import { api, ApiError, download, inTelegram } from "../api";
-import { Btn, Card, Empty, Loading, Select, Stat, useAdmin, useData } from "../kit";
+import { Btn, Card, Empty, Loading, Segmented, Select, Stat, useAdmin, useData } from "../kit";
 
 const HISTORY: Record<string, string> = {
   friend_generate: "Проведена жеребьёвка",
@@ -14,6 +14,7 @@ const HISTORY: Record<string, string> = {
   friend_add_late: "Участник добавлен после публикации",
   friend_exclude: "Добавлен запрет",
   friend_unexclude: "Запрет снят",
+  friend_rule: "Изменено правило «парни не дарят парням»",
   friend_reveal: "Просмотрены пары",
 };
 
@@ -33,6 +34,13 @@ export function FriendSection() {
   };
   const chosen = f.players.find((p) => p.id === Number(person));
   const published = f.status === "PUBLISHED";
+  const untagged = f.players.filter((p) => p.playing && !p.gender);
+  const males = f.players.filter((p) => p.playing && p.gender === "MALE").length;
+  const females = f.players.filter((p) => p.playing && p.gender === "FEMALE").length;
+  const tag = async (id: number, gender: "MALE" | "FEMALE") => {
+    await run(() => api(`guests/${id}`, "PATCH", { gender }), "");
+    refresh();
+  };
   const options = (list = f.players) =>
     list.map((p) => (
       <option key={p.id} value={p.id}>
@@ -92,6 +100,39 @@ export function FriendSection() {
             </Btn>
           )}
         </div>
+      </Card>
+
+      <Card title="Парни не дарят парням" hint="Парню всегда достаётся девушка. Девушкам может достаться кто угодно. Парней должно быть не больше, чем девушек.">
+        <Segmented
+          label="Парни не дарят парням"
+          value={f.noMalePairs ? "on" : "off"}
+          options={[
+            { id: "on", label: "Включено" },
+            { id: "off", label: "Выключено" },
+          ]}
+          onChange={(v) => act({ action: "rule", on: v === "on" }, v === "on" ? "Правило включено" : "Правило выключено")}
+        />
+        {f.noMalePairs && (
+          <p className="mt-3 text-[14px] tabular-nums text-soft">
+            Парней {males}, девушек {females}
+            {untagged.length > 0 && `, осталось отметить: ${untagged.length}`}
+          </p>
+        )}
+        {f.noMalePairs && untagged.length > 0 && (
+          <ul aria-label="Отметить участников" className="mt-2 max-h-96 divide-y divide-line overflow-auto text-[14px]">
+            {untagged.map((p) => (
+              <li key={p.id} className="flex items-center gap-2 py-2">
+                <span className="mr-auto">{p.fullName}</span>
+                <Btn aria-label={`${p.fullName}: парень`} onClick={() => tag(p.id, "MALE")}>
+                  Парень
+                </Btn>
+                <Btn aria-label={`${p.fullName}: девушка`} onClick={() => tag(p.id, "FEMALE")}>
+                  Девушка
+                </Btn>
+              </li>
+            ))}
+          </ul>
+        )}
       </Card>
 
       {published && (

@@ -21,6 +21,7 @@ export const reserveSchema = z.object({ note: z.string().trim().max(80).optional
 
 const registration = z.enum(["PENDING", "CONFIRMED", "CANCELLED"]);
 const game = z.enum(["PENDING", "PARTICIPATING", "DECLINED"]);
+const gender = z.enum(["MALE", "FEMALE"]).or(z.literal("").transform(() => null)).nullable();
 const username = z.string().trim().regex(/^@?[A-Za-z][A-Za-z0-9_]{3,31}$/).or(z.literal("")).nullable();
 const phone = z.string().trim().regex(/^\+?[\d\s().-]{8,25}$/).or(z.literal("")).nullable();
 
@@ -29,6 +30,7 @@ export const guestPatchSchema = z
     fullName: z.string().trim().min(1).max(100),
     username,
     phone,
+    gender,
     registration,
     game,
     reviewed: z.boolean(),
@@ -49,6 +51,7 @@ export const friendActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("add_late"), participantId: id, force: z.boolean().default(false) }),
   z.object({ action: z.literal("exclude"), a: id, b: id, mutual: z.boolean().default(true) }),
   z.object({ action: z.literal("unexclude"), id }),
+  z.object({ action: z.literal("rule"), on: z.boolean() }),
 ]);
 export const announcementSchema = z.object({ title: z.string().trim().min(1).max(100), body: z.string().trim().min(1).max(1000) });
 export const settingsSchema = z.object({ showNames: z.boolean() });

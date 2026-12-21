@@ -7,7 +7,7 @@ export async function resetDb(state: BookingState = "OPEN") {
     `TRUNCATE "Booking", "User", "Admin", "AuditLog", "EventSettings", "Seat", "Participant", "SecretFriendRound", "Announcement", "MessageTemplate" RESTART IDENTITY CASCADE`,
   );
   await ensureSeats(prisma);
-  await prisma.eventSettings.create({ data: { id: 1, state } });
+  await prisma.eventSettings.create({ data: { id: 1, state, noMalePairs: false } });
 }
 
 export const ADMIN_ID = 9001;

@@ -25,7 +25,7 @@ export async function resetDb(state: State = "OPEN") {
     `INSERT INTO "Seat"("id","tableNumber","seatNumber") VALUES ${values}`,
     SEATS.flatMap((s) => [s.id, s.tableNumber, s.seatNumber]),
   );
-  await sql(`INSERT INTO "EventSettings"("id","state","updatedAt") VALUES (1,$1,now())`, [state]);
+  await sql(`INSERT INTO "EventSettings"("id","state","noMalePairs","updatedAt") VALUES (1,$1,false,now())`, [state]);
   await sql(`INSERT INTO "Admin"("telegramId") VALUES ($1)`, [E2E.adminId]);
 }
 

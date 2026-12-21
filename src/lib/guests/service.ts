@@ -40,6 +40,7 @@ export async function importGuests(adminId: number, text: string) {
         fullName: r.fullName,
         username: r.username,
         phone: r.phone,
+        gender: r.gender,
         reviewReason: r.reviewReason,
         registration: r.pending ? ("PENDING" as const) : ("CONFIRMED" as const),
         game: r.pending ? ("PENDING" as const) : ("PARTICIPATING" as const),
@@ -55,6 +56,7 @@ export type Guest = {
   fullName: string;
   username: string | null;
   phone: string | null;
+  gender: Participant["gender"];
   registration: Participant["registration"];
   game: Participant["game"];
   link: Participant["link"];
@@ -80,6 +82,7 @@ export async function listGuests(): Promise<Guest[]> {
       fullName: r.fullName,
       username: r.username,
       phone: r.phone,
+      gender: r.gender,
       registration: r.registration,
       game: r.game,
       link: r.link,
@@ -97,6 +100,7 @@ export type GuestInput = {
   fullName?: string;
   username?: string | null;
   phone?: string | null;
+  gender?: Participant["gender"];
   registration?: Participant["registration"];
   game?: Participant["game"];
   reviewed?: boolean;
@@ -107,6 +111,7 @@ const clean = (i: GuestInput) => ({
   fullName: i.fullName?.replace(/\s+/g, " ").trim(),
   username: i.username === undefined ? undefined : i.username ? normalizeUsername(i.username) : null,
   phone: i.phone === undefined ? undefined : i.phone?.replace(/\D/g, "") || null,
+  gender: i.gender,
   registration: i.registration,
   game: i.game,
   optedOut: i.optedOut,

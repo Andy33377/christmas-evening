@@ -17,6 +17,7 @@ const FILTERS: { id: string; label: string; test: (g: Guest) => boolean }[] = [
   { id: "unlinked", label: "Не входили", test: (g) => g.link === "UNLINKED" },
   { id: "linked", label: "В приложении", test: (g) => g.link === "LINKED" },
   { id: "noseat", label: "Без места", test: (g) => g.registration === "CONFIRMED" && !g.seat },
+  { id: "nogender", label: "Без отметки М/Ж", test: (g) => !g.gender && g.registration !== "CANCELLED" && g.game !== "DECLINED" },
   { id: "cancelled", label: "Отменены", test: (g) => g.registration === "CANCELLED" },
 ];
 export const matches = (g: Guest, q: string) => {
@@ -201,6 +202,13 @@ function GuestForm({ guest, submit, onSubmit }: { guest?: Guest; submit: string;
       <Field label="Телефон">
         <Input name="phone" type="tel" defaultValue={guest?.phone ? `+${guest.phone}` : ""} />
       </Field>
+      <Field label="Парень или девушка">
+        <Select name="gender" defaultValue={guest?.gender ?? ""}>
+          <option value="">Не указано</option>
+          <option value="MALE">Парень</option>
+          <option value="FEMALE">Девушка</option>
+        </Select>
+      </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Регистрация">
           <Select name="registration" defaultValue={guest?.registration ?? "CONFIRMED"}>
@@ -233,12 +241,12 @@ function ImportPanel({ act, close }: { act: Act; close: () => void }) {
   const [rows, setRows] = useState<ImportRow[] | null>(null);
   const fresh = rows?.filter((r) => !r.duplicate) ?? [];
   return (
-    <Card title="Импорт списка" hint="Одна строка — один человек: имя, @username или телефон. Значок ⛔️ означает, что регистрация ещё не подтверждена. Повторный импорт не создаёт дублей.">
+    <Card title="Импорт списка" hint="Одна строка — один человек: имя, @username или телефон. Пометка (м) или (ж) нужна для правила Тайного друга, её можно поставить и позже. Значок ⛔️ означает, что регистрация ещё не подтверждена. Повторный импорт не создаёт дублей.">
       <Textarea
         rows={8}
         value={text}
         aria-label="Список участников"
-        placeholder={"Имя Фамилия @username\nИмя Фамилия +373 777 00 000 ⛔️"}
+        placeholder={"Имя Фамилия (ж) @username\nИмя Фамилия +373 777 00 000 ⛔️"}
         onChange={(e) => {
           setText(e.target.value);
           setRows(null);
