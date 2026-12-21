@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { E2E } from "./env";
-import { openMiniApp, resetDb, sql, tma } from "./helpers";
+import { openMiniApp, openTab, resetDb, sql, tma } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
   await resetDb("OPEN");
@@ -10,7 +10,7 @@ test.beforeEach(async ({ page }) => {
 test("администратор открывает админку внутри Telegram без отдельного входа", async ({ page }) => {
   await openMiniApp(page, E2E.adminId, { startParam: "admin" });
   await expect(page).toHaveURL(/\/admin/);
-  await expect(page.getByRole("heading", { name: "Управление рассадкой" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Управление вечером" })).toBeVisible();
   await expect(page.getByText("Вход для администраторов")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Выйти" })).toHaveCount(0);
 });
@@ -18,6 +18,7 @@ test("администратор открывает админку внутри 
 test("действия админа внутри Telegram работают и пишутся в журнал", async ({ page, request }) => {
   await request.post("/api/bookings", { headers: tma(701), data: { seatId: "T03-S03", firstName: "Иван", lastName: "Петров" } });
   await openMiniApp(page, E2E.adminId, { startParam: "admin" });
+  await openTab(page, "Рассадка");
   await page.getByRole("cell", { name: "Иван Петров" }).click();
   await page.getByRole("button", { name: "Отменить бронь" }).click();
   await expect(page.getByText("Бронь отменена")).toBeVisible();
@@ -28,7 +29,8 @@ test("действия админа внутри Telegram работают и п
 
 test("экспорт внутри Telegram отправляется файлом в чат с ботом", async ({ page }) => {
   await openMiniApp(page, E2E.adminId, { startParam: "admin" });
-  await page.getByRole("button", { name: "Excel" }).click();
+  await openTab(page, "Экспорт");
+  await page.getByRole("button", { name: "Список гостей, Excel" }).click();
   await expect(page.getByText("Файл отправлен вам в чат с ботом")).toBeVisible();
 });
 

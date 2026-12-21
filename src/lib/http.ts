@@ -11,6 +11,11 @@ export function json(data: unknown, status = 200) {
 
 export const fail = (status: number, error: string) => json({ error }, status);
 
+export const file = (f: { data: Buffer; filename: string; contentType: string }) =>
+  new Response(new Uint8Array(f.data), {
+    headers: { "Content-Type": f.contentType, "Content-Disposition": `attachment; filename="${f.filename}"`, "Cache-Control": "no-store" },
+  });
+
 /** Участник Mini App: заголовок `Authorization: tma <initData>`. */
 export function getMiniAppUser(req: NextRequest): TelegramUser | null {
   const header = req.headers.get("authorization") ?? "";

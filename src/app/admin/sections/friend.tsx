@@ -1,0 +1,225 @@
+import { useState } from "react";
+import { StatusBadge } from "@/components/ui";
+import type { FriendAdminState } from "@/lib/friend/service";
+import { formatEventTime } from "@/lib/time";
+import { confirmAction } from "@/lib/telegram/webapp-client";
+import { api, ApiError, download, inTelegram } from "../api";
+import { Btn, Card, Empty, Loading, Select, Stat, useAdmin, useData } from "../kit";
+
+const HISTORY: Record<string, string> = {
+  friend_generate: "Проведена жеребьёвка",
+  friend_publish: "Результаты опубликованы",
+  friend_archive: "Игра закрыта",
+  friend_withdraw: "Участник выведен",
+  friend_add_late: "Участник добавлен после публикации",
+  friend_exclude: "Добавлен запрет",
+  friend_unexclude: "Запрет снят",
+  friend_reveal: "Просмотрены пары",
+};
+
+export function FriendSection() {
+  const { run, overview } = useAdmin();
+  const { data: f, offline, refresh } = useData<FriendAdminState>("friend");
+  const [person, setPerson] = useState("");
+  const [a, setA] = useState("");
+  const [b, setB] = useState("");
+  const [pairs, setPairs] = useState<{ giver: string; receiver: string }[] | null>(null);
+  if (!f) return <Loading offline={offline} />;
+
+  const act = async (body: Record<string, unknown>, ok: string | ((r: never) => string)) => {
+    const done = await run(() => api("friend", "POST", body), ok);
+    refresh();
+    return done;
+  };
+  const chosen = f.players.find((p) => p.id === Number(person));
+  const published = f.status === "PUBLISHED";
+  const options = (list = f.players) =>
+    list.map((p) => (
+      <option key={p.id} value={p.id}>
+        {p.fullName}
+      </option>
+    ));
+
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Stat label="Участвуют" value={f.counts.playing} sub={f.counts.unlinked ? `не входили: ${f.counts.unlinked}` : undefined} />
+        <Stat label="Ожидают" value={f.counts.pending} sub="в жеребьёвку не попадут" />
+        <Stat label="Пар составлено" value={f.counts.assigned} />
+        <Stat label="Открыли подарок" value={f.counts.viewed} />
+      </div>
+
+      <Card
+        title="Жеребьёвка"
+        action={
+          <StatusBadge tone={published ? "good" : f.status === "GENERATED" ? "gold" : "neutral"}>{published ? "Опубликована" : f.status === "GENERATED" ? "Готова к публикации" : "Не проведена"}</StatusBadge>
+        }
+      >
+        <p className="mb-4 max-w-prose text-[14px] leading-relaxed text-soft">
+          {published
+            ? `Опубликована ${formatEventTime(f.publishedAt!)}. Каждый видит только своего получателя.`
+            : f.status === "GENERATED"
+              ? f.valid
+                ? `Пары составлены: ${f.counts.assigned}. Участники их ещё не видят. Жеребьёвку можно повторить до публикации.`
+                : "После жеребьёвки изменился состав или запреты. Проведите её заново."
+              : "Каждый подтверждённый участник получит одного человека и будет подарен одним человеком. Пары случайные, себя получить нельзя."}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {!published && (
+            <Btn kind={f.status === "GENERATED" && f.valid ? "plain" : "main"} onClick={() => act({ action: "generate" }, (r: { count: number }) => `Готово, пар: ${r.count}. Участники их пока не видят.`)}>
+              {f.status === "GENERATED" ? "Провести заново" : "Провести жеребьёвку"}
+            </Btn>
+          )}
+          {f.status === "GENERATED" && (
+            <Btn
+              kind="main"
+              disabled={!f.valid}
+              onClick={async () => {
+                if (await confirmAction(`Опубликовать результаты для ${f.counts.assigned} участников? Повторить жеребьёвку после этого нельзя.`)) act({ action: "publish" }, "Результаты опубликованы");
+              }}
+            >
+              Опубликовать
+            </Btn>
+          )}
+          {published && (
+            <Btn
+              kind="danger"
+              onClick={async () => {
+                if (await confirmAction("Закрыть игру? Участники перестанут видеть своих получателей, пары уйдут в архив.")) act({ action: "archive" }, "Игра закрыта");
+              }}
+            >
+              Закрыть игру
+            </Btn>
+          )}
+        </div>
+      </Card>
+
+      {published && (
+        <Card title="Изменить состав" hint="Меняется минимум пар: остальные участники сохраняют своих получателей.">
+          <div className="flex flex-wrap gap-2">
+            <Select aria-label="Участник" value={person} onChange={(e) => setPerson(e.target.value)} className="flex-1 basis-52">
+              <option value="">Выберите человека</option>
+              <optgroup label="В игре">{options(f.players.filter((p) => p.assigned))}</optgroup>
+              <optgroup label="Не в игре">{options(f.players.filter((p) => !p.assigned))}</optgroup>
+            </Select>
+            {chosen?.assigned && (
+              <Btn
+                kind="danger"
+                onClick={async () => {
+                  if (!(await confirmAction(`Вывести из игры: ${chosen.fullName}? Тот, кто готовил ему подарок, получит другого человека.`))) return;
+                  if (await act({ action: "withdraw", participantId: chosen.id }, "Человек выведен. Сообщите участникам, что результат мог измениться.")) setPerson("");
+                }}
+              >
+                Вывести из игры
+              </Btn>
+            )}
+            {chosen && !chosen.assigned && (
+              <Btn
+                kind="main"
+                onClick={() =>
+                  run(async () => {
+                    const body = { action: "add_late", participantId: chosen.id };
+                    try {
+                      await api("friend", "POST", body);
+                    } catch (e) {
+                      if (!(e instanceof ApiError) || e.code !== "all_viewed") throw e;
+                      if (!(await confirmAction("Все уже открыли своих получателей. Добавить человека, изменив результат одного из них?"))) throw new Error("Не добавлен.");
+                      await api("friend", "POST", { ...body, force: true });
+                    }
+                    setPerson("");
+                    refresh();
+                  }, `${chosen.fullName} теперь в игре`)
+                }
+              >
+                Добавить в игру
+              </Btn>
+            )}
+          </div>
+        </Card>
+      )}
+
+      {!published && (
+        <Card title="Кто не должен попасться друг другу" hint="Например, супруги или братья и сёстры. Запрет действует в обе стороны.">
+          <div className="flex flex-wrap gap-2">
+            <Select aria-label="Первый человек" value={a} onChange={(e) => setA(e.target.value)} className="flex-1 basis-44">
+              <option value="">Первый человек</option>
+              {options()}
+            </Select>
+            <Select aria-label="Второй человек" value={b} onChange={(e) => setB(e.target.value)} className="flex-1 basis-44">
+              <option value="">Второй человек</option>
+              {options()}
+            </Select>
+            <Btn
+              disabled={!a || !b}
+              onClick={async () => {
+                if (await act({ action: "exclude", a: Number(a), b: Number(b) }, "Запрет добавлен")) {
+                  setA("");
+                  setB("");
+                }
+              }}
+            >
+              Добавить запрет
+            </Btn>
+          </div>
+          <ul className="mt-2 divide-y divide-line text-[14px]">
+            {f.exclusions.map((x) => (
+              <li key={x.id} className="flex items-center gap-3 py-2">
+                <span className="mr-auto">
+                  {x.giver} не дарит {x.receiver}
+                </span>
+                <Btn onClick={() => act({ action: "unexclude", id: x.id }, "Запрет снят")}>Снять</Btn>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      {overview.role === "SUPERADMIN" && f.status !== "DRAFT" && (
+        <Card title="Все пары" hint="Видит только главный администратор. Каждый просмотр записывается в журнал.">
+          <div className="flex flex-wrap gap-2">
+            <Btn
+              onClick={async () => {
+                if (pairs) return setPairs(null);
+                if (await confirmAction("Показать, кто кому дарит? Просмотр попадёт в журнал.")) run(async () => setPairs(await api("friend/pairs", "POST")), "");
+              }}
+            >
+              {pairs ? "Скрыть" : "Показать пары"}
+            </Btn>
+            {!inTelegram() && (
+              <Btn
+                onClick={async () => {
+                  if (await confirmAction("Скачать файл со всеми парами? Выгрузка попадёт в журнал.")) run(() => download("friend/export"), "Файл скачан");
+                }}
+              >
+                Скачать Excel
+              </Btn>
+            )}
+          </div>
+          {pairs && (
+            <ul className="mt-3 max-h-96 divide-y divide-line overflow-auto text-[14px]">
+              {pairs.map((p) => (
+                <li key={p.giver} className="py-2">
+                  {p.giver} → {p.receiver}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
+
+      <Card title="История">
+        {!f.history.length && <Empty>Действий ещё не было</Empty>}
+        <ul className="divide-y divide-line text-[14px]">
+          {f.history.map((h, i) => (
+            <li key={i} className="flex flex-wrap justify-between gap-x-4 py-2">
+              <span>{HISTORY[h.action] ?? h.action}</span>
+              <span className="tabular-nums text-soft">
+                {formatEventTime(h.at)} · админ {h.adminId}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </>
+  );
+}

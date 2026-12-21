@@ -10,7 +10,8 @@ import {
   setBookingState,
   unreserveSeat,
 } from "@/lib/booking/admin";
-import { buildPdf, buildXlsx } from "@/lib/export";
+import { buildExport, entranceList } from "@/lib/export";
+import { EXPORT_KINDS } from "@/lib/validation";
 import ExcelJS from "exceljs";
 import { ADMIN_ID, resetDb } from "./helpers/db";
 
@@ -85,16 +86,34 @@ describe("export", () => {
   it("builds Excel and PDF with the required columns", async () => {
     await book(1, "T02-S04", "Александр", "Смирнов");
     await book(2, "T01-S07", "Иван", "Петров");
-    const rows = await listParticipants();
 
     const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load((await buildXlsx(rows)) as unknown as Parameters<typeof wb.xlsx.load>[0]);
+    await wb.xlsx.load(((await buildExport("seating_xlsx")).data) as unknown as Parameters<typeof wb.xlsx.load>[0]);
     const ws = wb.worksheets[0];
     expect(ws.getRow(1).values).toEqual([undefined, "№", "Имя и фамилия", "Стол", "Место", "Дата и время бронирования"]);
     expect(ws.getRow(2).getCell(2).value).toBe("Иван Петров");
     expect(ws.getRow(2).getCell(3).value).toBe(1);
 
-    const pdf = await buildPdf(rows);
-    expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
+    for (const kind of EXPORT_KINDS.filter((k) => k.endsWith("_pdf"))) {
+      const file = await buildExport(kind);
+      expect(file.data.subarray(0, 4).toString()).toBe("%PDF");
+    }
+  });
+
+  it("на входе ждём всех один раз: список, брони вне списка, без отменивших", async () => {
+    await prisma.participant.createMany({
+      data: [
+        { fullName: "Яковлев Пётр", registration: "CONFIRMED", link: "LINKED", telegramId: 1n },
+        { fullName: "Андреева Ольга", registration: "PENDING" },
+        { fullName: "Отменил Участие", registration: "CANCELLED" },
+      ],
+    });
+    await book(1, "T02-S04", "Пётр", "Яковлев");
+    await book(2, "T01-S07", "Иван", "Петров");
+    expect(await entranceList()).toEqual([
+      { name: "Андреева Ольга", table: null, seat: null, note: "не подтверждён" },
+      { name: "Петров Иван", table: 1, seat: 7, note: "нет в списке" },
+      { name: "Яковлев Пётр", table: 2, seat: 4, note: "" },
+    ]);
   });
 });

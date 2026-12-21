@@ -1,0 +1,201 @@
+import { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
+import { Legend, SeatMap, type SeatVisual } from "@/components/seat-map";
+import { STATE_LABEL } from "@/components/ui";
+import type { BookingState } from "@/generated/prisma/enums";
+import type { Participant } from "@/lib/booking/admin";
+import { SEATS } from "@/lib/hall-layout";
+import { formatEventTime } from "@/lib/time";
+import { confirmAction } from "@/lib/telegram/webapp-client";
+import { api } from "../api";
+import { Btn, Card, Input, Segmented, Stat, useAdmin } from "../kit";
+
+const Hall3D = dynamic(() => import("@/components/hall-3d"), { ssr: false });
+
+const label = (seatId: string) => {
+  const s = SEATS.find((x) => x.id === seatId);
+  return s ? `стол ${s.tableNumber}, место ${s.seatNumber}` : seatId;
+};
+
+export function StateSwitch() {
+  const { overview, run } = useAdmin();
+  return (
+    <Segmented
+      label="Состояние рассадки"
+      value={overview.state}
+      options={(["WAITING", "OPEN", "CLOSED"] as const).map((id) => ({ id, label: STATE_LABEL[id] }))}
+      onChange={async (state: BookingState) => {
+        if (await confirmAction(`Перевести бронирование в состояние «${STATE_LABEL[state]}»?`)) run(() => api("state", "POST", { state }), `Состояние: ${STATE_LABEL[state]}`);
+      }}
+    />
+  );
+}
+
+export function SeatingSection() {
+  const { overview: data, run } = useAdmin();
+  const [mode, setMode] = useState<"2d" | "3d">("2d");
+  const [query, setQuery] = useState("");
+  const [people, setPeople] = useState<Participant[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [moving, setMoving] = useState<Participant | null>(null);
+  const [note, setNote] = useState("");
+
+  // список перезагружаем при изменении броней
+  const takenKey = data.seats.filter((s) => s.status === "taken").map((s) => `${s.id}:${s.bookingId}`).join(",");
+  useEffect(() => {
+    api<Participant[]>("participants").then(setPeople).catch(() => {});
+  }, [takenKey]);
+
+  const words = query.toLowerCase().trim().split(/\s+/);
+  const shown = people.filter((p) => words.every((w) => `${p.firstName} ${p.lastName}`.toLowerCase().includes(w)));
+  const seat = selected ? data.seats.find((s) => s.id === selected) : null;
+  const geo = selected ? SEATS.find((s) => s.id === selected) : null;
+  const person = selected ? people.find((p) => p.seatId === selected) : undefined;
+
+  const statuses = useMemo(() => {
+    const m: Record<string, SeatVisual> = {};
+    data.seats.forEach((s) => (m[s.id] = s.status));
+    if (moving) m[moving.seatId] = "mine";
+    if (selected && !moving) m[selected] = "selected";
+    return m;
+  }, [data, selected, moving]);
+  const titles = useMemo(() => Object.fromEntries(data.seats.flatMap((s) => (s.name ? [[s.id, s.name]] : s.note ? [[s.id, `Резерв: ${s.note}`]] : []))), [data]);
+
+  const onSeatTap = (id: string) => {
+    if (moving) {
+      const m = moving;
+      if (data.seats.find((x) => x.id === id)?.status !== "free") return void run(() => Promise.reject(new Error("Выберите свободное место.")), "");
+      setMoving(null);
+      setSelected(id);
+      return void run(() => api(`bookings/${m.bookingId}`, "PATCH", { seatId: id }), `${m.firstName} ${m.lastName} → ${label(id)}`);
+    }
+    setNote("");
+    setSelected(selected === id ? null : id);
+  };
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-3">
+        <StateSwitch />
+        <Segmented label="Режим схемы" value={mode} options={[{ id: "2d", label: "2D" }, { id: "3d", label: "3D" }]} onChange={setMode} />
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Stat label="Всего мест" value={data.counts.total} />
+        <Stat label="Забронировано" value={data.counts.taken} />
+        <Stat label="Свободно" value={data.counts.free} />
+        <Stat label="Резерв" value={data.counts.reserved} />
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        <div className="space-y-2 xl:sticky xl:top-4 xl:self-start">
+          <div className="h-[58vh] min-h-[380px] overflow-hidden rounded-3xl bg-night-2">
+            {mode === "2d" ? (
+              <SeatMap statuses={statuses} onSeatTap={onSeatTap} titles={titles} focusSeatId={selected} />
+            ) : (
+              <Hall3D statuses={statuses} onSeatTap={onSeatTap} resetKey={0} active forced onFail={() => setMode("2d")} />
+            )}
+          </div>
+          <Legend admin />
+        </div>
+
+        <div className="space-y-4">
+          <Card>
+            {moving ? (
+              <>
+                <p className="text-sm text-soft">Перенос</p>
+                <p className="font-semibold">
+                  {moving.firstName} {moving.lastName} · {label(moving.seatId)}
+                </p>
+                <p className="mb-3 mt-1 text-sm text-soft">Нажмите на свободное место на схеме.</p>
+                <Btn onClick={() => setMoving(null)}>Отмена</Btn>
+              </>
+            ) : seat && geo ? (
+              <>
+                <p className="text-sm text-soft">
+                  Стол {geo.tableNumber} · Место {geo.seatNumber}
+                </p>
+                {seat.status === "taken" && (
+                  <>
+                    <p className="text-lg font-semibold">{seat.name}</p>
+                    {person && <p className="text-sm text-soft">Забронировано {formatEventTime(person.createdAt)}</p>}
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Btn kind="main" disabled={!person} onClick={() => person && setMoving(person)}>
+                        Перенести
+                      </Btn>
+                      <Btn
+                        kind="danger"
+                        onClick={async () => {
+                          if (await confirmAction(`Отменить бронь: ${seat.name}?`)) run(() => api(`bookings/${seat.bookingId}`, "DELETE"), "Бронь отменена");
+                        }}
+                      >
+                        Отменить бронь
+                      </Btn>
+                    </div>
+                  </>
+                )}
+                {seat.status === "free" && (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={80} placeholder="Для кого (необязательно)" className="flex-1 basis-40" />
+                    <Btn kind="main" onClick={() => run(() => api(`seats/${seat.id}`, "POST", { note }), "Место зарезервировано")}>
+                      Зарезервировать
+                    </Btn>
+                  </div>
+                )}
+                {seat.status === "reserved" && (
+                  <>
+                    <p className="mb-3 font-semibold">Резерв{seat.note ? `: ${seat.note}` : ""}</p>
+                    <Btn onClick={() => run(() => api(`seats/${seat.id}`, "DELETE"), "Резерв снят")}>Снять резерв</Btn>
+                  </>
+                )}
+              </>
+            ) : (
+              <p className="text-sm text-soft">Выберите место на схеме или человека в списке.</p>
+            )}
+          </Card>
+
+          <Card title="Забронировали">
+            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Поиск по имени и фамилии" className="mb-2" />
+            <div className="max-h-[50vh] overflow-auto">
+              <table className="w-full text-sm">
+                <thead className="sticky top-0 bg-surface text-left text-soft">
+                  <tr>
+                    {["Имя и фамилия", "Стол", "Место"].map((h) => (
+                      <th key={h} className="py-2 pr-2 font-normal">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map((p) => (
+                    <tr
+                      key={p.bookingId}
+                      onClick={() => {
+                        setMoving(null);
+                        setSelected(p.seatId);
+                      }}
+                      className={`cursor-pointer border-t border-line hover:bg-ivory/5 ${selected === p.seatId ? "bg-gold/10" : ""}`}
+                    >
+                      <td className="py-2.5 pr-2">
+                        {p.firstName} {p.lastName}
+                      </td>
+                      <td className="pr-2 tabular-nums">{p.tableNumber}</td>
+                      <td className="pr-2 tabular-nums">{p.seatNumber}</td>
+                    </tr>
+                  ))}
+                  {!shown.length && (
+                    <tr>
+                      <td colSpan={3} className="py-6 text-center text-soft">
+                        {query ? "Никого не нашли" : "Пока нет бронирований"}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </div>
+      </div>
+    </>
+  );
+}

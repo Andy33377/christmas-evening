@@ -71,3 +71,7 @@ export const commsActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("test"), body: messageBody }),
   z.object({ action: z.literal("send_bot") }),
 ]);
+
+export const EXPORT_KINDS = ["seating_xlsx", "seating_pdf", "guests_xlsx", "tables_pdf", "scheme_pdf", "entrance_pdf"] as const;
+export type ExportKind = (typeof EXPORT_KINDS)[number];
+export const exportSchema = z.object({ kind: z.enum(EXPORT_KINDS) });

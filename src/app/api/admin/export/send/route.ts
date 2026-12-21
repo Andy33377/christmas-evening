@@ -1,11 +1,8 @@
-import { z } from "zod";
-import { listParticipants } from "@/lib/booking/admin";
 import { adminRoute } from "@/lib/admin-route";
 import { env } from "@/lib/env";
 import { buildExport } from "@/lib/export";
 import { fail, json, rateLimited } from "@/lib/http";
-
-const schema = z.object({ format: z.enum(["xlsx", "pdf"]) });
+import { exportSchema } from "@/lib/validation";
 
 /**
  * Экспорт внутри Telegram: скачивание файлов в Mini App работает не везде,
@@ -13,10 +10,10 @@ const schema = z.object({ format: z.enum(["xlsx", "pdf"]) });
  */
 export const POST = adminRoute(async (req, adminId) => {
   if (rateLimited(`export:${adminId}`, 10, 60_000)) return fail(429, "rate_limited");
-  const parsed = schema.safeParse(await req.json().catch(() => null));
+  const parsed = exportSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return fail(400, "invalid_input");
 
-  const file = await buildExport(parsed.data.format, await listParticipants());
+  const file = await buildExport(parsed.data.kind);
   const form = new FormData();
   form.set("chat_id", String(adminId));
   form.set("document", new Blob([new Uint8Array(file.data)], { type: file.contentType }), file.filename);

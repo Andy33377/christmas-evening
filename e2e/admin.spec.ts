@@ -1,17 +1,18 @@
 import { expect, test, type Page } from "@playwright/test";
 import ExcelJS from "exceljs";
 import { E2E } from "./env";
-import { adminLogin, botUpdate, resetDb, sql, tma } from "./helpers";
+import { adminLogin, botUpdate, openTab, resetDb, sql, tma } from "./helpers";
 
 async function book(page: Page, userId: number, seatId: string, firstName: string, lastName: string) {
   const r = await page.request.post("/api/bookings", { headers: tma(userId), data: { seatId, firstName, lastName } });
   expect(r.ok()).toBe(true);
 }
 
-async function login(page: Page) {
+async function login(page: Page, section = "Рассадка") {
   expect(await adminLogin(page.request)).toEqual({ status: "approved" });
   await page.goto("/admin");
-  await expect(page.getByRole("heading", { name: "Управление рассадкой" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Управление вечером" })).toBeVisible();
+  await openTab(page, section);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -33,8 +34,8 @@ test("вход по QR-коду: подтверждение в боте пуск
   expect((await botUpdate(request, { message: { chat: { id: E2E.adminId, type: "private" }, from, text: `/start login_${nonce}` } })).ok()).toBe(true);
   await botUpdate(request, { callback_query: { id: "1", from, data: `login:${nonce}`, message: { chat: { id: E2E.adminId }, message_id: 1 } } });
 
-  await expect(page.getByRole("heading", { name: "Управление рассадкой" })).toBeVisible({ timeout: 8000 });
-  await expect(page.getByText("Всего мест")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Управление вечером" })).toBeVisible({ timeout: 8000 });
+  await expect(page.getByText("Что сделать")).toBeVisible();
 });
 
 test("не-администратор не может подтвердить вход, поддельный вебхук отклоняется", async ({ page, request }) => {
@@ -119,9 +120,9 @@ test("поиск участников", async ({ page }) => {
 test("корректный экспорт Excel и PDF", async ({ page }) => {
   await book(page, 401, "T02-S04", "Александр", "Смирнов");
   await book(page, 402, "T01-S07", "Иван", "Петров");
-  await login(page);
+  await login(page, "Экспорт");
 
-  const [xlsx] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Excel" }).click()]);
+  const [xlsx] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Рассадка списком, Excel" }).click()]);
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.readFile((await xlsx.path())!);
   const ws = wb.worksheets[0];
@@ -129,6 +130,67 @@ test("корректный экспорт Excel и PDF", async ({ page }) => {
   expect(ws.getRow(2).getCell(2).value).toBe("Иван Петров"); // сортировка по столу
   expect(ws.getRow(3).getCell(3).value).toBe(2);
 
-  const [pdf] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "PDF" }).click()]);
+  const [pdf] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Схема зала, PDF" }).click()]);
   expect(pdf.suggestedFilename()).toMatch(/\.pdf$/);
+});
+
+test("импорт списка, жеребьёвка, публикация", async ({ page }) => {
+  await login(page, "Участники");
+  await page.getByRole("button", { name: "Импорт списка" }).click();
+  await page.getByLabel("Список участников").fill("Аня Тестова @anya_test\nБоря Тестов @borya_test\nВера Тестова +373 777 00 001\nГоша Тестов @gosha_test ⛔️");
+  await page.getByRole("button", { name: "Проверить", exact: true }).click();
+  await expect(page.getByText("Новых 4, из них ожидают 1")).toBeVisible();
+  expect(await sql(`SELECT count(*)::int AS n FROM "Participant"`)).toEqual([{ n: 0 }]); // проверка ничего не пишет
+  await page.getByRole("button", { name: "Импортировать: 4" }).click();
+  await expect(page.getByText("Добавлено: 4, пропущено дублей: 0")).toBeVisible();
+
+  await page.getByLabel("Поиск участников").fill("@gosha");
+  await expect(page.getByText("1 из 4")).toBeVisible();
+
+  await openTab(page, "Тайный друг");
+  await page.getByRole("button", { name: "Провести жеребьёвку" }).click();
+  await expect(page.getByText("Готово, пар: 3")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Все пары" })).toHaveCount(0); // обычный админ пар не видит
+  expect((await page.request.post("/api/admin/friend/export")).status()).toBe(403);
+  await page.getByRole("button", { name: "Опубликовать" }).click();
+  await expect(page.getByText("Опубликована", { exact: true })).toBeVisible();
+  expect(await sql(`SELECT status FROM "SecretFriendRound"`)).toEqual([{ status: "PUBLISHED" }]);
+});
+
+test("главный администратор видит пары, просмотр попадает в журнал", async ({ page }) => {
+  await sql(`UPDATE "Admin" SET role='SUPERADMIN'`);
+  await sql(`INSERT INTO "Participant"("fullName","registration","game","updatedAt") VALUES ('Аня','CONFIRMED','PARTICIPATING',now()),('Боря','CONFIRMED','PARTICIPATING',now())`);
+  await login(page, "Тайный друг");
+  await page.getByRole("button", { name: "Провести жеребьёвку" }).click();
+  await page.getByRole("button", { name: "Показать пары" }).click();
+  await expect(page.getByText("Аня → Боря")).toBeVisible();
+  expect(await sql(`SELECT count(*)::int AS n FROM "AuditLog" WHERE action='friend_reveal'`)).toEqual([{ n: 1 }]);
+});
+
+test("рассылка: подготовка, подтверждение и очередь, без отправки", async ({ page }) => {
+  await sql(`INSERT INTO "Participant"("fullName","username","registration","game","updatedAt") VALUES ('Аня','anya_test','CONFIRMED','PARTICIPATING',now()),('Боря',NULL,'CONFIRMED','PARTICIPATING',now())`);
+  await login(page, "Коммуникация");
+  await expect(page.getByText("Не запущен")).toBeVisible();
+  await page.getByRole("button", { name: "Подготовить сообщения" }).click();
+  await expect(page.getByText("Подготовлено сообщений: 1")).toBeVisible();
+  await expect(page.getByText("нет контакта — 1")).toBeVisible();
+  await page.getByRole("button", { name: "Подтвердить и поставить в очередь" }).click();
+  await expect(page.getByText("В очереди", { exact: true })).toBeVisible();
+  expect(await sql(`SELECT "queuePaused" FROM "EventSettings"`)).toEqual([{ queuePaused: true }]);
+  expect(await sql(`SELECT status FROM "OutboxMessage"`)).toEqual([{ status: "QUEUED" }]);
+});
+
+test("объявление публикуется и удаляется, имена на местах переключаются", async ({ page }) => {
+  await login(page, "Объявления");
+  await page.getByLabel("Заголовок").fill("Парковка");
+  await page.getByLabel("Текст").fill("Во дворе церкви");
+  await page.getByRole("button", { name: "Опубликовать" }).click();
+  await expect(page.getByText("Во дворе церкви")).toBeVisible();
+  await page.getByRole("button", { name: "Удалить" }).click();
+  await expect(page.getByText("Объявлений пока нет")).toBeVisible();
+
+  await openTab(page, "Настройки");
+  await page.getByRole("button", { name: "Показаны" }).click();
+  await expect(page.getByText("Имена видны участникам")).toBeVisible();
+  expect(await sql(`SELECT "showNames" FROM "EventSettings"`)).toEqual([{ showNames: true }]);
 });
