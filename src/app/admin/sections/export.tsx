@@ -16,8 +16,8 @@ export function ExportSection() {
     <Card title="Экспорт" hint={inTelegram() ? "Файл придёт вам в чат с ботом." : "Пары Тайного друга сюда не входят: они выгружаются отдельно в своём разделе."}>
       <ul className="divide-y divide-line">
         {FILES.map((f) => (
-          <li key={f.title} className="flex flex-wrap items-center gap-2 py-3">
-            <div className="mr-auto min-w-0">
+          <li key={f.title} className="flex items-center gap-2 py-3">
+            <div className="min-w-0 flex-1">
               <p className="text-[15px] font-medium">{f.title}</p>
               <p className="text-[13px] text-soft">{f.text}</p>
             </div>

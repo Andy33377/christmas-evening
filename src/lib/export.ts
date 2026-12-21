@@ -198,7 +198,7 @@ const tablesPdf = (people: Participant[]) =>
   });
 
 const schemePdf = (people: Participant[], reserved: Set<string>) =>
-  pdf({ layout: "landscape", margin: 28 }, (doc) => {
+  pdf({ layout: "landscape", margins: { top: 28, left: 28, right: 28, bottom: 0 } }, (doc) => {
     const m = doc.page.margins.left;
     doc.font("bold").fontSize(13).fillColor("#111111").text("Схема рассадки", m, m, { lineBreak: false });
     doc.font("regular").fontSize(9).fillColor("#555555");
@@ -206,13 +206,15 @@ const schemePdf = (people: Participant[], reserved: Set<string>) =>
     const top = m + 24;
     const k = Math.min((doc.page.width - m * 2) / HALL.width, (doc.page.height - top - m) / HALL.height);
     const taken = new Set(people.map((p) => p.seatId));
+    const left = (doc.page.width - HALL.width * k) / 2;
+    // Подписи — в координатах страницы, после чертежа: в масштабе зала pdfkit считает, что текст не влез, и добавляет страницы
+    const labels: (() => void)[] = [];
     const label = (text: string, x: number, y: number, w: number, size: number, color: string) =>
-      doc.fontSize(size).fillColor(color).text(text, x - w / 2, y - size * 0.62, { width: w, align: "center", lineBreak: false });
+      labels.push(() => doc.fontSize(size * k).fillColor(color).text(text, left + (x - w / 2) * k, top + (y - size * 0.62) * k, { width: w * k, align: "center", lineBreak: false }));
 
-    doc.save().translate((doc.page.width - HALL.width * k) / 2, top).scale(k);
+    doc.save().translate(left, top).scale(k);
     doc.lineWidth(4).strokeColor("#333333").rect(0, 0, HALL.width, HALL.height).stroke();
     doc.lineWidth(2).rect(STAGE.x, STAGE.y, STAGE.width, STAGE.height).fillAndStroke("#f3efe6", "#999999");
-    doc.font("bold");
     label("Сцена", STAGE.x + STAGE.width / 2, STAGE.height / 2, 400, 40, "#777777");
     for (const r of ROOMS) {
       doc.rect(r.x, r.y, r.width, r.height).fillAndStroke("#eeeeee", "#999999");
@@ -234,7 +236,8 @@ const schemePdf = (people: Participant[], reserved: Set<string>) =>
       doc.restore();
       label(String(s.seatNumber), s.x, s.y, 60, 19, taken.has(s.id) ? "#ffffff" : "#333333");
     }
-    doc.restore();
+    doc.restore().font("bold");
+    labels.forEach((draw) => draw());
   });
 
 export async function buildExport(kind: ExportKind): Promise<{ data: Buffer; filename: string; contentType: string }> {

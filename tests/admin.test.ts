@@ -97,6 +97,8 @@ describe("export", () => {
     for (const kind of EXPORT_KINDS.filter((k) => k.endsWith("_pdf"))) {
       const file = await buildExport(kind);
       expect(file.data.subarray(0, 4).toString()).toBe("%PDF");
+      // схема обязана поместиться на один лист
+      if (kind === "scheme_pdf") expect(file.data.toString("latin1").match(/\/Type \/Page\b/g)).toHaveLength(1);
     }
   });
 
