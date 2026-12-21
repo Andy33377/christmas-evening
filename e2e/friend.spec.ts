@@ -1,0 +1,79 @@
+import { createHash } from "node:crypto";
+import { expect, test } from "@playwright/test";
+import { E2E } from "./env";
+import { openMiniApp, openSeating, openTab, resetDb, sql, tma } from "./helpers";
+
+test.beforeEach(async () => {
+  await resetDb("OPEN");
+  await sql(`INSERT INTO "Participant"("id","fullName","username","telegramId","link","registration","game","updatedAt") VALUES
+    (1,'Андрей Новиков','andrey_n',301,'LINKED','CONFIRMED','PARTICIPATING',now()),
+    (2,'Мария Смирнова','maria_s',NULL,'UNLINKED','CONFIRMED','PARTICIPATING',now()),
+    (3,'Пётр Ожидающий','petr_o',303,'LINKED','PENDING','PENDING',now())`);
+});
+
+const publish = async () => {
+  await sql(`INSERT INTO "SecretFriendRound"("id","status","publishedAt") VALUES (1,'PUBLISHED',now())`);
+  await sql(`INSERT INTO "SecretFriendAssignment"("roundId","giverId","receiverId") VALUES (1,1,2),(1,2,1)`);
+};
+
+test("три раздела; до публикации — ожидание, после — подарок открывается и имя сохраняется", async ({ page }) => {
+  await openMiniApp(page, 301);
+  await expect(page.getByRole("navigation", { name: "Разделы" }).getByRole("button")).toHaveCount(3);
+  await openTab(page, "Тайный друг");
+  await expect(page.getByText("Скоро узнаете имя")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Открыть подарок" })).toHaveCount(0);
+
+  await publish();
+  await page.reload();
+  await openTab(page, "Тайный друг");
+  await expect(page.getByText("Мария Смирнова")).toHaveCount(0);
+  await page.getByRole("button", { name: "Открыть подарок" }).click();
+  await expect(page.getByTestId("recipient")).toHaveText("Мария Смирнова");
+
+  await page.reload();
+  await openTab(page, "Тайный друг");
+  await page.getByRole("button", { name: "Посмотреть имя" }).click();
+  await expect(page.getByTestId("recipient")).toHaveText("Мария Смирнова");
+});
+
+test("чужой результат получить нельзя", async ({ request }) => {
+  await publish();
+  expect((await request.get("/api/friend")).status()).toBe(401);
+  // посторонний и подмена id в запросе
+  const stranger = await request.post("/api/friend/open?participantId=1", { headers: tma(999), data: { participantId: 1, telegramId: 301 } });
+  expect(await stranger.json()).toEqual({ status: "unknown" });
+  expect(await (await request.post("/api/friend/open", { headers: tma(303) })).json()).toEqual({ status: "registration_pending" });
+  // имя не уходит на клиент, пока подарок не открыт
+  expect(await (await request.get("/api/me", { headers: tma(301) })).text()).not.toContain("Смирнова");
+});
+
+test("личная ссылка привязывает аккаунт и пускает без канала; рассадка остаётся закрытой", async ({ page }) => {
+  await publish();
+  const token = "abcdefghijklmnopqrstuv";
+  await sql(`INSERT INTO "Invitation"("participantId","tokenHash","expiresAt") VALUES (2,$1,now()+interval '1 day')`, [createHash("sha256").update(token).digest("hex")]);
+  await openMiniApp(page, E2E.outsiderId, { startParam: `inv_${token}`, username: "Maria_S" });
+  await openTab(page, "Тайный друг");
+  await page.getByRole("button", { name: "Открыть подарок" }).click();
+  await expect(page.getByTestId("recipient")).toHaveText("Андрей Новиков");
+  await openTab(page, "Рассадка");
+  await expect(page.getByText("Рассадка для участников канала")).toBeVisible();
+});
+
+test("3D-зал загружается, есть переключение на 2D", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await openSeating(page, 301, { mode: "3d" });
+  await expect(page.getByLabel("3D-зал").locator("canvas")).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "2d" }).click();
+  await expect(page.locator("svg[aria-label='Схема зала']")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("без WebGL автоматически открывается 2D", async ({ page }) => {
+  await page.addInitScript(() => {
+    HTMLCanvasElement.prototype.getContext = () => null;
+  });
+  await openMiniApp(page, 301);
+  await openTab(page, "Рассадка");
+  await expect(page.locator("svg[aria-label='Схема зала']")).toBeVisible();
+});

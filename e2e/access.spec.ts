@@ -1,12 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { E2E } from "./env";
-import { openMiniApp, resetDb, tma } from "./helpers";
+import { openMiniApp, openSeating, resetDb, sql, tma } from "./helpers";
 
 test.beforeEach(() => resetDb("OPEN"));
 
 test("участник закрытого канала входит и видит схему", async ({ page }) => {
-  await openMiniApp(page, 101);
-  await expect(page.getByRole("heading", { name: "Рождественский вечер" })).toBeVisible();
+  await openSeating(page, 101);
+  await expect(page.getByRole("heading", { name: "Рассадка" })).toBeVisible();
   await expect(page.locator("svg[aria-label='Схема зала']")).toBeVisible();
 });
 
@@ -31,11 +31,14 @@ test("просроченная авторизация отклоняется", a
   await expect(page.getByRole("heading", { name: "Откройте через Telegram" })).toBeVisible();
 });
 
-test("участники канала видят, кто где сидит; посторонние — нет; Telegram ID не утекают", async ({ request }) => {
+test("имена видны только участникам канала и только с разрешения организатора; посторонние — нет; Telegram ID не утекают", async ({ request }) => {
   await request.post("/api/bookings", {
     headers: tma(201),
     data: { seatId: "T01-S01", firstName: "Мария", lastName: "Смирнова" },
   });
+  // по умолчанию имена скрыты
+  expect(await (await request.get("/api/seats", { headers: tma(202) })).text()).not.toContain("Смирнова");
+  await sql(`UPDATE "EventSettings" SET "showNames"=true`);
   const res = await request.get("/api/seats", { headers: tma(202) });
   expect(res.ok()).toBe(true);
   const body = await res.text();
@@ -53,10 +56,13 @@ test("API без авторизации закрыт", async ({ request }) => {
 });
 
 test("административное API без прав закрыто", async ({ request }) => {
-  for (const url of ["/api/admin/overview", "/api/admin/participants", "/api/admin/export?format=xlsx"]) {
+  for (const url of ["/api/admin/overview", "/api/admin/participants", "/api/admin/export?format=xlsx", "/api/admin/guests", "/api/admin/friend", "/api/admin/announcements"]) {
     expect((await request.get(url)).status()).toBe(401);
   }
   expect((await request.post("/api/admin/state", { data: { state: "OPEN" } })).status()).toBe(401);
+  expect((await request.post("/api/admin/friend/pairs", { headers: tma(101) })).status()).toBe(401);
+  // обычный администратор пары Тайного друга не раскрывает
+  expect((await request.post("/api/admin/friend/pairs", { headers: tma(E2E.adminId) })).status()).toBe(403);
   // участник Mini App с валидной initData, но не из списка админов
   expect((await request.get("/api/admin/overview", { headers: tma(101) })).status()).toBe(401);
 });

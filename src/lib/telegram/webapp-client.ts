@@ -6,8 +6,15 @@ type WebApp = {
   ready: () => void;
   expand: () => void;
   disableVerticalSwipes?: () => void;
+  setHeaderColor?: (color: string) => void;
+  setBackgroundColor?: (color: string) => void;
+  setBottomBarColor?: (color: string) => void;
   showConfirm?: (message: string, cb: (ok: boolean) => void) => void;
-  HapticFeedback?: { notificationOccurred: (t: "success" | "error" | "warning") => void };
+  HapticFeedback?: { 
+    notificationOccurred: (t: "success" | "error" | "warning") => void;
+    impactOccurred?: (s: "light" | "medium" | "soft") => void;
+    selectionChanged?: () => void;
+  };
 };
 
 declare global {
@@ -60,4 +67,14 @@ export async function tmaFetch(path: string, init: RequestInit = {}) {
   if (initData) headers.set("Authorization", `tma ${initData}`);
   if (init.body) headers.set("Content-Type", "application/json");
   return fetch(path, { ...init, headers, cache: "no-store" });
+}
+
+/** Короткий тактильный отклик; старые клиенты Telegram просто его не поддерживают. */
+export function haptic(kind: "tap" | "select" | "success" | "error") {
+  try {
+    const h = getWebApp()?.HapticFeedback;
+    if (kind === "tap") h?.impactOccurred?.("light");
+    else if (kind === "select") h?.selectionChanged?.();
+    else h?.notificationOccurred(kind);
+  } catch {}
 }

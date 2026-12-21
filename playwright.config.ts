@@ -13,7 +13,7 @@ export default defineConfig({
   reporter: process.env.CI ? "github" : "list",
   use: { baseURL: E2E.baseURL, trace: "retain-on-failure" },
   projects: [
-    { name: "iphone", use: { ...devices["iPhone 13"], browserName: "chromium" }, testMatch: /miniapp|access|admin-telegram/ },
+    { name: "iphone", use: { ...devices["iPhone 13"], browserName: "chromium" }, testMatch: /miniapp|access|admin-telegram|friend/ },
     { name: "android", use: { ...devices["Pixel 7"] }, testMatch: /miniapp/ },
     { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1400, height: 900 } }, testMatch: /admin\.spec/ },
   ],

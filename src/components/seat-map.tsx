@@ -5,13 +5,15 @@ import { HALL, PILLARS, ROOMS, SEATS, SIZES, STAGE, TABLES } from "@/lib/hall-la
 
 export type SeatVisual = "free" | "taken" | "reserved" | "mine" | "selected";
 
-const FILL: Record<SeatVisual, { fill: string; stroke: string }> = {
-  free: { fill: "#dfeadb", stroke: "#86a882" },
-  selected: { fill: "#f3cd4f", stroke: "#b8921a" },
-  taken: { fill: "#d98c86", stroke: "#a85d57" },
-  mine: { fill: "#4f7fd8", stroke: "#2f5cad" },
-  reserved: { fill: "#adb1b7", stroke: "#7d8288" },
+const FILL: Record<SeatVisual, { fill: string; stroke: string; text: string }> = {
+  free: { fill: "#3f6650", stroke: "#7fae92", text: "#f2f0e9" },
+  selected: { fill: "#ebd8b4", stroke: "#fff6e0", text: "#101713" },
+  taken: { fill: "#232c27", stroke: "#46544b", text: "#7d8a81" },
+  mine: { fill: "#d8c096", stroke: "#fff1d2", text: "#101713" },
+  reserved: { fill: "#1a221d", stroke: "#8a7c5e", text: "#b3a17a" },
 };
+/** Знак вместо номера: статус понятен и без различения цветов */
+const MARK: Partial<Record<SeatVisual, string>> = { taken: "×", reserved: "–" };
 
 export const SEAT_LEGEND: { key: SeatVisual; label: string }[] = [
   { key: "free", label: "Свободно" },
@@ -210,7 +212,7 @@ export function SeatMap({ statuses, onSeatTap, titles, focusSeatId }: Props) {
   const zoomBy = (k: number) => animateTo({ ...v, w: v.w * k });
 
   return (
-    <div className="relative h-full w-full overflow-hidden rounded-xl border border-stone-200 bg-[#fbfbfa]">
+    <div className="relative h-full w-full overflow-hidden rounded-3xl bg-night">
       <svg
         ref={svgRef}
         className="h-full w-full touch-none select-none"
@@ -225,13 +227,13 @@ export function SeatMap({ statuses, onSeatTap, titles, focusSeatId }: Props) {
         <defs>
           {/* клетка 1 × 1 м */}
           <pattern id="grid" width="100" height="100" patternUnits="userSpaceOnUse">
-            <path d="M 100 0 L 0 0 0 100" fill="none" stroke="#ecebe8" strokeWidth="1.5" />
+            <path d="M 100 0 L 0 0 0 100" fill="none" stroke="#1b2620" strokeWidth="1.5" />
           </pattern>
         </defs>
-        <rect x={-2000} y={-2000} width={HALL.width + 4000} height={HALL.height + 4000} fill="#fbfbfa" />
-        <rect x={0} y={0} width={HALL.width} height={HALL.height} fill="url(#grid)" stroke="#57534e" strokeWidth={6} />
+        <rect x={-2000} y={-2000} width={HALL.width + 4000} height={HALL.height + 4000} fill="#101713" />
+        <rect x={0} y={0} width={HALL.width} height={HALL.height} fill="url(#grid)" stroke="#3c4b42" strokeWidth={6} />
 
-        <rect {...STAGE} fill="#e3ebdc" stroke="#3f4a3c" strokeWidth={4} />
+        <rect {...STAGE} fill="#24332a" stroke="#4d6556" strokeWidth={4} />
         <text
           x={STAGE.x + STAGE.width / 2}
           y={STAGE.y + STAGE.height / 2}
@@ -240,14 +242,14 @@ export function SeatMap({ statuses, onSeatTap, titles, focusSeatId }: Props) {
           fontSize={64}
           fontWeight={700}
           letterSpacing={3}
-          fill="#3f4a3c"
+          fill="#a2b0a5"
         >
           СЦЕНА
         </text>
 
         {ROOMS.map((r) => (
           <g key={r.name} pointerEvents="none" aria-hidden>
-            <rect x={r.x} y={r.y} width={r.width} height={r.height} fill="#e7e5f2" stroke="#6b6880" strokeWidth={3} />
+            <rect x={r.x} y={r.y} width={r.width} height={r.height} fill="#18211c" stroke="#3c4b42" strokeWidth={3} />
             <RoomLabel room={r} />
           </g>
         ))}
@@ -259,8 +261,8 @@ export function SeatMap({ statuses, onSeatTap, titles, focusSeatId }: Props) {
             y={p.y}
             width={p.size}
             height={p.size}
-            fill="#78716c"
-            stroke="#44403c"
+            fill="#3c4b42"
+            stroke="#54665b"
             strokeWidth={3}
             pointerEvents="none"
             aria-hidden
@@ -275,11 +277,11 @@ export function SeatMap({ statuses, onSeatTap, titles, focusSeatId }: Props) {
               width={SIZES.table.w}
               height={SIZES.table.h}
               transform={`rotate(${t.rotation} ${t.x} ${t.y})`}
-              fill="#fff"
-              stroke="#2b2b2b"
-              strokeWidth={4}
+              fill="#29372e"
+              stroke="#d8c096"
+              strokeWidth={2.5}
             />
-            <text x={t.x} y={t.y} textAnchor="middle" dominantBaseline="central" fontSize={50} fontWeight={700} fill="#2b2b2b">
+            <text x={t.x} y={t.y} textAnchor="middle" dominantBaseline="central" fontSize={50} fontWeight={600} fill="#ebd8b4">
               {String(t.number).padStart(2, "0")}
             </text>
           </g>
@@ -303,6 +305,7 @@ export function SeatMap({ statuses, onSeatTap, titles, focusSeatId }: Props) {
                 fill={c.fill}
                 stroke={c.stroke}
                 strokeWidth={st === "selected" || st === "mine" ? 3.5 : 2}
+                strokeDasharray={st === "reserved" ? "7 5" : undefined}
               />
               {v.w <= SELECT_MAX_W && (
                 <text
@@ -312,10 +315,10 @@ export function SeatMap({ statuses, onSeatTap, titles, focusSeatId }: Props) {
                   dominantBaseline="central"
                   fontSize={19}
                   fontWeight={600}
-                  fill={st === "mine" || st === "taken" ? "#fff" : "#3a3a3a"}
+                  fill={c.text}
                   pointerEvents="none"
                 >
-                  {s.seatNumber}
+                  {MARK[st] ?? s.seatNumber}
                 </text>
               )}
               {titles?.[s.id] && <title>{titles[s.id]}</title>}
@@ -332,7 +335,7 @@ export function SeatMap({ statuses, onSeatTap, titles, focusSeatId }: Props) {
         <button
           type="button"
           onClick={() => animateTo(FULL)}
-          className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full border border-stone-300 bg-white/95 px-4 py-1.5 text-sm font-medium text-stone-700 shadow-sm active:bg-stone-100"
+          className="absolute bottom-2 left-1/2 -translate-x-1/2 glass press rounded-full px-4 py-2 text-sm font-medium text-ivory"
         >
           Весь зал
         </button>
@@ -354,7 +357,7 @@ function RoomLabel({ room }: { room: (typeof ROOMS)[number] }) {
   const cx = room.x + room.width / 2;
   const top = room.y + room.height / 2 - ((lines.length - 1) * size * 1.2) / 2;
   return (
-    <text x={cx} textAnchor="middle" dominantBaseline="central" fontSize={size} fontWeight={500} fill="#4a475c">
+    <text x={cx} textAnchor="middle" dominantBaseline="central" fontSize={size} fontWeight={500} fill="#7d8a81">
       {lines.map((l, i) => (
         <tspan key={i} x={cx} y={top + i * size * 1.2}>
           {l}
@@ -370,7 +373,7 @@ function MapButton({ children, label, onClick }: { children: React.ReactNode; la
       type="button"
       aria-label={label}
       onClick={onClick}
-      className="flex h-9 w-9 items-center justify-center rounded-lg border border-stone-300 bg-white/95 text-lg leading-none text-stone-700 shadow-sm active:bg-stone-100"
+      className="flex glass press h-11 w-11 items-center justify-center rounded-full text-xl leading-none text-ivory"
     >
       {children}
     </button>
@@ -379,13 +382,21 @@ function MapButton({ children, label, onClick }: { children: React.ReactNode; la
 
 export function Legend({ admin = false }: { admin?: boolean }) {
   return (
-    <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[13px] text-stone-600">
+    <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[12px] text-soft">
       {SEAT_LEGEND.filter((l) => !admin || l.key !== "mine").map((l) => (
         <span key={l.key} className="inline-flex items-center gap-1.5">
           <span
-            className="inline-block h-3 w-3 rounded-[3px] border"
-            style={{ background: FILL[l.key].fill, borderColor: FILL[l.key].stroke }}
-          />
+            aria-hidden
+            className="inline-flex h-4 w-4 items-center justify-center rounded-[5px] border text-[11px] leading-none"
+            style={{
+              background: FILL[l.key].fill,
+              borderColor: FILL[l.key].stroke,
+              color: FILL[l.key].text,
+              borderStyle: l.key === "reserved" ? "dashed" : "solid",
+            }}
+          >
+            {MARK[l.key]}
+          </span>
           {l.label}
         </span>
       ))}

@@ -1,0 +1,354 @@
+import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { HALL, PILLARS, ROOMS, SEATS, SIZES, STAGE, TABLES } from "@/lib/hall-layout";
+import { chairYaw, toWorld, VENUE } from "@/lib/venue";
+import type { SeatVisual } from "./seat-map";
+
+/**
+ * Сцена зала. Мебель строится из hall-layout.ts, поэтому 3D всегда совпадает с 2D-схемой и базой.
+ * Повторяющиеся предметы — InstancedMesh: весь зал рисуется за ~40 вызовов.
+ */
+const W = HALL.width / 100;
+const D = HALL.height / 100;
+
+const SEAT_COLOR: Record<SeatVisual, number> = {
+  free: 0x6fa587,
+  selected: 0xffe3a8,
+  mine: 0xe9c987,
+  taken: 0x37423c,
+  reserved: 0x5b5340,
+};
+
+type Paint = [geometry: THREE.BufferGeometry, color: number];
+/** Склеить детали в одну геометрию с цветом по вершинам — один материал, один вызов отрисовки. */
+function paint(parts: Paint[]): THREE.BufferGeometry {
+  const prepared = parts.map(([g, hex]) => {
+    const geo = g.index ? g.toNonIndexed() : g;
+    if (geo !== g) g.dispose();
+    geo.deleteAttribute("uv");
+    const c = new THREE.Color(hex);
+    const n = geo.attributes.position.count;
+    const colors = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) c.toArray(colors, i * 3);
+    geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    return geo;
+  });
+  const merged = mergeGeometries(prepared)!;
+  prepared.forEach((g) => g.dispose());
+  return merged;
+}
+const box = (w: number, h: number, d: number, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+
+/** Стул смотрит в −Z; спинка сзади (+Z). */
+function chairGeometry() {
+  const leg = (x: number, z: number) => box(0.035, 0.44, 0.035, x, 0.22, z);
+  const g = mergeGeometries([
+    box(0.42, 0.06, 0.42, 0, 0.46, 0),
+    box(0.4, 0.44, 0.05, 0, 0.74, 0.2),
+    leg(-0.18, -0.18),
+    leg(0.18, -0.18),
+    leg(-0.18, 0.18),
+    leg(0.18, 0.18),
+  ])!;
+  return g;
+}
+
+/** Условная фигура сидящего: занятое место видно и без различения цветов. */
+function personGeometry() {
+  return mergeGeometries([
+    new THREE.CapsuleGeometry(0.13, 0.3, 3, 10).translate(0, 0.78, 0.02),
+    new THREE.SphereGeometry(0.105, 12, 10).translate(0, 1.2, 0),
+  ])!;
+}
+
+function numberTexture(n: number) {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#4a3f2a";
+  ctx.font = "600 78px -apple-system, 'Segoe UI', Roboto, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(String(n), 64, 70);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+function glowTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const ctx = c.getContext("2d")!;
+  const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, "rgba(255,240,205,1)");
+  g.addColorStop(0.25, "rgba(255,214,140,.55)");
+  g.addColorStop(1, "rgba(255,200,120,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+
+function shadowTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const ctx = c.getContext("2d")!;
+  const g = ctx.createRadialGradient(64, 64, 18, 64, 64, 64);
+  g.addColorStop(0, "rgba(0,0,0,.55)");
+  g.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+
+export type HallScene = {
+  scene: THREE.Scene;
+  /** невидимые увеличенные области нажатия; instanceId = индекс в SEATS */
+  seatHits: THREE.InstancedMesh;
+  tableHits: THREE.InstancedMesh;
+  setStatuses: (s: Record<string, SeatVisual>, hiddenSeatId?: string | null) => void;
+  dispose: () => void;
+};
+
+export function createHallScene(): HallScene {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x101713);
+  scene.fog = new THREE.Fog(0x101713, 60, 120);
+
+  scene.add(new THREE.HemisphereLight(0xfff2dc, 0x24352b, 1.7));
+  const sun = new THREE.DirectionalLight(0xfff0d8, 1.8);
+  sun.position.set(7, 14, 9);
+  scene.add(sun);
+  const stageLight = new THREE.PointLight(0xffd9a0, 20, 13, 1.8);
+  const stageAt = toWorld(STAGE.x + STAGE.width / 2, STAGE.y + STAGE.height / 2);
+  stageLight.position.set(stageAt.x, 3.6, stageAt.z + 0.4);
+  scene.add(stageLight);
+
+  const matte = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
+  const mesh = (g: THREE.BufferGeometry, m: THREE.Material) => {
+    const o = new THREE.Mesh(g, m);
+    scene.add(o);
+    return o;
+  };
+
+  // --- помещение ---
+  const floor = mesh(new THREE.PlaneGeometry(W, D).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x5d5346, roughness: 0.75 }));
+  floor.position.y = 0;
+  // Плоскости стен видны только изнутри: ближняя к камере стена «исчезает» сама, без анимации
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0xcfc7b4, roughness: 0.95 });
+  const h = VENUE.wallHeight;
+  const wall = (w: number, x: number, z: number, yaw: number) => {
+    const o = mesh(new THREE.PlaneGeometry(w, h), wallMat);
+    o.position.set(x, h / 2, z);
+    o.rotation.y = yaw;
+  };
+  wall(W, 0, -D / 2, 0);
+  wall(W, 0, D / 2, Math.PI);
+  wall(D, -W / 2, 0, Math.PI / 2);
+  wall(D, W / 2, 0, -Math.PI / 2);
+
+  // потолок виден только снизу — с места в зале
+  const ceiling = mesh(new THREE.PlaneGeometry(W, D).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x4a4a40 }));
+  ceiling.position.y = h;
+
+  const solids: Paint[] = [];
+  const plinth = 0x3a4a40;
+  solids.push([box(W + 0.24, 0.18, D + 0.24, 0, -0.1, 0), 0x26332c]);
+  solids.push([box(W, 0.12, 0.03, 0, 0.06, -D / 2 + 0.02), plinth]);
+  for (const p of PILLARS) {
+    const c = toWorld(p.x + p.size / 2, p.y + p.size / 2);
+    solids.push([box(p.size / 100, h, p.size / 100, c.x, h / 2, c.z), 0xddd5c2]);
+  }
+  for (const r of ROOMS) {
+    const c = toWorld(r.x + r.width / 2, r.y + r.height / 2);
+    solids.push([box(r.width / 100, 2.3, r.height / 100, c.x, 1.15, c.z), 0xb4ac99]);
+  }
+
+  // --- сцена и рождественское оформление ---
+  const sh = VENUE.stageHeight;
+  const sw = STAGE.width / 100;
+  const sd = STAGE.height / 100;
+  solids.push([box(sw, sh, sd, stageAt.x, sh / 2, stageAt.z), 0x463a2d]);
+  solids.push([box(sw + 0.05, 0.06, sd + 0.05, stageAt.x, sh, stageAt.z), 0x77654f]);
+  solids.push([box(1.8, sh / 2, 0.35, stageAt.x, sh / 4, stageAt.z + sd / 2 + 0.17), 0x57493a]);
+  const back = stageAt.z - sd / 2;
+  solids.push([box(sw * 0.96, 3.3, 0.06, stageAt.x, sh + 1.65, back + 0.06), 0x24382d]);
+
+  const cx = stageAt.x;
+  const cz = back + 0.7;
+  const wood = 0x6a4527;
+  solids.push([box(0.2, 2.9, 0.16, cx, sh + 1.45, cz), wood], [box(1.6, 0.2, 0.16, cx, sh + 2.15, cz), wood]);
+  // белая ткань на перекладине
+  const cloth = (x: number, len: number, tilt: number) => {
+    const g = new THREE.PlaneGeometry(0.34, len, 6, 6);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin(p.getX(i) * 26) * 0.035);
+    g.computeVertexNormals();
+    return g.rotateZ(tilt).translate(cx + x, sh + 2.24 - len / 2, cz + 0.12);
+  };
+  solids.push([cloth(-0.5, 1.25, 0.05), 0xf6f2e8], [cloth(0.5, 0.95, -0.05), 0xf6f2e8]);
+  solids.push([box(1.05, 0.1, 0.2, cx, sh + 2.27, cz + 0.02), 0xf6f2e8]);
+  // терновый венец
+  solids.push([new THREE.TorusGeometry(0.17, 0.03, 5, 14).rotateX(0.25).translate(cx, sh + 2.55, cz + 0.12), 0x4b3520]);
+  // ясли
+  const mx = cx - 1.5;
+  const mz = cz + 0.9;
+  solids.push(
+    [box(0.9, 0.24, 0.45, mx, sh + 0.42, mz), 0x7a5532],
+    [box(0.82, 0.12, 0.38, mx, sh + 0.57, mz), 0xd9b866],
+    [box(0.06, 0.6, 0.5, mx - 0.35, sh + 0.28, mz), wood],
+    [box(0.06, 0.6, 0.5, mx + 0.35, sh + 0.28, mz), wood],
+  );
+  // корона на подставке
+  const kx = cx + 1.5;
+  solids.push([box(0.5, 0.62, 0.5, kx, sh + 0.31, mz), 0xf0eadb], [new THREE.CylinderGeometry(0.2, 0.17, 0.12, 14, 1, true).translate(kx, sh + 0.72, mz), 0xd8b25a]);
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2;
+    solids.push([new THREE.ConeGeometry(0.05, 0.16, 5).translate(kx + Math.cos(a) * 0.19, sh + 0.85, mz + Math.sin(a) * 0.19), 0xd8b25a]);
+  }
+
+  const lights: number[] = [];
+  const tree = (x: number, z: number, size: number) => {
+    solids.push([new THREE.CylinderGeometry(0.09 * size, 0.11 * size, 0.4 * size, 8).translate(x, sh + 0.2 * size, z), 0x4b3520]);
+    for (let i = 0; i < 4; i++) {
+      const r = (0.82 - i * 0.18) * size;
+      solids.push([new THREE.ConeGeometry(r, 0.85 * size, 16).translate(x, sh + (0.72 + i * 0.5) * size, z), i % 2 ? 0x2f6146 : 0x28563d]);
+    }
+    for (let i = 0; i < 46; i++) {
+      const t = i / 46;
+      const a = i * 2.4;
+      const r = (0.8 - t * 0.72) * size;
+      lights.push(x + Math.cos(a) * r, sh + (0.42 + t * 2) * size, z + Math.sin(a) * r);
+    }
+    lights.push(x, sh + 2.72 * size, z);
+  };
+  tree(cx - 3.7, cz + 0.35, 1.05);
+  tree(cx + 3.7, cz + 0.35, 1.05);
+  tree(cx + 2.75, cz + 0.75, 0.72);
+  // гирлянда по заднику
+  for (let i = 0; i <= 60; i++) {
+    const t = i / 60;
+    lights.push(cx + (t - 0.5) * sw * 0.94, sh + 3.25 - Math.abs(Math.sin(t * Math.PI * 5)) * 0.38, back + 0.14);
+  }
+
+  mesh(paint(solids), matte);
+
+  const glow = glowTexture();
+  const pointGeo = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(lights, 3));
+  const pointMat = new THREE.PointsMaterial({ map: glow, size: 0.2, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffdf9e });
+  scene.add(new THREE.Points(pointGeo, pointMat));
+
+  // --- столы ---
+  const m4 = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  const one = new THREE.Vector3(1, 1, 1);
+  const place = (inst: THREE.InstancedMesh, i: number, x: number, y: number, z: number, yaw = 0, scale = one) =>
+    inst.setMatrixAt(i, m4.compose(new THREE.Vector3(x, y, z), q.setFromAxisAngle(up, yaw), scale));
+
+  const tw = SIZES.table.w / 100;
+  const td = SIZES.table.h / 100;
+  const th = VENUE.tableHeight;
+  const tableGeo = paint([
+    [box(tw, 0.05, td, 0, th, 0), 0xf3eee1],
+    [box(tw - 0.04, 0.34, td - 0.04, 0, th - 0.18, 0), 0xe4dcc9],
+    [box(0.34, 0.012, td + 0.005, 0, th + 0.03, 0), 0x3b604b],
+    [box(0.16, th - 0.3, 0.16, 0, (th - 0.3) / 2, 0), 0x4b3a28],
+    [new THREE.CylinderGeometry(0.035, 0.035, 0.16, 8).translate(0, th + 0.11, -0.42), 0xfbf6e8],
+    [new THREE.CylinderGeometry(0.035, 0.035, 0.12, 8).translate(0, th + 0.09, 0.42), 0xfbf6e8],
+    [new THREE.TorusGeometry(0.1, 0.03, 5, 12).rotateX(Math.PI / 2).translate(0, th + 0.05, -0.42), 0x2f6146],
+    [new THREE.TorusGeometry(0.1, 0.03, 5, 12).rotateX(Math.PI / 2).translate(0, th + 0.05, 0.42), 0x2f6146],
+  ]);
+  const tables = new THREE.InstancedMesh(tableGeo, matte, TABLES.length);
+  const shadowMat = new THREE.MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false });
+  const shadows = new THREE.InstancedMesh(new THREE.PlaneGeometry(4.3, 4).rotateX(-Math.PI / 2), shadowMat, TABLES.length);
+  const hitMat = new THREE.MeshBasicMaterial();
+  const tableHits = new THREE.InstancedMesh(box(tw, 0.3, td, 0, th, 0), hitMat, TABLES.length);
+  const flames: number[] = [];
+  TABLES.forEach((t, i) => {
+    const p = toWorld(t.x, t.y);
+    const yaw = (-t.rotation * Math.PI) / 180;
+    place(tables, i, p.x, 0, p.z, yaw);
+    place(tableHits, i, p.x, 0, p.z, yaw);
+    place(shadows, i, p.x, 0.012 + i * 0.0004, p.z, yaw);
+    for (const [dz, y] of [[-0.42, th + 0.24], [0.42, th + 0.2]]) flames.push(p.x + Math.sin(yaw) * dz, y, p.z + Math.cos(yaw) * dz);
+    const label = mesh(new THREE.PlaneGeometry(0.62, 0.62).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: numberTexture(t.number), transparent: true, depthWrite: false }));
+    label.position.set(p.x + Math.cos(yaw) * 0.5, th + 0.034, p.z - Math.sin(yaw) * 0.5);
+  });
+  scene.add(shadows, tables);
+  const flameGeo = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(flames, 3));
+  const flameMat = pointMat.clone();
+  flameMat.size = 0.2;
+  scene.add(new THREE.Points(flameGeo, flameMat));
+
+  // --- стулья ---
+  const chairMat = new THREE.MeshStandardMaterial({ roughness: 0.7 });
+  const chairs = new THREE.InstancedMesh(chairGeometry(), chairMat, SEATS.length);
+  const people = new THREE.InstancedMesh(personGeometry(), new THREE.MeshStandardMaterial({ color: 0x9aa69d, roughness: 0.95 }), SEATS.length);
+  // табличка «резерв» на сиденье
+  const cards = new THREE.InstancedMesh(box(0.26, 0.2, 0.02, 0, 0.6, 0.02), new THREE.MeshStandardMaterial({ color: 0xe9d9b3, roughness: 0.8 }), SEATS.length);
+  const seatHits = new THREE.InstancedMesh(box(0.6, 1.15, 0.66, 0, 0.6, 0), hitMat, SEATS.length);
+  const spots = SEATS.map((s) => ({ ...toWorld(s.x, s.y), yaw: chairYaw(s), id: s.id }));
+  spots.forEach((s, i) => {
+    place(chairs, i, s.x, 0, s.z, s.yaw);
+    place(seatHits, i, s.x, 0, s.z, s.yaw);
+  });
+  for (const o of [chairs, people, cards]) {
+    o.frustumCulled = false; // видимость меняется вместе со статусами
+    scene.add(o);
+  }
+  seatHits.computeBoundingSphere();
+  tableHits.computeBoundingSphere();
+  seatHits.updateMatrixWorld();
+  tableHits.updateMatrixWorld();
+
+  // золотой указатель над выбранным / своим местом
+  const pinMat = new THREE.MeshStandardMaterial({ color: 0xffd98a, emissive: 0xb98a35, emissiveIntensity: 0.7, roughness: 0.35 });
+  const pin = mesh(
+    mergeGeometries([new THREE.SphereGeometry(0.15, 18, 14).translate(0, 0.3, 0), new THREE.ConeGeometry(0.115, 0.28, 18).rotateX(Math.PI).translate(0, 0.1, 0)])!,
+    pinMat,
+  );
+  pin.visible = false;
+
+  const zero = new THREE.Vector3(0, 0, 0);
+  const color = new THREE.Color();
+  const setStatuses: HallScene["setStatuses"] = (statuses, hidden) => {
+    let target: (typeof spots)[number] | undefined;
+    spots.forEach((s, i) => {
+      const st = statuses[s.id] ?? "free";
+      chairs.setColorAt(i, color.setHex(SEAT_COLOR[st]));
+      place(people, i, s.x, 0, s.z, s.yaw, st === "taken" && s.id !== hidden ? one : zero);
+      place(cards, i, s.x, 0, s.z, s.yaw, st === "reserved" ? one : zero);
+      if (st === "selected" || (st === "mine" && !target)) target = s;
+    });
+    chairs.instanceColor!.needsUpdate = true;
+    people.instanceMatrix.needsUpdate = true;
+    cards.instanceMatrix.needsUpdate = true;
+    pin.visible = !!target && target.id !== hidden;
+    if (target) pin.position.set(target.x, 1.15, target.z);
+  };
+  setStatuses({});
+
+  return {
+    scene,
+    seatHits,
+    tableHits,
+    setStatuses,
+    dispose() {
+      hitMat.dispose();
+      for (const hit of [seatHits, tableHits]) {
+        hit.geometry.dispose();
+        hit.dispose();
+      }
+      scene.traverse((o) => {
+        const obj = o as Partial<THREE.Mesh> & { dispose?: () => void };
+        obj.geometry?.dispose();
+        for (const m of obj.material ? [obj.material].flat() : []) {
+          (m as THREE.MeshBasicMaterial).map?.dispose();
+          m.dispose();
+        }
+        if (o instanceof THREE.InstancedMesh) o.dispose();
+      });
+    },
+  };
+}

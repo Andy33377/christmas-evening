@@ -19,7 +19,7 @@ export async function sql(query: string, params: unknown[] = []) {
 }
 
 export async function resetDb(state: State = "OPEN") {
-  await sql(`TRUNCATE "Booking","User","Admin","AuditLog","EventSettings","Seat","LoginRequest" RESTART IDENTITY CASCADE`);
+  await sql(`TRUNCATE "Booking","User","Admin","AuditLog","EventSettings","Seat","LoginRequest","Participant","SecretFriendRound","Announcement","MessageTemplate" RESTART IDENTITY CASCADE`);
   const values = SEATS.map((s, i) => `($${i * 3 + 1},$${i * 3 + 2},$${i * 3 + 3})`).join(",");
   await sql(
     `INSERT INTO "Seat"("id","tableNumber","seatNumber") VALUES ${values}`,
@@ -31,12 +31,12 @@ export async function resetDb(state: State = "OPEN") {
 
 export function initData(
   userId: number,
-  { token = E2E.botToken, ageSeconds = 30, first = "Тест", last = "Тестов", startParam = "" } = {},
+  { token = E2E.botToken, ageSeconds = 30, first = "Тест", last = "Тестов", startParam = "", username = "" } = {},
 ) {
   const params: Record<string, string> = {
     auth_date: String(Math.floor(Date.now() / 1000) - ageSeconds),
     query_id: "AAE",
-    user: JSON.stringify({ id: userId, first_name: first, last_name: last }),
+    user: JSON.stringify({ id: userId, first_name: first, last_name: last, ...(username && { username }) }),
   };
   if (startParam) params.start_param = startParam;
   params.hash = signInitData(params, token);
@@ -63,6 +63,15 @@ export async function openMiniApp(page: Page, userId: number, opts?: Parameters<
   const start = opts?.startParam ? `&tgWebAppStartParam=${opts.startParam}` : "";
   await page.goto(`/#tgWebAppData=${encodeURIComponent(initData(userId, opts))}${start}`);
 }
+
+/** Открыть вкладку «Рассадка». Режим 2D выбран заранее: 3D проверяется отдельным тестом. */
+export async function openSeating(page: Page, userId: number, opts?: Parameters<typeof initData>[1] & { mode?: "2d" | "3d" }) {
+  await page.addInitScript((mode) => localStorage.setItem("hallMode", mode), opts?.mode ?? "2d");
+  await openMiniApp(page, userId, opts);
+  await openTab(page, "Рассадка");
+}
+
+export const openTab = (page: Page, name: string) => page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name }).click();
 
 const MAP = "svg[aria-label='Схема зала']";
 

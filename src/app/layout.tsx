@@ -4,7 +4,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Рождественский вечер",
-  description: "Рассадка участников",
+  description: "26 декабря 2026, 16:30. Рассадка и Тайный друг",
   robots: { index: false, follow: false },
 };
 
@@ -12,13 +12,14 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
-  themeColor: "#f7f6f3",
+  themeColor: "#101713",
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="ru" className="h-full antialiased">
-      <body className="min-h-full bg-[#f7f6f3] text-stone-900">
+      <body className="min-h-full bg-night text-ivory">
         <Script src="https://telegram.org/js/telegram-web-app.js" strategy="beforeInteractive" />
         {children}
       </body>
