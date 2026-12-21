@@ -19,6 +19,7 @@ export type SendResult =
 
 export type Sender = (to: Pick<Participant, "username" | "phone" | "telegramId" | "link">, text: string) => Promise<SendResult>;
 
+const MOCK_NOTE = "Тестовый режим: сообщение не отправлялось";
 const appLink = () => `https://t.me/${process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME ?? ""}/seats`;
 
 export async function getTemplates(): Promise<Record<TemplateKey, string>> {
@@ -73,10 +74,10 @@ export async function createDrafts(adminId: number, input: { channel: MessageCha
         created++;
         continue;
       }
-      // Неудачное или отменённое можно подготовить снова, отправленное — нет
+      // Неудачное, отменённое и «отправленное» в тестовом режиме можно подготовить снова, настоящее — нет
       const again = await tx.outboxMessage.updateMany({
-        where: { dedupeKey, status: { in: ["FAILED", "CANCELLED", "DRAFT"] } },
-        data: { body, status: "DRAFT", attempts: 0, lastError: null, notBefore: new Date() },
+        where: { dedupeKey, OR: [{ status: { in: ["FAILED", "CANCELLED", "DRAFT"] } }, { status: "SENT", lastError: MOCK_NOTE }] },
+        data: { body, status: "DRAFT", attempts: 0, lastError: null, sentAt: null, notBefore: new Date() },
       });
       if (again.count) created++;
       else skip("уже отправлено или в очереди");
@@ -165,7 +166,7 @@ export async function processNext(channel: MessageChannel, send: Sender): Promis
   await prisma.deliveryAttempt.create({ data: { messageId: msg.id, ok: result.ok, mock: result.ok && !!result.mock, error: result.ok ? null : result.error } });
 
   if (result.ok) {
-    await finish({ status: "SENT", sentAt: new Date(), lastError: result.mock ? "Тестовый режим: сообщение не отправлялось" : null });
+    await finish({ status: "SENT", sentAt: new Date(), lastError: result.mock ? MOCK_NOTE : null });
     if (msg.template === "invite" && !result.mock) await prisma.participant.updateMany({ where: { id: p.id, invite: { not: "ACCEPTED" } }, data: { invite: "SENT" } });
     return "sent";
   }
@@ -205,7 +206,9 @@ export async function optOut(where: { telegramId: bigint } | { username: string 
 }
 
 export async function heartbeat(mode: "mock" | "live") {
-  const data = { userbotSeenAt: new Date(), userbotMode: mode };
+  const before = await prisma.eventSettings.findUnique({ where: { id: 1 }, select: { userbotMode: true } });
+  // Переход с тестового режима на настоящий: очередь, запущенная для проверки, не должна уйти людям сама
+  const data = { userbotSeenAt: new Date(), userbotMode: mode, ...(mode === "live" && before?.userbotMode !== "live" ? { queuePaused: true } : {}) };
   await prisma.eventSettings.upsert({ where: { id: 1 }, create: { id: 1, ...data }, update: data });
 }
 

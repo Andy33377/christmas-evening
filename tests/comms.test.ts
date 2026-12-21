@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { handleBotUpdate } from "@/lib/admin-login";
-import { cancelPending, confirmDrafts, createDrafts, optOut, processNext, saveTemplate, setQueuePaused, type Sender } from "@/lib/comms/service";
+import { cancelPending, confirmDrafts, createDrafts, heartbeat, optOut, processNext, saveTemplate, setQueuePaused, type Sender } from "@/lib/comms/service";
 import { redeemInvitation } from "@/lib/guests/link";
 import { classifyError, mockSender, samePhone } from "../scripts/userbot/sender.mjs";
 import { decryptSession, encryptSession } from "../scripts/userbot/session.mjs";
@@ -112,6 +112,22 @@ describe("очередь", () => {
     await ready();
     expect(await processNext("USERBOT", mockSender)).toBe("sent");
     expect((await prisma.participant.findUniqueOrThrow({ where: { id: 1 } })).invite).toBe("QUEUED");
+  });
+
+  it("после тестового прогона настоящая рассылка возможна, но только с новым подтверждением", async () => {
+    await heartbeat("mock");
+    await ready();
+    expect(await processNext("USERBOT", mockSender)).toBe("sent");
+    await heartbeat("live"); // очередь сама останавливается
+    const send = vi.fn<Sender>(async () => ({ ok: true }));
+    expect(await processNext("USERBOT", send)).toBe("idle");
+    expect(send).not.toHaveBeenCalled();
+    expect(await draft({ participantIds: [1] })).toMatchObject({ created: 1 });
+    await confirmDrafts(ADMIN_ID, "USERBOT");
+    await setQueuePaused(ADMIN_ID, false);
+    await heartbeat("live"); // обычный сигнал работающего процесса очередь не трогает
+    expect(await processNext("USERBOT", send)).toBe("sent");
+    expect(await draft({ participantIds: [1] })).toMatchObject({ created: 0 }); // по-настоящему отправленное не повторяем
   });
 
   it("опечатка в переменной не пропускается", async () => {
