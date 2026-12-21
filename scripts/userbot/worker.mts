@@ -19,6 +19,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let client: TelegramClient | null = null;
 let send: Sender = mockSender;
 if (live) {
+  requireEnv("NEXT_PUBLIC_TELEGRAM_BOT_USERNAME"); // без имени бота личные ссылки ушли бы сломанными
   const session = new StringSession(decryptSession(requireEnv("USERBOT_SESSION"), requireEnv("USERBOT_SESSION_KEY", 16)));
   // floodSleepThreshold: 0 — ограничения не «пережидаем» молча, а показываем организатору
   client = new TelegramClient(session, Number(requireEnv("TELEGRAM_API_ID")), requireEnv("TELEGRAM_API_HASH"), { connectionRetries: 5, floodSleepThreshold: 0 });

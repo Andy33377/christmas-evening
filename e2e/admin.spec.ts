@@ -167,6 +167,23 @@ test("главный администратор видит пары, просм�
   expect(await sql(`SELECT count(*)::int AS n FROM "AuditLog" WHERE action='friend_reveal'`)).toEqual([{ n: 1 }]);
 });
 
+test("парни не дарят парням: отметки ставятся в разделе, без них жеребьёвка не идёт", async ({ page }) => {
+  await sql(`UPDATE "EventSettings" SET "noMalePairs"=true`);
+  await sql(`INSERT INTO "Participant"("fullName","registration","game","updatedAt") VALUES ('Аня','CONFIRMED','PARTICIPATING',now()),('Боря','CONFIRMED','PARTICIPATING',now()),('Вова','CONFIRMED','PARTICIPATING',now())`);
+  await login(page, "Тайный друг");
+  await page.getByRole("button", { name: "Провести жеребьёвку" }).click();
+  await expect(page.getByText("Не у всех участников отмечено")).toBeVisible();
+  await page.getByRole("button", { name: "Аня: девушка" }).click();
+  await page.getByRole("button", { name: "Боря: парень" }).click();
+  await page.getByRole("button", { name: "Вова: парень" }).click();
+  await expect(page.getByText("Парней 2, девушек 1")).toBeVisible();
+  await page.getByRole("button", { name: "Провести жеребьёвку" }).click();
+  await expect(page.getByText("Парней больше, чем девушек")).toBeVisible();
+  await page.getByRole("button", { name: "Выключено" }).click();
+  await page.getByRole("button", { name: "Провести жеребьёвку" }).click();
+  await expect(page.getByText("Готово, пар: 3")).toBeVisible();
+});
+
 test("рассылка: подготовка, подтверждение и очередь, без отправки", async ({ page }) => {
   await sql(`INSERT INTO "Participant"("fullName","username","registration","game","updatedAt") VALUES ('Аня','anya_test','CONFIRMED','PARTICIPATING',now()),('Боря',NULL,'CONFIRMED','PARTICIPATING',now())`);
   await login(page, "Коммуникация");
