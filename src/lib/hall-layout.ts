@@ -22,7 +22,7 @@ export const SIZES = { table: { w: 180, h: 149 }, chair: { w: 49, d: 63 } } as c
 const CHAIR_TUCK = 0;
 const CHAIR_DRAW_SCALE = 0.8;
 
-// Схема из редактора зала (16.12.2026): 13 столов, 180 мест
+// Схема из редактора зала (16.12.2026): 13 столов. С 22.12.2026 по 3 стула на сторону: 156 мест
 /** Сцена 10,40 × 5,20 м по центру у передней стены */
 export const STAGE = { x: 317, y: 0, width: 1040, height: 520 } as const;
 
@@ -41,19 +41,19 @@ type TableDef = {
 };
 
 export const TABLES: readonly TableDef[] = [
-  { number: 1, x: 145, y: 170, rotation: 90, seats: [4, 3, 4, 3] },
-  { number: 2, x: 1510, y: 170, rotation: 90, seats: [4, 3, 4, 3] },
-  { number: 3, x: 150, y: 510, rotation: 90, seats: [4, 3, 4, 3] },
-  { number: 4, x: 1515, y: 520, rotation: 90, seats: [4, 4, 4, 3] },
-  { number: 5, x: 480, y: 800, rotation: 0, seats: [3, 3, 4, 4] },
-  { number: 6, x: 830, y: 700, rotation: 0, seats: [3, 4, 4, 3] },
-  { number: 7, x: 1180, y: 710, rotation: 90, seats: [4, 4, 4, 3] },
-  { number: 8, x: 150, y: 860, rotation: 90, seats: [4, 3, 4, 3] },
-  { number: 9, x: 1520, y: 885, rotation: 0, seats: [3, 4, 4, 3] },
-  { number: 10, x: 850, y: 1030, rotation: 0, seats: [3, 3, 4, 3] },
-  { number: 11, x: 165, y: 1215, rotation: 0, seats: [3, 3, 4, 3] },
-  { number: 12, x: 1235, y: 1155, rotation: 0, seats: [3, 3, 4, 3] },
-  { number: 13, x: 535, y: 1230, rotation: 0, seats: [3, 3, 4, 3] },
+  { number: 1, x: 145, y: 170, rotation: 90 },
+  { number: 2, x: 1510, y: 170, rotation: 90 },
+  { number: 3, x: 150, y: 510, rotation: 90 },
+  { number: 4, x: 1515, y: 520, rotation: 90 },
+  { number: 5, x: 480, y: 800, rotation: 0 },
+  { number: 6, x: 830, y: 700, rotation: 0 },
+  { number: 7, x: 1180, y: 710, rotation: 90 },
+  { number: 8, x: 150, y: 860, rotation: 90 },
+  { number: 9, x: 1520, y: 885, rotation: 0 },
+  { number: 10, x: 850, y: 1030, rotation: 0 },
+  { number: 11, x: 165, y: 1215, rotation: 0 },
+  { number: 12, x: 1235, y: 1155, rotation: 0 },
+  { number: 13, x: 535, y: 1230, rotation: 0 },
 ];
 
 /**

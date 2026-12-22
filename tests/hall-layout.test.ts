@@ -22,14 +22,14 @@ describe("hall layout", () => {
     expect(glb.length).toBeLessThan(5_000_000);
   });
 
-  it("has 13 tables and 180 seats", () => {
+  it("has 13 tables and 156 seats", () => {
     expect(TABLES).toHaveLength(13);
-    expect(TOTAL_SEATS).toBe(180);
+    expect(TOTAL_SEATS).toBe(156);
     expect(PILLARS).toHaveLength(4);
   });
 
   it("gives every seat a unique id and table numbers are unique", () => {
-    expect(new Set(SEATS.map((s) => s.id)).size).toBe(180);
+    expect(new Set(SEATS.map((s) => s.id)).size).toBe(156);
     expect(new Set(TABLES.map((t) => t.number)).size).toBe(TABLES.length);
   });
 

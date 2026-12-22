@@ -11,7 +11,7 @@ Telegram Mini App для гостей (`/`): рассадка в 3D-зале и 
 npm install                 # также генерирует Prisma Client
 cp .env.example .env        # заполнить переменные
 npm run db:migrate          # создать таблицы
-npm run db:seed             # 180 мест + администраторы из ADMIN_TELEGRAM_IDS
+npm run db:seed             # 156 мест + администраторы из ADMIN_TELEGRAM_IDS
 npm run dev
 ```
 
