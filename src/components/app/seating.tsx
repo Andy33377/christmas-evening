@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { Eye, RotateCcw, X } from "lucide-react";
+import { Eye, Footprints, RotateCcw, X } from "lucide-react";
 import { Legend, SeatMap, type SeatVisual } from "@/components/seat-map";
 import { GlassButton, Notice, PrimaryButton, StateBadge } from "@/components/ui";
 import type { PublicSeatMap } from "@/lib/booking/service";
@@ -54,6 +54,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine }: Props
   const [fallback, setFallback] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
+  const [walking, setWalking] = useState(false);
   const [resetKey, setResetKey] = useState(0);
   const [firstName, setFirstName] = useState(me.firstName);
   const [lastName, setLastName] = useState(me.lastName);
@@ -92,6 +93,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine }: Props
     haptic("select");
     setFallback(null);
     setViewing(null);
+    setWalking(false);
     setMode({ mode: next, forced: true });
     try {
       localStorage.setItem(MODE_KEY, next);
@@ -191,12 +193,14 @@ export function Seating({ me, data, offline, refresh, active, focusMine }: Props
               focusSeatId={focusMine ? booking?.seatId : null}
               key={focusMine}
               viewSeatId={viewing}
+              walking={walking}
               resetKey={resetKey}
               active={active}
               forced={forced}
               intro
               onFail={(reason) => {
                 setViewing(null);
+                setWalking(false);
                 setMode({ mode: "2d", forced: false });
                 setFallback(reason === "slow" ? "Включили 2D-схему: на этом устройстве 3D работает медленно." : "3D недоступно на этом устройстве. Показываем 2D-схему.");
               }}
@@ -208,10 +212,25 @@ export function Seating({ me, data, offline, refresh, active, focusMine }: Props
                   <X size={17} aria-hidden /> Вернуться к залу
                 </GlassButton>
               </div>
+            ) : walking ? (
+              <GlassButton className="absolute right-4 top-3" onClick={() => setWalking(false)}>
+                <X size={17} aria-hidden /> Выйти
+              </GlassButton>
             ) : (
+              <>
+              <GlassButton
+                className="absolute bottom-3 left-4 group-has-data-[phase=intro]:invisible group-has-data-[phase=loading]:invisible"
+                onClick={() => {
+                  haptic("tap");
+                  setWalking(true);
+                }}
+              >
+                <Footprints size={17} aria-hidden /> Пройтись
+              </GlassButton>
               <GlassButton aria-label="Весь зал" className="absolute bottom-3 right-4 w-11 px-0! group-has-data-[phase=intro]:invisible group-has-data-[phase=loading]:invisible" onClick={() => setResetKey((k) => k + 1)}>
                 <RotateCcw size={18} aria-hidden />
               </GlassButton>
+              </>
             )}
           </>
         ) : (
@@ -221,7 +240,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine }: Props
         )}
       </div>
 
-      {!viewing && (
+      {!viewing && !walking && (
         <div className="mx-auto w-full max-w-xl space-y-2 px-4 pt-2">
           <Legend />
           {offline && <Notice tone="warn">Нет соединения — статусы мест могут быть неактуальны</Notice>}

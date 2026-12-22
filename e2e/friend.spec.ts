@@ -102,6 +102,26 @@ test("вступление не перескакивает, если телеф�
   await expect(phase(page)).toHaveAttribute("data-phase", "intro", { timeout: 1 });
 });
 
+test("по залу можно пройтись и вернуться", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openSeating(page, 301, { mode: "3d" });
+  await expect(phase(page)).toHaveAttribute("data-phase", "ready", { timeout: 20_000 });
+  const canvas = phase(page).locator("canvas");
+  await page.getByRole("button", { name: "Пройтись" }).click();
+  await expect(page.getByRole("application", { name: "Прогулка по залу" })).toBeVisible();
+  await expect(page.getByText("Нажмите на стол")).toHaveCount(0);
+  await page.waitForTimeout(1500);
+  const before = await canvas.screenshot();
+  await page.keyboard.down("KeyD");
+  await page.waitForTimeout(1500);
+  await page.keyboard.up("KeyD");
+  // на программной графике снимок может ждать кадр несколько секунд
+  await expect.poll(async () => (await canvas.screenshot()).equals(before), { timeout: 25_000 }).toBe(false);
+  await page.getByRole("button", { name: "Выйти" }).click();
+  await expect(page.getByRole("application", { name: "Прогулка по залу" })).toHaveCount(0);
+  await expect(page.getByText("Нажмите на стол")).toBeVisible();
+});
+
 test("стартовый экран появляется один раз и не начинается заново", async ({ page }) => {
   await page.addInitScript(() => {
     const seen = new Set<Element>();

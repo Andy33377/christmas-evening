@@ -5,11 +5,13 @@ import Image from "next/image";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HALL, SEATS, TABLES } from "@/lib/hall-layout";
+import { floorAt, move, WALK, WALK_START, type Spot } from "@/lib/walk";
 import { seatById, STAGE_FOCUS, toWorld, VENUE } from "@/lib/venue";
 import { Snowfall } from "./app/winter";
 import { createHallScene } from "./hall-scene";
 import type { SeatVisual } from "./seat-map";
 import { loadVenue } from "./venue-model";
+import { stillInput, WalkPad } from "./walk-pad";
 
 type Props = {
   statuses: Record<string, SeatVisual>;
@@ -18,6 +20,8 @@ type Props = {
   focusSeatId?: string | null;
   /** показать вид на сцену с этого места */
   viewSeatId?: string | null;
+  /** прогулка по залу от первого лица */
+  walking?: boolean;
   /** увеличение числа возвращает исходный вид */
   resetKey: number;
   active: boolean;
@@ -30,7 +34,7 @@ type Props = {
 };
 
 type Pose = { pos: THREE.Vector3; target: THREE.Vector3; fov: number };
-type Api = { focusTable: (n: number, seatId?: string) => void; stageView: (id: string) => void; leaveStageView: () => void; reset: () => void; invalidate: () => void; hall: ReturnType<typeof createHallScene> };
+type Api = { focusTable: (n: number, seatId?: string) => void; stageView: (id: string) => void; walk: () => void; leaveStageView: () => void; reset: () => void; invalidate: () => void; hall: ReturnType<typeof createHallScene> };
 
 const TAP_PX = 8;
 /** Дальше этого расстояния стулья мелкие: нажатие сначала приближает стол */
@@ -52,13 +56,14 @@ const introSeen = () => {
   }
 };
 
-export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, resetKey, active, onFail, forced, intro: withIntro = false }: Props) {
+export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, walking = false, resetKey, active, onFail, forced, intro: withIntro = false }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const api = useRef<Api | null>(null);
   const [phase, setPhase] = useState<"loading" | "intro" | "ready">("loading");
   // Первый заход: вместо ожидания человек видит церковь, потом камера влетает в зал
   const [church] = useState(() => withIntro && !introSeen() && !matchMedia("(prefers-reduced-motion: reduce)").matches);
   const skip = useRef<() => void>(() => {});
+  const walkInput = useRef(stillInput());
   const cb = useRef({ onSeatTap, onFail, forced, active, withIntro });
   useEffect(() => {
     cb.current = { onSeatTap, onFail, forced, active, withIntro };
@@ -140,6 +145,10 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
     /** сколько уже длится пролёт вступления по часам */
     let spent = 0;
     const slow: number[] = [];
+    /** оживление зала, когда человек сидит внутри и ничего не трогает */
+    let liveTimer: ReturnType<typeof setTimeout> | undefined;
+    let lively = 0;
+    let lagging = 0;
     const render = (now: number) => {
       frame = 0;
       let more = false;
@@ -163,6 +172,8 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
           controls.enabled = true;
           done?.();
         }
+      } else if (walker) {
+        more = stepWalk(step / 1000);
       } else {
         more = controls.update();
         if (!seated) {
@@ -171,12 +182,17 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
           controls.target.y = 0;
         }
       }
-      hall.setInside(camera.position.y < VENUE.wallHeight - 0.05);
+      const inside = camera.position.y < VENUE.wallHeight - 0.05;
+      hall.setInside(inside);
+      const alive = hall.tick(reduced ? 0 : (now / 1000) % 3600) && inside && !reduced;
       hall.follow(camera.position, controls.target);
-      clearTimeout(sharpTimer);
-      if (more) setDpr(moving);
-      else if (dpr < full) {
+      if (more) {
+        clearTimeout(sharpTimer);
+        sharpTimer = undefined;
+        setDpr(moving);
+      } else if (dpr < full && !sharpTimer) {
         sharpTimer = setTimeout(() => {
+          sharpTimer = undefined;
           setDpr(full);
           invalidate();
         }, 180);
@@ -186,7 +202,45 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
         if (last) measure(now - last);
         last = now;
         invalidate();
-      } else last = 0;
+      } else {
+        last = 0;
+        if (alive && lagging < 6) {
+          // снег и огоньки идут спокойно, 20 кадров в секунду; если телефону и это тяжело — замирают
+          lagging = lively && now - lively > 180 && now - lively < 1500 ? lagging + 1 : 0;
+          lively = now;
+          clearTimeout(liveTimer);
+          liveTimer = setTimeout(invalidate, 45);
+        } else lively = 0;
+      }
+    };
+    /** прогулка: где человек стоит, куда смотрит и на какой высоте глаза */
+    let walker: { at: Spot; yaw: number; pitch: number; eye: number; pace: number; way: number } | null = null;
+    const heading = new THREE.Vector3();
+    const stepWalk = (dt: number) => {
+      const w = walker!;
+      const inp = walkInput.current;
+      const turned = inp.lookX !== 0 || inp.lookY !== 0;
+      w.yaw += inp.lookX * 0.0052;
+      w.pitch = THREE.MathUtils.clamp(w.pitch + inp.lookY * 0.0042, -1.1, 1.1);
+      inp.lookX = inp.lookY = 0;
+      const push = Math.hypot(inp.side, inp.ahead);
+      // разгон и остановка мягкие, поэтому шаг не дёргает камеру
+      w.pace = THREE.MathUtils.damp(w.pace, push * (inp.run ? WALK.run : WALK.speed), 9, dt);
+      if (push > 0 && dt > 0) {
+        const [sin, cos] = [Math.sin(w.yaw), Math.cos(w.yaw)];
+        const k = (w.pace * dt) / push;
+        const next = move(w.at, (inp.side * cos - inp.ahead * sin) * k, (-inp.side * sin - inp.ahead * cos) * k);
+        w.way += Math.hypot(next.x - w.at.x, next.z - w.at.z);
+        w.at = next;
+      }
+      const ground = floorAt(w.at) + WALK.eye;
+      w.eye = THREE.MathUtils.damp(w.eye, ground, 10, dt);
+      const bob = reduced ? 0 : Math.sin(w.way * 8.4) * 0.014 * Math.min(1, w.pace);
+      camera.position.set(w.at.x, w.eye + bob, w.at.z);
+      heading.set(-Math.sin(w.yaw) * Math.cos(w.pitch), Math.sin(w.pitch), -Math.cos(w.yaw) * Math.cos(w.pitch));
+      controls.target.copy(camera.position).add(heading);
+      camera.lookAt(controls.target);
+      return push > 0 || turned || w.pace > 0.02 || Math.abs(ground - w.eye) > 0.003;
     };
     const setDpr = (next: number) => {
       if (next === dpr) return;
@@ -336,11 +390,22 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
           invalidate();
         });
       },
+      walk() {
+        before ??= { pos: camera.position.clone(), target: controls.target.clone(), fov: camera.fov };
+        const eye = floorAt(WALK_START) + WALK.eye;
+        const pos = new THREE.Vector3(WALK_START.x, eye, WALK_START.z);
+        flyTo({ pos, target: pos.clone().add(new THREE.Vector3(0, 0, -1)), fov: camera.aspect < 0.8 ? 72 : 58 }, 1300, () => {
+          controls.enabled = false;
+          walker = { at: { ...WALK_START }, yaw: 0, pitch: 0, eye, pace: 0, way: 0 };
+          invalidate();
+        });
+      },
       leaveStageView() {
         if (!before) return;
         const back = before;
         before = null;
         seated = null;
+        walker = null;
         applyLimits();
         controls.target.copy(camera.position).add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(4));
         flyTo(back, 1000);
@@ -359,7 +424,7 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
       touches = Math.max(0, touches - 1);
       const d = down;
       down = null;
-      if (e.type !== "pointerup" || !d || d.id !== e.pointerId || seated || tween || Math.hypot(e.clientX - d.x, e.clientY - d.y) > TAP_PX) return;
+      if (e.type !== "pointerup" || !d || d.id !== e.pointerId || seated || walker || tween || Math.hypot(e.clientX - d.x, e.clientY - d.y) > TAP_PX) return;
       const r = canvas.getBoundingClientRect();
       ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), camera);
       const [hit] = ray.intersectObjects([hall.seatHits, hall.tableHits], false);
@@ -393,8 +458,11 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
     const timeout = new Promise<null>((r) => setTimeout(() => r(null), MODEL_TIMEOUT));
     Promise.race([loadVenue().catch(() => null), timeout]).then((model) => {
       if (disposed) return;
-      if (model) hall.useModel(model);
-      else hall.useSimple();
+      if (model) {
+        hall.useModel(model);
+        hall.reflect(renderer);
+        hall.setInside(false);
+      } else hall.useSimple();
       if (model && church && !moved && cb.current.active) startIntro();
       else {
         setPhase("ready");
@@ -409,6 +477,7 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
       cancelAnimationFrame(frame);
       clearTimeout(lostTimer);
       clearTimeout(sharpTimer);
+      clearTimeout(liveTimer);
       ro.disconnect();
       controls.dispose();
       canvas.removeEventListener("webglcontextlost", onLost);
@@ -436,9 +505,10 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
   const wasViewing = useRef(false);
   useEffect(() => {
     if (viewSeatId) api.current?.stageView(viewSeatId);
+    else if (walking) api.current?.walk();
     else if (wasViewing.current) api.current?.leaveStageView();
-    wasViewing.current = !!viewSeatId;
-  }, [viewSeatId]);
+    wasViewing.current = !!viewSeatId || walking;
+  }, [viewSeatId, walking]);
 
   useEffect(() => {
     if (resetKey) api.current?.reset();
@@ -447,6 +517,14 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
   return (
     <>
       <div ref={host} role="img" aria-label="3D-зал" data-phase={phase} className={`h-full w-full transition-opacity duration-500 ${phase === "loading" ? "opacity-0" : ""}`} />
+      {walking && (
+        <WalkPad
+          onInput={(change) => {
+            change(walkInput.current);
+            api.current?.invalidate();
+          }}
+        />
+      )}
       {church && phase !== "ready" && (
         <button type="button" aria-label="Пропустить вступление" onClick={() => skip.current()} className={`fixed inset-0 z-40 overflow-hidden bg-night ${phase === "intro" ? "church-out" : ""}`}>
           <Image src="/winter.webp" alt="" width={1620} height={2008} priority unoptimized className="church-in absolute inset-0 h-full w-full object-cover object-[42%_50%]" />

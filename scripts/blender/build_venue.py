@@ -17,7 +17,7 @@
 import json, math, os, random, sys, time
 import bpy, bmesh
 import numpy as np
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Vector, geometry
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT = os.path.join(ROOT, "assets", "venue")
@@ -225,10 +225,13 @@ def windowed_wall():
     glass_i, frame_i = mat("window_dusk", 0x31466e, emit=0.55), mat("window_frame_in", 0x33241c)
     walls, reveals, panes = [], [], []
     quad = lambda y0, z0, y1, z1: walls.append([P(x, y0, z0), P(x, y0, z1), P(x, y1, z1), P(x, y1, z0)])
+    # простенок с точками на высоте подоконника и начала арки: вся стена — одна поверхность, без швов в запечённом свете
+    levels = (0, sill, spring, H)
+    post = lambda z0, z1: walls.append([P(x, y, z0) for y in levels] + [P(x, y, z1) for y in levels[::-1]])
     edge = -d2
     for i in range(5):
         zc = -(CONFIG["building"]["front"] - 4.2 - i * 2.35)
-        quad(0, edge, H, zc - r)
+        post(edge, zc - r)
         quad(0, zc - r, sill, zc + r)
         arch = [(zc - r * math.cos(math.pi * k / ring_n), spring + r * math.sin(math.pi * k / ring_n)) for k in range(ring_n + 1)]
         for (za, ya), (zb, yb) in zip(arch, arch[1:]):
@@ -244,19 +247,25 @@ def windowed_wall():
             room.append(tube("WINDOWS", "bar_in", [P(xf, sill, zc + dz), P(xf, spring + math.sqrt(r * r - dz * dz), zc + dz)], 0.018, 4, frame_i))
         room.append(tube("WINDOWS", "bar_in", [P(xf, spring, zc - r), P(xf, spring, zc + r)], 0.024, 4, frame_i))
         edge = zc + r
-    quad(0, edge, H, d2)
+    post(edge, d2)
 
     def facing(name, polys, m, target=None):
         v, f = [], []
         for n_, q in enumerate(polys):
             q, to = q if target else (q, None)
-            nrm = (q[1] - q[0]).cross(q[2] - q[0])
+            nrm = geometry.normal(q)
             want = (to - sum(q, Vector()) / len(q)) if to else Vector((1, 0, 0))
             if nrm.dot(want) < 0:
                 q = q[::-1]
             f.append(tuple(range(len(v), len(v) + len(q))))
             v += q
-        room.append(add("WALLS", name, v, f, m))
+        o = add("WALLS", name, v, f, m)
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)
+        bm.to_mesh(o.data)
+        bm.free()
+        room.append(o)
 
     facing("wall_left", walls, wall_m)
     facing("window_reveal", reveals, wall_m, True)
@@ -391,8 +400,8 @@ for x, z in panels:
     top.append(box("LIGHTING", "panel", 1.16, 0.03, 0.58, x, H - 0.015, z, mat("panel", 0xfff1dc, emit=2.2)))
     for k_ in (-1, 1):  # рамка светильника
         top.append(box("LIGHTING", "panel_frame", 1.24, 0.045, 0.035, x, H - 0.022, z + k_ * 0.305, white, 0.006))
-        top.append(box("LIGHTING", "panel_frame", 0.035, 0.045, 0.58, x + k_ * 0.6, H - 0.022, z, white, 0.006))
-for w_, d_, x_, z_ in ((W, 0.07, 0, -d2 + 0.035), (W, 0.07, 0, d2 - 0.035), (0.07, D, w2 - 0.035, 0), (0.07, D, -w2 + 0.035, 0)):  # потолочный плинтус
+        top.append(box("LIGHTING", "panel_frame", 0.035, 0.045, 0.572, x + k_ * 0.6, H - 0.022, z, white, 0.006))
+for w_, d_, x_, z_ in ((W, 0.07, 0, -d2 + 0.035), (W, 0.07, 0, d2 - 0.035), (0.07, D - 0.142, w2 - 0.035, 0), (0.07, D - 0.142, -w2 + 0.035, 0)):  # потолочный плинтус
     top.append(box("ROOF", "cornice", w_, 0.07, d_, x_, H - 0.035, z_, white, 0.02))
 
 # ---------- сцена ----------
@@ -845,6 +854,12 @@ for p in L["pillars"]:  # спираль вокруг колонны
     turn = [P(p["x"] + hw * cx_, 1.35 + (k + j / 4) * 0.42, p["z"] + hw * cz_) for k in range(4) for j, (cx_, cz_) in enumerate(((-1, 1), (1, 1), (1, -1), (-1, -1)))]
     garland(turn, lambda t: P(math.cos(math.radians(135 - 1350 * t)), 0.1, math.sin(math.radians(135 - 1350 * t))).normalized(), 95, 0.035, 0.2)
 
+window_z = [-(CONFIG["building"]["front"] - 4.2 - i * 2.35) for i in range(5)]
+for zc in window_z:  # гирлянда по арке каждого окна и подоконник
+    ring = [(zc - 0.93, 1.45)] + [(zc - 0.93 * math.cos(math.pi * k / 12), 2.0 + 0.93 * math.sin(math.pi * k / 12)) for k in range(13)] + [(zc + 0.93, 1.45)]
+    garland([P(-w2 + 0.03, y, z) for z, y in ring], lambda t: P(1, 0, 0), 75, 0.035, 0.2)
+    room.append(box("WALLS", "sill_in", 0.17, 0.035, 1.84, -w2 + 0.035, 0.885, zc, white, 0.008))
+
 # ---------- столы ----------
 runner_m = mat("runner", 0xd9cdb4)
 cloth_m, candle_m = mat("cloth", CONFIG["cloth"]), mat("candle", 0xfbf5e4)
@@ -871,6 +886,14 @@ def outline(n, grow, corner=0.07):
         res.append(a.lerp(b, (want - acc) / max(1e-9, (b - a).length)))
     return res
 
+
+for zc in window_z:  # свечи на подоконниках
+    for dz_, ch in ((-0.6, 0.17), (-0.47, 0.1), (0.55, 0.13)):
+        c = P(-w2 - 0.05, 0.903, zc + dz_)
+        decor.append(tube("DECOR", "candle", [c, c + Vector((0, 0, ch - 0.004)), c + Vector((0, 0, ch))], lambda t: 0.034 - 0.004 * max(0, t - 0.9) * 10, 12, candle_m))
+        decor.append(tube("DECOR", "wick", [c + Vector((0, 0, ch)), c + Vector((0.002, 0, ch + 0.016))], 0.0022, 4, black))
+        flames.append(c + Vector((0, 0, ch + 0.03)))
+        glow_points.append(flames[-1])
 
 for t in L["tables"]:
     M = Matrix.Translation(P(t["x"], 0, t["z"])) @ Matrix.Rotation(t["yaw"], 4, "Z")

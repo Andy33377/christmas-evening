@@ -1,0 +1,129 @@
+import * as THREE from "three";
+import { HALL, STAGE } from "@/lib/hall-layout";
+import { toWorld, VENUE } from "@/lib/venue";
+
+/**
+ * Стёкла зала. За окнами — зимний двор (public/models/yard.webp, картинка для настроения, а не съёмка с места)
+ * и падающий снег; в стёклах и экранах отражается сам зал. Отражение снимается один раз, после загрузки модели.
+ * Размеры окон повторяют windowed_wall() из scripts/blender/build_venue.py.
+ */
+const W = HALL.width / 100;
+const D = HALL.height / 100;
+const DEPTH = 0.2;
+const SILL = 0.9;
+const HEIGHT = 1.95;
+const RADIUS = 0.85;
+const CENTERS = [0, 1, 2, 3, 4].map((i) => i * 2.35 - 4.4);
+/** Откуда снято отражение: середина зала, чуть выше голов */
+const PROBE = new THREE.Vector3(0, 1.9, 0.6);
+
+const vertexShader = `varying vec3 wp; varying vec3 wn; varying vec2 pane;
+void main() {
+  vec4 w = modelMatrix * vec4(position, 1.);
+  wp = w.xyz; pane = position.xy; wn = normalize(mat3(modelMatrix) * vec3(0., 0., 1.));
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+
+const fragmentShader = `varying vec3 wp; varying vec3 wn; varying vec2 pane;
+uniform sampler2D yard; uniform samplerCube hall; uniform float time; uniform vec3 probe; uniform vec3 room;
+float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+/** Снег на плоскости в d метрах за стеклом */
+float flakes(vec3 eye, float d, float cell, float speed) {
+  vec3 q = wp + eye * (d / max(-eye.x, .05));
+  vec2 p = vec2(q.z + .12 * sin(time * .7 + q.y * 1.7 + d), q.y + time * speed) / cell;
+  vec2 id = floor(p);
+  vec2 at = fract(p) - .5 - (vec2(hash(id), hash(id + 7.3)) - .5) * .7;
+  float r = mix(.035, .1, hash(id + 3.1));
+  return (1. - smoothstep(r * .35, r, length(at))) * step(.35, hash(id + 1.7)) * (1. - smoothstep(6., 16., abs(q.z - wp.z)));
+}
+void main() {
+  vec3 eye = normalize(wp - cameraPosition);
+  vec3 col = vec3(.004, .005, .006);
+  #ifdef WINDOW
+  // двор стоит в 16 м за стеной: при движении он смещается, как настоящий
+  vec3 far = wp + eye * (16. / max(-eye.x, .05));
+  vec2 uv = vec2(.5 - far.z / 28., .42 + (far.y - 1.4) / 15.75);
+  col = texture2D(yard, vec2(uv.x, clamp(uv.y, .04, .97))).rgb * 1.25;
+  float snow = flakes(eye, .5, .3, .5) * .55 + flakes(eye, 2., .42, .62) * .7 + flakes(eye, 5., .7, .8) * .6;
+  col = mix(col, vec3(.75, .82, .95), min(snow, .85) * smoothstep(.0, .35, -eye.x));
+  // иней по краю стекла и снег на отливе
+  float edge = pane.y > ${(HEIGHT - RADIUS).toFixed(2)} ? ${RADIUS.toFixed(2)} - length(vec2(pane.x, pane.y - ${(HEIGHT - RADIUS).toFixed(2)})) : min(${RADIUS.toFixed(2)} - abs(pane.x), pane.y);
+  float grain = hash(floor(pane * 70.)) * .5 + hash(floor(pane * 23.)) * .5;
+  float frost = 1. - smoothstep(0., .1 + .12 * grain, edge);
+  col = mix(col, vec3(.5, .6, .78), frost * .4);
+  float drift = .06 + .025 * sin(pane.x * 5.) + .012 * sin(pane.x * 17.);
+  col = mix(col, vec3(.42, .52, .72), 1. - smoothstep(drift - .012, drift, pane.y));
+  #endif
+  // отражение с поправкой на размеры комнаты: предметы стоят на своих местах
+  vec3 r = reflect(eye, wn);
+  vec3 wall = (sign(r) * room + vec3(0., room.y, 0.) - wp) / (abs(r) + 1e-4) * sign(r);
+  vec3 hit = wp + r * min(min(wall.x, wall.y), wall.z);
+  vec3 seen = textureCube(hall, hit - probe).rgb;
+  float k = MIRROR + (1. - MIRROR) * pow(1. - clamp(dot(-eye, wn), 0., 1.), 5.);
+  gl_FragColor = vec4(col * (1. - k) + seen * k, 1.);
+  #include <colorspace_fragment>
+}`;
+
+export type Glazing = {
+  group: THREE.Group;
+  /** снять отражение зала; вызывать, когда модель уже на сцене */
+  capture(renderer: THREE.WebGLRenderer, scene: THREE.Scene): void;
+  /** время снегопада, с */
+  tick(seconds: number): void;
+  dispose(): void;
+};
+
+export function createGlazing(yard: THREE.Texture): Glazing {
+  yard.colorSpace = THREE.SRGBColorSpace;
+  yard.wrapS = THREE.MirroredRepeatWrapping;
+  const cube = new THREE.WebGLCubeRenderTarget(384, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  const uniforms = {
+    yard: { value: yard },
+    hall: { value: cube.texture },
+    time: { value: 0 },
+    probe: { value: PROBE },
+    room: { value: new THREE.Vector3(W / 2, VENUE.wallHeight / 2, D / 2) },
+  };
+  const material = (defines: Record<string, string>) => new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, defines, toneMapped: false });
+  const glass = material({ WINDOW: "", MIRROR: ".08" });
+  const screen = material({ MIRROR: ".07" });
+
+  const arch = new THREE.Shape();
+  arch.moveTo(-RADIUS, 0);
+  arch.lineTo(RADIUS, 0);
+  arch.lineTo(RADIUS, HEIGHT - RADIUS);
+  arch.absarc(0, HEIGHT - RADIUS, RADIUS, 0, Math.PI, false);
+  arch.lineTo(-RADIUS, 0);
+  const pane = new THREE.ShapeGeometry(arch, 24);
+  const tv = new THREE.PlaneGeometry(1.46, 0.8);
+
+  const group = new THREE.Group();
+  for (const z of CENTERS) {
+    const m = new THREE.Mesh(pane, glass);
+    m.position.set(-W / 2 - DEPTH + 0.012, SILL, z);
+    m.rotation.y = Math.PI / 2;
+    group.add(m);
+  }
+  const stage = toWorld(STAGE.x + STAGE.width / 2, STAGE.y);
+  for (const s of [-1, 1]) {
+    const m = new THREE.Mesh(tv, screen);
+    m.position.set(stage.x + s * 6.15, 2.36, stage.z + 0.104);
+    group.add(m);
+  }
+
+  return {
+    group,
+    capture(renderer, scene) {
+      group.visible = false;
+      const camera = new THREE.CubeCamera(0.1, 40, cube);
+      camera.position.copy(PROBE);
+      camera.update(renderer, scene);
+      group.visible = true;
+    },
+    tick: (s) => void (uniforms.time.value = s),
+    dispose() {
+      cube.dispose();
+      yard.dispose();
+    },
+  };
+}

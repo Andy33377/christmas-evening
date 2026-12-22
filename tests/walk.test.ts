@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import { SEATS, TABLES } from "@/lib/hall-layout";
+import { toWorld } from "@/lib/venue";
+import { floorAt, free, move, WALK_START, type Spot } from "@/lib/walk";
+
+const STEP = 0.1;
+/** Все точки, куда можно дойти от начала прогулки */
+function reachable() {
+  const key = (p: Spot) => `${Math.round(p.x / STEP)}:${Math.round(p.z / STEP)}`;
+  const seen = new Map([[key(WALK_START), WALK_START]]);
+  const queue = [WALK_START];
+  while (queue.length) {
+    const p = queue.pop()!;
+    for (const [dx, dz] of [[STEP, 0], [-STEP, 0], [0, STEP], [0, -STEP]]) {
+      const q = { x: p.x + dx, z: p.z + dz };
+      if (seen.has(key(q)) || !free(q) || Math.abs(floorAt(q) - floorAt(p)) > 0.25) continue;
+      seen.set(key(q), q);
+      queue.push(q);
+    }
+  }
+  return [...seen.values()];
+}
+
+describe("прогулка по залу", () => {
+  it("начинается на свободном месте", () => expect(free(WALK_START)).toBe(true));
+
+  it("сквозь столы, стулья и стены не пройти", () => {
+    for (const t of TABLES) expect(free(toWorld(t.x, t.y))).toBe(false);
+    for (const s of SEATS) expect(free(toWorld(s.x, s.y))).toBe(false);
+    let p: Spot = WALK_START;
+    for (let i = 0; i < 400; i++) {
+      p = move(p, Math.sin(i * 1.7) * 0.6, Math.cos(i * 2.3) * 0.6);
+      expect(free(p)).toBe(true);
+    }
+  });
+
+  it("можно подойти к каждому столу и подняться на сцену", () => {
+    const all = reachable();
+    for (const t of TABLES) {
+      const c = toWorld(t.x, t.y);
+      expect(Math.min(...all.map((p) => Math.hypot(p.x - c.x, p.z - c.z))), `стол ${t.number}`).toBeLessThan(2);
+    }
+    expect(all.some((p) => floorAt(p) === 0.4)).toBe(true);
+  });
+});

@@ -6,7 +6,7 @@
 |---|---|
 | Mini App | `src/app/mini-app.tsx`, `src/components/app/*` |
 | Зал 2D | `src/components/seat-map.tsx` |
-| Зал 3D | `hall-3d.tsx` (камера, жесты, вступление), `hall-scene.ts` (стулья, статусы, запасной зал), `venue-model.ts` (загрузка модели) |
+| Зал 3D | `hall-3d.tsx` (камера, жесты, вступление), `hall-scene.ts` (стулья, статусы, запасной зал), `venue-model.ts` (загрузка модели), `venue-windows.ts` (двор за окнами, снег, отражения), `walk-pad.tsx` и `src/lib/walk.ts` (прогулка: управление и столкновения) |
 | Админка | `src/app/admin/*`, API `src/app/api/admin/*` |
 | Рассадка | `src/lib/hall-layout.ts`, `src/lib/booking/*` |
 | Участники | `src/lib/guests/*`: разбор списка, импорт, привязка аккаунтов |

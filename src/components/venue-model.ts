@@ -24,6 +24,8 @@ export type VenueModel = {
   setting: THREE.BufferGeometry | null;
   settingFar: THREE.BufferGeometry | null;
   glass: THREE.BufferGeometry | null;
+  /** двор за окнами; null — картинка не загрузилась, остаются простые стёкла из модели */
+  yard: THREE.Texture | null;
 };
 
 const HASH = layoutHash();
@@ -43,6 +45,9 @@ export function glowTexture() {
   ctx.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(c);
 }
+
+/** Время для мерцания огоньков, с */
+export const twinkle = { value: 0 };
 
 /** Листья, ткань, балдахин — тонкие поверхности: их видно с обеих сторон. Стены — только изнутри. */
 const THIN = /^(DECOR|TOP|DETAILS|FOLIAGE)/;
@@ -93,6 +98,13 @@ const weaveBody = (channel: "r" | "g" | "b", size: number, k: number) => `diffus
 function flatten(root: THREE.Object3D, tiles: Tiles): THREE.MeshBasicMaterial[] {
   const made: THREE.MeshBasicMaterial[] = [];
   const points = new THREE.PointsMaterial({ map: glowTexture(), size: 0.085, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffdf9e, toneMapped: false });
+  points.onBeforeCompile = (sh) => {
+    sh.uniforms.time = twinkle;
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nuniform float time;\nvarying float glow;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nfloat phase = fract(sin(dot(position, vec3(12.99, 78.23, 37.72))) * 43758.5) * 6.283;\nglow = .84 + .16 * sin(time * (1.1 + phase * .35) + phase);");
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float glow;").replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.a *= glow;");
+  };
   const stray: THREE.Object3D[] = [];
   root.traverse((o) => {
     if (o instanceof THREE.Points) {
@@ -173,7 +185,7 @@ void main() {
 
 /** null — модель запечена под другую расстановку столов: показывать её нельзя. */
 export async function loadVenue(): Promise<VenueModel | null> {
-  const [root, tiles] = await Promise.all([load("venue"), loadTiles()]);
+  const [root, tiles, yard] = await Promise.all([load("venue"), loadTiles(), new THREE.TextureLoader().loadAsync(`/models/yard.webp?v=${HASH}`).catch(() => null)]);
   root.updateMatrixWorld(true);
   const chair = sample(root, "chair", 0.9);
   if (root.getObjectByName("FLOOR")?.userData.layout !== HASH || !chair) return null;
@@ -199,5 +211,5 @@ export async function loadVenue(): Promise<VenueModel | null> {
   root.getObjectByName("INNER")?.traverse((o) => o instanceof THREE.Mesh && inner.push(o.material));
   const garlands: THREE.Material[] = [];
   root.getObjectByName("FOLIAGE_TOP")?.traverse((o) => o instanceof THREE.Mesh && garlands.push(o.material));
-  return { root, chair, setting, settingFar, glass, weave: tiles.weave, inner, top: root.children.filter((o) => ["TOP", "LIGHTS_TOP"].includes(o.name)), garlands };
+  return { root, chair, setting, settingFar, glass, yard, weave: tiles.weave, inner, top: root.children.filter((o) => ["TOP", "LIGHTS_TOP"].includes(o.name)), garlands };
 }

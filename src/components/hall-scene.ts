@@ -3,7 +3,8 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { HALL, PILLARS, ROOMS, SEATS, SIZES, STAGE, TABLES } from "@/lib/hall-layout";
 import { chairYaw, toWorld, VENUE, settingPose } from "@/lib/venue";
 import type { SeatVisual } from "./seat-map";
-import { glassMaterial, glowTexture, type VenueModel } from "./venue-model";
+import { glassMaterial, glowTexture, twinkle, type VenueModel } from "./venue-model";
+import { createGlazing, type Glazing } from "./venue-windows";
 
 /**
  * Сцена зала. Стулья, номера столов и области нажатия строятся из hall-layout.ts, поэтому 3D всегда совпадает
@@ -361,6 +362,10 @@ export type HallScene = {
   setInside: (inside: boolean) => void;
   /** рядом с камерой приборы и бокалы подробные, дальше — простые тарелки: телефону легче */
   follow: (eye: THREE.Vector3, look: THREE.Vector3) => void;
+  /** снять отражение зала для стёкол; после этого вызвать setInside заново */
+  reflect: (renderer: THREE.WebGLRenderer) => void;
+  /** время снега за окнами и мерцания огоньков; false — оживлять нечего */
+  tick: (seconds: number) => boolean;
   /** невидимые увеличенные области нажатия; instanceId = индекс в SEATS */
   seatHits: THREE.InstancedMesh;
   tableHits: THREE.InstancedMesh;
@@ -451,8 +456,9 @@ export function createHallScene(): HallScene {
   const settings = SEATS.map(settingPose);
   let inner: THREE.Material[] = [];
   let garlands: THREE.Material[] = [];
+  let glazing: Glazing | null = null;
   const cutPlane = [new THREE.Plane(new THREE.Vector3(0, -1, 0), CUT)];
-  const wallOnly = [new THREE.Plane(new THREE.Vector3(1, 0, 0), 0.6 - W / 2)];
+  const wallOnly = [1, -1].map((s) => new THREE.Plane(new THREE.Vector3(s, 0, 0), 0.6 - W / 2));
 
   return {
     scene,
@@ -461,6 +467,7 @@ export function createHallScene(): HallScene {
       cuts = cutFaces();
       inner = m.inner;
       garlands = m.garlands;
+      for (const x of garlands) x.clipIntersection = true; // прячем только то, что далеко от обеих стен
       scene.add(m.root, cuts);
       chairs.geometry.dispose();
       chairs.geometry = m.chair;
@@ -474,7 +481,22 @@ export function createHallScene(): HallScene {
         scene.add(o);
       }
       laidFrom.set(Infinity, 0, 0);
+      if (m.yard) scene.add((glazing = createGlazing(m.yard)).group);
     },
+    reflect(renderer) {
+      if (!glazing) return;
+      const pinned = pin.visible;
+      pin.visible = false;
+      this.setInside(true);
+      glazing.capture(renderer, scene);
+      pin.visible = pinned;
+    },
+    tick(seconds) {
+      twinkle.value = seconds;
+      glazing?.tick(seconds);
+      return !!glazing;
+    },
+    // упрощённый зал окон не рисует
     useSimple() {
       scene.add(buildSimpleHall());
     },
@@ -514,6 +536,7 @@ export function createHallScene(): HallScene {
         hit.geometry.dispose();
         hit.dispose();
       }
+      glazing?.dispose();
       disposeTree(scene);
     },
   };
