@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { HALL, STAGE } from "@/lib/hall-layout";
-import { toWorld, VENUE } from "@/lib/venue";
+import { toWorld } from "@/lib/venue";
+import { HALL_GLSL, hallLight, PROBE } from "./shaders";
 
 /**
  * Стёкла зала. За окнами — зимний двор (public/models/yard.webp, картинка для настроения, а не съёмка с места)
@@ -8,14 +9,11 @@ import { toWorld, VENUE } from "@/lib/venue";
  * Размеры окон повторяют windowed_wall() из scripts/blender/build_venue.py.
  */
 const W = HALL.width / 100;
-const D = HALL.height / 100;
 const DEPTH = 0.2;
 const SILL = 0.9;
 const HEIGHT = 1.95;
 const RADIUS = 0.85;
 const CENTERS = [0, 1, 2, 3, 4].map((i) => i * 2.35 - 4.4);
-/** Откуда снято отражение: середина зала, чуть выше голов */
-const PROBE = new THREE.Vector3(0, 1.9, 0.6);
 
 const vertexShader = `varying vec3 wp; varying vec3 wn; varying vec2 pane;
 void main() {
@@ -25,7 +23,8 @@ void main() {
 }`;
 
 const fragmentShader = `varying vec3 wp; varying vec3 wn; varying vec2 pane;
-uniform sampler2D yard; uniform samplerCube hall; uniform float time; uniform vec3 probe; uniform vec3 room;
+uniform sampler2D yard; uniform float time;
+${HALL_GLSL}
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 /** Гладкий шум: без клеток, видных вплотную */
 float smoothNoise(vec2 p) {
@@ -65,10 +64,7 @@ void main() {
   col = mix(col, vec3(.42, .52, .72), 1. - smoothstep(drift - .012, drift, pane.y));
   #endif
   // отражение с поправкой на размеры комнаты: предметы стоят на своих местах
-  vec3 r = reflect(eye, wn);
-  vec3 wall = (sign(r) * room + vec3(0., room.y, 0.) - wp) / (abs(r) + 1e-4) * sign(r);
-  vec3 hit = wp + r * min(min(wall.x, wall.y), wall.z);
-  vec3 seen = textureCube(hall, hit - probe).rgb;
+  vec3 seen = seenFrom(wp, reflect(eye, wn), 0.);
   float k = MIRROR + (1. - MIRROR) * pow(1. - clamp(dot(-eye, wn), 0., 1.), 5.);
   gl_FragColor = vec4(col * (1. - k) + seen * k, 1.);
   #include <colorspace_fragment>
@@ -89,10 +85,8 @@ export function createGlazing(yard: THREE.Texture): Glazing {
   const cube = new THREE.WebGLCubeRenderTarget(384, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
   const uniforms = {
     yard: { value: yard },
-    hall: { value: cube.texture },
     time: { value: 0 },
-    probe: { value: PROBE },
-    room: { value: new THREE.Vector3(W / 2, VENUE.wallHeight / 2, D / 2) },
+    ...hallLight,
   };
   const material = (defines: Record<string, string>) => new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, defines, toneMapped: false });
   const glass = material({ WINDOW: "", MIRROR: ".08" });
@@ -125,13 +119,22 @@ export function createGlazing(yard: THREE.Texture): Glazing {
     group,
     capture(renderer, scene) {
       group.visible = false;
+      // пока зал снимается, сам в себе он не отражается
+      hallLight.hall.value = null;
+      hallLight.ready.value = 0;
       const camera = new THREE.CubeCamera(0.1, 40, cube);
       camera.position.copy(PROBE);
       camera.update(renderer, scene);
+      hallLight.hall.value = cube.texture;
+      hallLight.ready.value = 1;
       group.visible = true;
     },
     tick: (s) => void (uniforms.time.value = s),
     dispose() {
+      if (hallLight.hall.value === cube.texture) {
+        hallLight.hall.value = null;
+        hallLight.ready.value = 0;
+      }
       cube.dispose();
       yard.dispose();
     },

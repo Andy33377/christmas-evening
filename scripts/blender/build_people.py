@@ -29,7 +29,7 @@ PEOPLE = {
     "b": dict(sex="female", tall=0.5, skin="young_caucasian_female", tone=(238, 197, 174), hair="long01", color=(66, 45, 35), outfit="male_casualsuit02", knit="cream", skirt=(104, 34, 42), shoes="shoes03", brow="011", face={"head/head-oval": 0.7, "chin/chin-width-decr": 0.5, "nose/nose-scale-horiz-decr": 0.5, "nose/nose-point-up": 0.3, "mouth/mouth-lowerlip-volume-incr": 0.2}, eyes="brown", look=-22, hands="knees", walk=True),
     "c": dict(sex="male", tall=0.5, skin="young_caucasian_male2", tone=(230, 184, 158), hair="short04", color=(104, 78, 56), outfit="male_casualsuit02", knit="grey", trousers=(46, 48, 58), shoes="shoes04", brow="012", face={"head/head-oval": 0.4, "nose/nose-hump-decr": 0.4, "nose/nose-scale-horiz-decr": 0.3}, eyes="grey", look=-30, hands="one", beard=0.08),
     "d": dict(sex="female", tall=0.55, skin="young_caucasian_female2", tone=(236, 192, 168), hair="toigo_curled_under_bob", color=(96, 66, 46), outfit="male_casualsuit02", knit="fir", skirt=(60, 56, 60), shoes="shoes03", brow="010", face={"head/head-oval": 0.4, "chin/chin-width-decr": 0.5, "nose/nose-scale-horiz-decr": 0.5, "nose/nose-scale-vert-decr": 0.3}, eyes="brownlight", look=26, hands="clasp"),
-    "e": dict(sex="male", tall=0.52, skin="young_caucasian_male", tone=(214, 162, 130), hair="short02", color=(38, 31, 28), outfit="male_casualsuit05", shoes="shoes01", brow="004", face={"head/head-oval": 0.3, "nose/nose-scale-horiz-decr": 0.2}, eyes="darkbrown", look=10, hands="one", beard=0.85),
+    "e": dict(sex="male", tall=0.52, skin="young_caucasian_male", tone=(226, 180, 152), hair="short02", color=(38, 31, 28), outfit="male_casualsuit05", shoes="shoes01", brow="004", face={"head/head-oval": 0.3, "nose/nose-scale-horiz-decr": 0.2}, eyes="darkbrown", look=10, hands="one", beard=0.85),
     "f": dict(sex="female", tall=0.56, skin="young_caucasian_female", tone=(240, 200, 178), hair="ponytail01", color=(134, 98, 66), outfit="male_casualsuit02", knit="blue", skirt=(44, 54, 78), shoes="shoes03", brow="011", face={"head/head-oval": 0.6, "chin/chin-width-decr": 0.4, "nose/nose-point-up": 0.4, "nose/nose-scale-horiz-decr": 0.5}, eyes="blue", look=-12, hands="knees"),
 }
 # одежда скромная: у девушек свитер и юбка почти до пола, у парней рубашка или свитер и брюки; коротких и открытых вещей нет
@@ -561,11 +561,12 @@ def complexion(atlas, name, flat, index, tv, pos, v, p, under):
         zone = ease((line - Y) / 0.16) * ease((Y - chin[1] + 0.2) / 0.2)
         tache = ease((0.36 - X) / 0.12) * ease((mouth[1] + 0.2 - Y) / 0.06) * ease((Y - mouth[1] + 0.08) / 0.08) * front
         bare = ball(0, mouth[1] - 0.17, 0.13, 0.045) * 0.55  # под нижней губой реже
-        zone *= ease((0.86 - X) / 0.1)  # без ушей
+        zone *= ease((0.86 - X) / 0.1) * ease((Z - eye[2] + 1.15) / 0.25)  # без ушей и шеи сзади
         zone = np.maximum(zone * (1 - bare), tache) * (1 - np.clip(lips[..., 0] * 1.6, 0, 1))
         k = np.clip(zone * beard * (0.86 + 0.3 * noise), 0, 0.94)[..., None]
         skin = skin * (1 - k) + (root * 0.92 + 6) * (1 + 0.25 * noise[..., None]) * k
     side = np.maximum(ease((X - 0.42) / 0.16), 1 - front)  # лоб остаётся чистым, корни видны только на висках и затылке
+    side = side * ease((Y - mouth[1]) / 0.2)  # шея под стрижкой чистая
     k = (side * ease((place[..., 3] - 0.62) / 0.36) * np.clip(0.9 + 0.2 * noise, 0, 1))[..., None]
     skin = skin * (1 - k) + root * 0.8 * k
     img[y : y + h, x : x + w, :3] = np.where(have[..., None], skin, tone)
@@ -658,14 +659,14 @@ def character(p):
 
 
 # ---------- сборка сетки ----------
-LIMIT = {"walk": dict(outfit=11000, skirt=4000, hair=4500, shoes=1600, face=9000, hands=3000), "near": dict(outfit=4000, skirt=1500, hair=1700, shoes=450, face=4600, hands=1000), "far": dict(outfit=800, skirt=300, hair=420, shoes=90, face=460, hands=110)}
+LIMIT = {"walk": dict(outfit=11000, skirt=4000, hair=4500, shoes=1600, face=9000, hands=3000), "near": dict(outfit=4000, skirt=1500, hair=1700, shoes=450, face=4600, hands=1000), "far": dict(outfit=800, skirt=300, hair=420, shoes=90, face=1000, hands=110, eyes=60, brow=40)}
 
 
 def mesh_of(res, transform, detail_):
     """Все части одной сеткой: упрощение Decimate сохраняет развёртку и веса."""
     out, names = [], []
     for key, pos, skin, tv, uv, tu in res:
-        if detail_ == "far" and key in ("lash", "brow", "eyes"):
+        if detail_ == "far" and key == "lash":  # без глаз и бровей лица издали пугают
             continue
         used, index = np.unique(tv, return_inverse=True)
         co = transform(pos[used], skin[used])

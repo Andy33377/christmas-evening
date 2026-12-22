@@ -3,6 +3,7 @@ import { mergeVertices, toCreasedNormals } from "three/examples/jsm/utils/Buffer
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { STAGE } from "@/lib/hall-layout";
+import { HALL_GLSL, hallLight } from "./shaders";
 import { layoutHash, toWorld, VENUE } from "@/lib/venue";
 
 /**
@@ -69,12 +70,12 @@ async function loadTiles(): Promise<Tiles> {
 function detail(m: THREE.Material, key: string, tile: THREE.Texture, body: string) {
   m.customProgramCacheKey = () => key;
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.tile = { value: tile };
+    Object.assign(sh.uniforms, hallLight, { tile: { value: tile } });
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 wp;")
       .replace("#include <project_vertex>", "#include <project_vertex>\nwp = (modelMatrix * vec4(transformed, 1.)).xyz;");
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 wp;\nuniform sampler2D tile;")
+      .replace("#include <common>", "#include <common>\nvarying vec3 wp;\nuniform sampler2D tile;" + (body.includes("seenFrom") ? HALL_GLSL : ""))
       .replace("#include <color_fragment>", `#include <color_fragment>\n{\nvec3 wn = abs(normalize(cross(dFdx(wp), dFdy(wp))));\nvec2 flatUv = wn.y > .6 ? wp.xz : vec2(wp.x + wp.z, wp.y);\n${body}\n}`);
   };
 }
@@ -92,7 +93,13 @@ vec3 hit = wp + r * t;
 float soft = .25 + t * .09;
 float lit = (1. - smoothstep(3.4 - soft, 3.4 + soft, abs(hit.x - ${f(stage.x)}))) * smoothstep(.7 - soft, .7 + soft, hit.y) * (1. - smoothstep(3.2 - soft, 3.2 + soft, hit.y));
 float fres = .03 + .5 * pow(1. - r.y, 4.);
-diffuseColor.rgb += vec3(1., .74, .42) * lit * fres * step(r.z, 0.) * (.55 + plank.g);`;
+vec3 glow = vec3(1., .74, .42) * lit * fres * step(r.z, 0.) * (.55 + plank.g);
+// снимок зала в лаке: рядом с предметом чётче, вдали мягче; волокна дерева чуть ломают луч
+if (ready > .5) {
+  r = normalize(r + vec3(plank.g - plank.r * .72, 0., plank.b - plank.r * .45) * .12);
+  glow = seenFrom(wp, r, 1.6 + 2.2 * r.y) * (.07 + .62 * pow(1. - r.y, 3.)) * (.5 + plank.g);
+}
+diffuseColor.rgb += glow;`;
 
 const weaveBody = (channel: "r" | "g" | "b", size: number, k: number) => `diffuseColor.rgb *= 1. + (texture2D(tile, flatUv / ${f(size)}).${channel} - .5) * ${f(k)};`;
 
@@ -106,7 +113,7 @@ const GOLD_BODY = `
 vec3 gn = normalize(cross(dFdx(wp), dFdy(wp)));
 vec3 gr = reflect(normalize(wp - cameraPosition), gn);
 float band = smoothstep(-.2, .9, gr.y) * .75 + pow(max(gr.y, 0.), 8.) * .9 + pow(max(gr.z, 0.), 6.) * .5;
-diffuseColor.rgb = diffuseColor.rgb * (.5 + band) + vec3(1., .86, .55) * pow(max(gr.y, 0.), 24.) * .6;`;
+diffuseColor.rgb = diffuseColor.rgb * (.5 + band) + vec3(1., .86, .55) * pow(max(gr.y, 0.), 24.) * .6 + seenFrom(wp, gr, 1.5) * vec3(1., .76, .4) * .7;`;
 
 /** Заменить материалы экспорта на «цвет как есть»; точки превратить в огоньки. */
 function flatten(root: THREE.Object3D, tiles: Tiles): THREE.MeshBasicMaterial[] {
@@ -176,26 +183,31 @@ function sample(root: THREE.Object3D, name: string, crease: number): THREE.Buffe
 /** Стекло без преломления: прозрачное в лоб, светлое по краям, с тёплым бликом. */
 export function glassMaterial() {
   return new THREE.ShaderMaterial({
+    uniforms: { ...hallLight },
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
-    vertexShader: `varying vec3 n; varying vec3 e;
+    vertexShader: `varying vec3 n; varying vec3 e; varying vec3 wp;
 void main() {
   mat4 m = modelMatrix;
   #ifdef USE_INSTANCING
   m = m * instanceMatrix;
   #endif
   vec4 w = m * vec4(position, 1.);
-  n = mat3(m) * normal; e = cameraPosition - w.xyz;
+  n = mat3(m) * normal; e = cameraPosition - w.xyz; wp = w.xyz;
   gl_Position = projectionMatrix * viewMatrix * w;
 }`,
-    fragmentShader: `varying vec3 n; varying vec3 e;
+    fragmentShader: `varying vec3 n; varying vec3 e; varying vec3 wp;
+${HALL_GLSL}
 void main() {
   vec3 N = normalize(n), E = normalize(e);
   if (dot(N, E) < 0.) N = -N;
   float rim = pow(1. - dot(N, E), 2.4);
   float spark = pow(max(dot(N, normalize(E + normalize(vec3(.25, .8, -.55)))), 0.), 60.);
-  gl_FragColor = vec4(mix(vec3(.86, .9, .88), vec3(1., .93, .78), spark), .05 + .5 * rim + .8 * spark);
+  vec3 seen = seenFrom(wp, reflect(-E, N), 1.);
+  float shine = clamp(dot(seen, vec3(.33)) * (.12 + rim), 0., .7);
+  vec3 base = mix(vec3(.86, .9, .88), vec3(1., .93, .78), spark);
+  gl_FragColor = vec4(mix(base, min(seen * 1.4, vec3(1.)), ready * .45), .05 + .4 * rim + .8 * spark + shine);
   #include <colorspace_fragment>
 }`,
   });

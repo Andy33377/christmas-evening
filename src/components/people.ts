@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import type { Hero } from "@/lib/walk";
+import { living } from "./shaders";
 import { modelUrl } from "./venue-model";
 
 /**
@@ -22,6 +23,7 @@ function dress(old: THREE.Material): THREE.Material {
   const m = new THREE.MeshStandardMaterial({ map, vertexColors: true, side: THREE.DoubleSide, roughness: 0.78, metalness: 0 });
   if (transparent) Object.assign(m, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
   else Object.assign(m, { alphaTest: 0.4, alphaToCoverage: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor }); // пряди волос с мягким краем
+  living(m);
   return m;
 }
 

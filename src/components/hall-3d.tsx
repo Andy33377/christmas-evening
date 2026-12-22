@@ -278,6 +278,8 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       if (next === dpr) return;
       dpr = next;
       renderer.setPixelRatio(dpr);
+      // смена размера стирает холст: без этой строки на экране мелькнёт пустой кадр
+      if (cb.current.active) renderer.render(hall.scene, camera);
     };
     const invalidate = () => {
       if (!frame && cb.current.active) frame = requestAnimationFrame(render);

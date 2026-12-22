@@ -5,6 +5,7 @@ import { chairYaw, toWorld, VENUE, settingPose } from "@/lib/venue";
 import type { Avatar, Guest } from "./people";
 import type { SeatVisual } from "./seat-map";
 import { glassMaterial, glowTexture, twinkle, type VenueModel } from "./venue-model";
+import { createHaze } from "./shaders";
 import { createGlazing, type Glazing } from "./venue-windows";
 
 /**
@@ -352,7 +353,7 @@ function upholster(m: THREE.MeshStandardMaterial, weave: THREE.Texture) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.weave = { value: weave };
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 cloth;").replace("#include <begin_vertex>", "#include <begin_vertex>\ncloth = abs(normal.y) > .6 ? position.xz : position.xy + vec2(position.z, 0.);");
-    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 cloth;\nuniform sampler2D weave;").replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= 1. + (texture2D(weave, cloth / .24).g - .5) * .9;");
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 cloth;\nuniform sampler2D weave;").replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= 1. + (texture2D(weave, cloth / .24).g - .5) * .9;").replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n// ворс обивки светлеет к краю, гладкий каркас остаётся тёмным\nreflectedLight.indirectDiffuse += diffuseColor.rgb * pow(1. - clamp(dot(normalize(vViewPosition), normal), 0., 1.), 3.) * .5;");
   };
 }
 
@@ -521,6 +522,8 @@ export function createHallScene(): HallScene {
   let inner: THREE.Material[] = [];
   let garlands: THREE.Material[] = [];
   let glazing: Glazing | null = null;
+  const haze = createHaze();
+  haze.group.visible = false;
   const cutPlane = [new THREE.Plane(new THREE.Vector3(0, -1, 0), CUT)];
   const wallOnly = [1, -1].map((s) => new THREE.Plane(new THREE.Vector3(s, 0, 0), 0.6 - W / 2));
 
@@ -545,6 +548,7 @@ export function createHallScene(): HallScene {
         scene.add(o);
       }
       laidFrom.set(Infinity, 0, 0);
+      scene.add(haze.group);
       if (m.yard) scene.add((glazing = createGlazing(m.yard)).group);
     },
     reflect(renderer) {
@@ -552,12 +556,14 @@ export function createHallScene(): HallScene {
       const pinned = pin.visible;
       pin.visible = false;
       this.setInside(true);
+      haze.group.visible = false; // лучи в отражении легли бы пятнами
       glazing.capture(renderer, scene);
       pin.visible = pinned;
     },
     tick(seconds) {
       twinkle.value = seconds;
       glazing?.tick(seconds);
+      haze.tick(seconds);
       return !!glazing;
     },
     // упрощённый зал окон не рисует
@@ -589,6 +595,7 @@ export function createHallScene(): HallScene {
       if (cuts) cuts.visible = !inside;
       for (const x of inner) x.clippingPlanes = inside ? null : cutPlane;
       for (const x of garlands) x.clippingPlanes = inside ? null : wallOnly;
+      haze.group.visible = inside;
       halo.visible = !inside;
       labels.visible = !inside; // с места номер на столе только мешает
     },
@@ -636,6 +643,7 @@ export function createHallScene(): HallScene {
         hit.dispose();
       }
       glazing?.dispose();
+      haze.dispose();
       avatar?.dispose();
       key.dispose();
       disposeTree(scene);
