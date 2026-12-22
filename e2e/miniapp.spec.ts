@@ -69,7 +69,7 @@ test("статусы мест обновляются сами", async ({ page, r
   await openSeating(page, ME);
   await expect(page.getByText(/Свободно 156/)).toBeVisible();
   await request.post("/api/bookings", { headers: tma(304), data: { seatId: "T12-S01", firstName: "А", lastName: "Б" } });
-  await expect(page.getByText(/Свободно 179/)).toBeVisible({ timeout: 8000 });
+  await expect(page.getByText(/Свободно 155/)).toBeVisible({ timeout: 8000 });
 });
 
 test("масштабирование схемы", async ({ page }) => {
@@ -88,7 +88,7 @@ test("восстановление после временной потери с
   await expect(page.getByText("Нет соединения — статусы мест могут быть неактуальны")).toBeVisible({ timeout: 10000 });
   await request.post("/api/bookings", { headers: tma(305), data: { seatId: "T02-S02", firstName: "А", lastName: "Б" } });
   await context.setOffline(false);
-  await expect(page.getByText(/Свободно 179/)).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText(/Свободно 155/)).toBeVisible({ timeout: 10000 });
   await expect(page.getByText("Нет соединения — статусы мест могут быть неактуальны")).toHaveCount(0);
 });
 
