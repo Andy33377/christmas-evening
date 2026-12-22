@@ -252,6 +252,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine }: Props
                 </p>
                 {viewButton}
               </div>
+              {!canBook && <p className="text-[14px] leading-snug text-soft">{me.preview || data.state === "WAITING" ? "Занять место можно будет, когда организатор откроет рассадку." : "Бронирование закрыто."}</p>}
               {canBook && (
                 <>
                   <div className="grid grid-cols-2 gap-2">
@@ -259,7 +260,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine }: Props
                     <Input label="Фамилия" value={lastName} onChange={setLastName} autoComplete="family-name" />
                   </div>
                   <PrimaryButton type="submit" disabled={submitting || !firstName.trim() || !lastName.trim()}>
-                    {submitting ? "Бронируем…" : "Подтвердить бронирование"}
+                    {submitting ? "Занимаем…" : "Занять это место"}
                   </PrimaryButton>
                   <p className="text-center text-[12px] text-soft">После подтверждения место меняет только организатор</p>
                 </>

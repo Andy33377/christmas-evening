@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { prisma } from "@/lib/db";
 import { env } from "@/lib/env";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
 import { InitDataError, validateInitData, type TelegramUser } from "@/lib/telegram/init-data";
@@ -39,6 +40,17 @@ export async function getMembership(user: TelegramUser): Promise<MembershipResul
   const channelId = env.channelId;
   if (!channelId) return "preview";
   return checkChannelMembership(user.id, { botToken: env.botToken, channelId, apiBase: env.telegramApiBase });
+}
+
+/**
+ * Доступ к рассадке. "guest" — человек не из закрытого канала, но организатор разрешил занимать места всем
+ * (EventSettings.openToAll). Имена на местах гость не видит.
+ */
+export async function getSeatAccess(user: TelegramUser): Promise<MembershipResult | "preview" | "guest"> {
+  const membership = await getMembership(user);
+  if (membership === "member") return membership;
+  const settings = await prisma.eventSettings.findUnique({ where: { id: 1 }, select: { openToAll: true } });
+  return settings?.openToAll ? "guest" : membership;
 }
 
 /**

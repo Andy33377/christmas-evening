@@ -1,9 +1,9 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { HALL, PILLARS, ROOMS, SEATS, SIZES, STAGE, TABLES } from "@/lib/hall-layout";
-import { chairYaw, toWorld, VENUE } from "@/lib/venue";
+import { chairYaw, toWorld, VENUE, settingPose } from "@/lib/venue";
 import type { SeatVisual } from "./seat-map";
-import { glowTexture, type VenueModel } from "./venue-model";
+import { glassMaterial, glowTexture, type VenueModel } from "./venue-model";
 
 /**
  * Сцена зала. Стулья, номера столов и области нажатия строятся из hall-layout.ts, поэтому 3D всегда совпадает
@@ -121,6 +121,28 @@ function shadowTexture() {
   return new THREE.CanvasTexture(c);
 }
 
+/** «Студийный» шарик: блеск фарфора и латуни без настоящих отражений. */
+function studioTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const ctx = c.getContext("2d")!;
+  const g = ctx.createLinearGradient(0, 0, 0, 128);
+  g.addColorStop(0, "#fffaf0");
+  g.addColorStop(0.45, "#e2d6c0");
+  g.addColorStop(0.75, "#9c8a70");
+  g.addColorStop(1, "#5d5140");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  const spot = ctx.createRadialGradient(46, 34, 0, 46, 34, 26);
+  spot.addColorStop(0, "rgba(255,255,255,1)");
+  spot.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = spot;
+  ctx.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 const m4 = new THREE.Matrix4();
 const q = new THREE.Quaternion();
 const up = new THREE.Vector3(0, 1, 0);
@@ -139,6 +161,9 @@ function disposeTree(root: THREE.Object3D) {
     if (o instanceof THREE.InstancedMesh) o.dispose();
   });
 }
+
+/** Сколько приборов показываем подробно */
+const NEAR = 56;
 
 /** Высота разреза колонн и комнат при взгляде сверху, м */
 const CUT = 1.05;
@@ -316,6 +341,16 @@ function buildSimpleHall(): THREE.Group {
   return scene;
 }
 
+/** Плетение обивки по форме стула: сиденье сверху, спинка спереди. Каркас (тёмные вершины) остаётся гладким. */
+function upholster(m: THREE.MeshStandardMaterial, weave: THREE.Texture) {
+  m.customProgramCacheKey = () => "chair";
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.weave = { value: weave };
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 cloth;").replace("#include <begin_vertex>", "#include <begin_vertex>\ncloth = abs(normal.y) > .6 ? position.xz : position.xy + vec2(position.z, 0.);");
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 cloth;\nuniform sampler2D weave;").replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= 1. + (texture2D(weave, cloth / .24).g - .5) * .9;");
+  };
+}
+
 export type HallScene = {
   scene: THREE.Scene;
   /** поставить запечённый зал */
@@ -324,6 +359,8 @@ export type HallScene = {
   useSimple: () => void;
   /** камера под потолком: показать потолок, фермы, балдахин и полную высоту колонн — сверху они мешают */
   setInside: (inside: boolean) => void;
+  /** рядом с камерой приборы и бокалы подробные, дальше — простые тарелки: телефону легче */
+  follow: (eye: THREE.Vector3, look: THREE.Vector3) => void;
   /** невидимые увеличенные области нажатия; instanceId = индекс в SEATS */
   seatHits: THREE.InstancedMesh;
   tableHits: THREE.InstancedMesh;
@@ -353,8 +390,8 @@ export function createHallScene(): HallScene {
     const p = toWorld(t.x, t.y);
     const yaw = (-t.rotation * Math.PI) / 180;
     place(tableHits, i, p.x, 0, p.z, yaw);
-    const label = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.46).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: numberTexture(t.number), transparent: true, depthWrite: false }));
-    label.position.set(p.x + Math.cos(yaw) * 0.4, th + 0.045, p.z - Math.sin(yaw) * 0.4);
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.36).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: numberTexture(t.number), transparent: true, depthWrite: false }));
+    label.position.set(p.x + Math.sin(yaw) * 0.3, th + 0.045, p.z + Math.cos(yaw) * 0.3); // между гирляндой и приборами
     labels.add(label);
   });
 
@@ -409,6 +446,9 @@ export function createHallScene(): HallScene {
 
   let top: THREE.Object3D[] = [];
   let cuts: THREE.Object3D | null = null;
+  let laid: Record<"near" | "far" | "glass", THREE.InstancedMesh> | null = null;
+  const laidFrom = new THREE.Vector3();
+  const settings = SEATS.map(settingPose);
   let inner: THREE.Material[] = [];
   const cutPlane = [new THREE.Plane(new THREE.Vector3(0, -1, 0), CUT)];
 
@@ -422,10 +462,37 @@ export function createHallScene(): HallScene {
       chairs.geometry.dispose();
       chairs.geometry = m.chair;
       chairMat.vertexColors = true; // чёрный каркас задан цветом вершин
+      upholster(chairMat, m.weave);
       chairMat.needsUpdate = true;
+      const china = new THREE.MeshMatcapMaterial({ matcap: studioTexture(), vertexColors: true, side: THREE.DoubleSide, toneMapped: false });
+      if (m.setting && m.settingFar && m.glass) laid = { near: new THREE.InstancedMesh(m.setting, china, NEAR), far: new THREE.InstancedMesh(m.settingFar, china, SEATS.length), glass: new THREE.InstancedMesh(m.glass, glassMaterial(), NEAR) };
+      for (const o of laid ? Object.values(laid) : []) {
+        o.frustumCulled = false; // состав меняется вместе с камерой
+        scene.add(o);
+      }
+      laidFrom.set(Infinity, 0, 0);
     },
     useSimple() {
       scene.add(buildSimpleHall());
+    },
+    follow(eye, look) {
+      // точка внимания: у близкой камеры — стол перед ней, у далёкой — ничего подробного
+      if (!laid || eye.distanceToSquared(laidFrom) < 0.16) return;
+      laidFrom.copy(eye);
+      const close = eye.distanceTo(look) < 14;
+      const order = settings.map((p, i) => ({ i, d: Math.hypot(p.x - (eye.y > 2 ? look.x : eye.x), p.z - (eye.y > 2 ? look.z : eye.z)) })).sort((a, b) => a.d - b.d);
+      const near = close ? NEAR : 0;
+      order.forEach(({ i }, n) => {
+        const p = settings[i];
+        const at = (o: THREE.InstancedMesh, k: number) => place(o, k, p.x, th + 0.026, p.z, p.yaw);
+        if (n < near) {
+          at(laid!.near, n);
+          at(laid!.glass, n);
+        } else at(laid!.far, n - near);
+      });
+      laid.near.count = laid.glass.count = near;
+      laid.far.count = settings.length - near;
+      for (const o of Object.values(laid)) o.instanceMatrix.needsUpdate = true;
     },
     setInside(inside) {
       for (const o of top) o.visible = inside;

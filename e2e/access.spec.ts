@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { E2E } from "./env";
-import { openMiniApp, openSeating, resetDb, sql, tma } from "./helpers";
+import { adminLogin, openMiniApp, openSeating, pickSeat, resetDb, sql, tma } from "./helpers";
 
 test.beforeEach(() => resetDb("OPEN"));
 
@@ -46,6 +46,24 @@ test("имена видны только участникам канала и т
   expect(body).not.toContain("201"); // Telegram ID того, кто сидит
 
   // посторонний по пересланной ссылке схему с именами не получает
+  expect((await request.get("/api/seats", { headers: tma(E2E.outsiderId) })).status()).toBe(403);
+});
+
+test("организатор разрешил занимать места всем: гость без канала садится, но чужих имён не видит", async ({ page, request }) => {
+  await request.post("/api/bookings", { headers: tma(201), data: { seatId: "T01-S01", firstName: "Мария", lastName: "Смирнова" } });
+  await adminLogin(request);
+  expect((await request.patch("/api/admin/state", { data: { openToAll: true } })).ok()).toBe(true);
+  await sql(`UPDATE "EventSettings" SET "showNames"=true`);
+
+  await openSeating(page, E2E.outsiderId, { first: "Гость", last: "Новый" });
+  await pickSeat(page, "T06-S02");
+  await page.getByRole("button", { name: "Занять это место" }).click();
+  await expect(page.getByText("Ваше место")).toBeVisible();
+  const map = await request.get("/api/seats", { headers: tma(E2E.outsiderId) });
+  expect(await map.text()).not.toContain("Смирнова");
+
+  // переключатель выключили: новых гостей снова не пускает
+  await request.patch("/api/admin/state", { data: { openToAll: false } });
   expect((await request.get("/api/seats", { headers: tma(E2E.outsiderId) })).status()).toBe(403);
 });
 

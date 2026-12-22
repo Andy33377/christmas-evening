@@ -22,10 +22,11 @@ from mathutils import Matrix, Vector
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT = os.path.join(ROOT, "assets", "venue")
 QUICK = "--quick" in sys.argv  # быстрая проверка: мало лучей, маленькие текстуры
+NO_PICTURES = "--model" in sys.argv  # только модель, без картинок
 L = json.load(open(os.path.join(OUT, "venue-layout.json"), encoding="utf-8"))
 
 CONFIG = {
-    "floor": 0xc19662, "wall_back": 0x55565e, "wall": 0xe4dfd4, "ceiling": 0xeeeae2, "pillar": 0xf0ede6, "room": 0xd8d2c6,
+    "floor": 0xb48a5c, "wall_back": 0x55565e, "wall": 0xe4dfd4, "ceiling": 0xeeeae2, "pillar": 0xf0ede6, "room": 0xd8d2c6,
     "carpet": 0x8d8b88, "carpet_edge": 0x5f5e5f, "tulle": 0xfaf3e6,
     "cloth": 0xf4efe3, "beam": (0.5, 0.3),  # ширина и высота балок над колоннами
     # x от центра сцены, расстояние от задней стены, высота (м)
@@ -171,40 +172,24 @@ W, D, H = L["hall"]["w"], L["hall"]["d"], L["hall"]["h"]
 w2, d2 = W / 2, D / 2
 
 
-def floor_material():
-    """Доски: слегка разный тон и тонкие швы."""
-    m = mat("floor", CONFIG["floor"])
+def image_material(name, path, color, scale=None):
+    """Картинка из textures.py: по координатам пола (scale — размер плитки, м) или по развёртке."""
+    m = mat(name, color)
     nt = m.node_tree
-    N, K = nt.nodes, nt.links
-    tc = N.new("ShaderNodeTexCoord")
-    br = N.new("ShaderNodeTexBrick")
-    br.inputs["Scale"].default_value = 1
-    br.inputs["Brick Width"].default_value = 1.9
-    br.inputs["Row Height"].default_value = 0.075
-    br.inputs["Mortar Size"].default_value = 0.0025
-    c = lin(CONFIG["floor"])
-    br.inputs["Color1"].default_value = tuple(v * 0.86 for v in c[:3]) + (1,)
-    br.inputs["Color2"].default_value = tuple(min(1, v * 1.12) for v in c[:3]) + (1,)
-    br.inputs["Mortar"].default_value = tuple(v * 0.45 for v in c[:3]) + (1,)
-    noise = N.new("ShaderNodeTexNoise")
-    stretch = N.new("ShaderNodeMapping")
-    stretch.inputs["Scale"].default_value = (1.2, 16, 1)
-    noise.inputs["Scale"].default_value = 2.5
-    ramp = N.new("ShaderNodeMapRange")
-    ramp.inputs["To Min"].default_value, ramp.inputs["To Max"].default_value = 0.78, 1.18
-    mul = N.new("ShaderNodeVectorMath")
-    mul.operation = "SCALE"
-    turn = N.new("ShaderNodeMapping")  # доски идут к сцене
-    turn.inputs["Rotation"].default_value = (0, 0, math.pi / 2)
-    K.new(tc.outputs["Object"], turn.inputs["Vector"])
-    K.new(turn.outputs["Vector"], br.inputs["Vector"])
-    K.new(turn.outputs["Vector"], stretch.inputs["Vector"])
-    K.new(stretch.outputs["Vector"], noise.inputs["Vector"])
-    K.new(noise.outputs[0], ramp.inputs["Value"])
-    K.new(br.outputs["Color"], mul.inputs[0])
-    K.new(ramp.outputs["Result"], mul.inputs["Scale"])
-    K.new(mul.outputs[0], N["Principled BSDF"].inputs["Base Color"])
-    return m
+    img = nt.nodes.new("ShaderNodeTexImage")
+    img.image = bpy.data.images.load(os.path.join(ROOT, *path))
+    if scale:
+        tc, mp = nt.nodes.new("ShaderNodeTexCoord"), nt.nodes.new("ShaderNodeMapping")
+        mp.inputs["Scale"].default_value = (1 / scale[0], 1 / scale[1], 1)
+        nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
+        nt.links.new(mp.outputs[0], img.inputs["Vector"])
+    nt.links.new(img.outputs["Color"], nt.nodes["Principled BSDF"].inputs["Base Color"])
+    return m, img
+
+
+def floor_material():
+    """Дубовые доски идут к сцене. В модель пол попадает как карта света, доски рисует приложение: вблизи они чёткие."""
+    return image_material("floor", ("public", "models", "wood.webp"), CONFIG["floor"], (1.2, 2.4))[0]
 
 
 floor = plane("FLOOR", "floor", [P(-w2, 0, d2), P(w2, 0, d2), P(w2, 0, -d2), P(-w2, 0, -d2)], floor_material())
@@ -280,6 +265,8 @@ def windowed_wall():
 
 windowed_wall()
 room.append(box("WALLS", "door_in", 0.86, 2.02, 0.05, -7.62, 1.01, -d2 + 0.03, mat("door_in", 0x70757a), 0.01))
+for name_, w_, d_, x_, z_ in (("n", W, 0.018, 0, -d2 + 0.009), ("s", W, 0.018, 0, d2 - 0.009), ("e", 0.018, D, w2 - 0.009, 0), ("w", 0.018, D, -w2 + 0.009, 0)):
+    room.append(box("WALLS", "skirting_" + name_, w_, 0.09, d_, x_, 0.045, z_, white, 0.004))
 # Всё, что под потолком, — отдельный объект: приложение показывает его, только когда камера внутри зала
 top = [plane("ROOF", "ceiling", [P(-w2, H, -d2), P(w2, H, -d2), P(w2, H, d2), P(-w2, H, d2)], ceil_m)]
 inner = []  # колонны и комнаты: при виде сверху приложение срезает их, чтобы они не закрывали столы
@@ -451,6 +438,43 @@ for x in (-4.3, -1.75, 1.75, 4.1):
     v = [P(sx + x + s * 0.3, low + y, sz + sd / 2 - 0.42 + z) for s in (-1, 1) for y, z in ((0, -0.22), (0, 0.2), (0.12, 0.2), (0.4, -0.12), (0.4, -0.22))]
     props.append(recalc(add("STAGE", "monitor", v, [(0, 1, 2, 3, 4), (9, 8, 7, 6, 5)] + [(i, (i + 1) % 5, 5 + (i + 1) % 5, 5 + i) for i in range(5)], black)))
 
+# ноты на пюпитре рояля
+props.append(box("STAGE", "music", 0.42, 0.26, 0.012, px, low + 1.14, pz + 0.55, white, 0.003))
+chrome = mat("chrome", 0x6d7174)
+
+
+def mic_stand(x, z, y0, h_, lean):
+    """Микрофонная стойка: тренога, штанга и наклонный «журавль», как на фотографии."""
+    for k in range(3):
+        a = 2 * math.pi * k / 3 + 0.4
+        props.append(tube("STAGE", "mic_foot", [P(x, y0 + 0.1, z), P(x + 0.26 * math.cos(a), y0 + 0.01, z + 0.26 * math.sin(a))], 0.008, 5, black))
+    props.append(tube("STAGE", "mic_pole", [P(x, y0 + 0.05, z), P(x, y0 + h_, z)], 0.0095, 6, black))
+    props.append(tube("STAGE", "mic_boom", [P(x - lean * 0.35, y0 + h_ - 0.05, z - 0.04), P(x + lean, y0 + h_ + 0.16, z + 0.1)], 0.0075, 5, black))
+    props.append(tube("STAGE", "mic", [P(x + lean, y0 + h_ + 0.16, z + 0.1), P(x + lean * 1.25, y0 + h_ + 0.2, z + 0.13)], lambda t: 0.013 + 0.014 * t, 8, chrome))
+
+
+mic_stand(sx - 4.55, sz + 1.75, low, 1.25, 0.3)
+mic_stand(sx - 2.05, sz + 1.55, low, 1.2, -0.28)
+mic_stand(sx + 2.0, sz + 1.5, low, 1.2, 0.28)
+# деревянный стол с книгами справа
+oak = mat("oak_table", 0xb5702f)
+qx, qz = sx + 4.35, sz + 0.55
+props.append(box("STAGE", "side_table", 1.0, 0.045, 0.62, qx, low + 0.74, qz, oak, 0.008))
+props.append(box("STAGE", "side_apron", 0.9, 0.08, 0.52, qx, low + 0.68, qz, oak))
+for x in (-0.45, 0.45):
+    for z in (-0.26, 0.26):
+        props.append(box("STAGE", "side_leg", 0.06, 0.72, 0.06, qx + x, low + 0.36, qz + z, oak, 0.005))
+props.append(box("STAGE", "book", 0.3, 0.035, 0.22, qx - 0.12, low + 0.78, qz + 0.04, white, 0.006, 0.15))
+props.append(box("STAGE", "book", 0.25, 0.03, 0.19, qx + 0.24, low + 0.778, qz + 0.02, mat("book_red", 0x9c2738), 0.006, -0.2))
+# прозрачная кафедра: в приложении рисуется тем же стеклом, что и бокалы
+lx, lz, acrylic = sx, sz + sd / 2 - 0.42, []
+acr_m = mat("acrylic", 0xdfe8ea)
+for s_ in (-1, 1):
+    acrylic.append(grid("STAGE", "lectern_side", 2, 12, lambda u, v, s_=s_: P(lx + s_ * (0.19 + 0.1 * (2 * v - 1) ** 2 + 0.05 * v), low + 0.02 + v * 1.0, lz + (u - 0.5) * (0.26 + 0.08 * v)), acr_m))
+acrylic.append(grid("STAGE", "lectern_front", 6, 12, lambda u, v: P(lx + (u - 0.5) * 2 * (0.19 + 0.1 * (2 * (0.45 + 0.55 * v) - 1) ** 2 + 0.05 * (0.45 + 0.55 * v)), low + 0.02 + (0.45 + 0.55 * v), lz + 0.15 + 0.03 * v), acr_m))
+acrylic.append(box("STAGE", "lectern_top", 0.66, 0.014, 0.42, lx, low + 1.06, lz, acr_m, 0.004))
+acrylic.append(box("STAGE", "lectern_base", 0.6, 0.02, 0.4, lx, low + 0.012, lz, acr_m, 0.004))
+
 
 def truss(x0, x1, y, z, depth=0.28):
     """Чёрная ферма: четыре трубы и раскосы."""
@@ -466,8 +490,15 @@ def truss(x0, x1, y, z, depth=0.28):
 
 def par(x, y, z, aim=0.35):
     """Прожектор под фермой, смотрит на сцену."""
-    top.append(tube("LIGHTING", "par", [P(x, y - 0.12, z + 0.14), P(x, y - 0.12 - 0.3 * aim, z - 0.2)], lambda t: 0.1 + 0.035 * t, 14, black))
-    top.append(box("LIGHTING", "yoke", 0.3, 0.02, 0.03, x, y - 0.01, z, black))
+    a, b = Vector(P(x, y - 0.1, z + 0.13)), Vector(P(x, y - 0.12 - 0.3 * aim, z - 0.2))
+    d = (b - a).normalized()
+    top.append(tube("LIGHTING", "par", [a, a + d * 0.04, a + d * 0.24], lambda t: 0.055 + 0.055 * min(1, t * 2), 18, black))
+    top.append(tube("LIGHTING", "par_ring", [b - d * 0.1, b - d * 0.02], 0.122, 18, mat("speaker", 0x2b2d30)))
+    top.append(tube("LIGHTING", "par_lens", [b - d * 0.025, b - d * 0.015], 0.102, 18, mat("lens", 0x9a8f78)))
+    mid = a.lerp(b, 0.5)
+    for s_ in (-1, 1):
+        top.append(tube("LIGHTING", "yoke", [mid + Vector((s_ * 0.13, 0, 0)), P(x + s_ * 0.13, y + 0.02, z), P(x, y + 0.03, z)], 0.01, 5, black))
+    top.append(tube("LIGHTING", "clamp", [P(x, y + 0.02, z), P(x, y + 0.28, z)], 0.016, 6, black))
 
 
 front = sz + sd / 2
@@ -593,9 +624,9 @@ decor.append(grid("DECOR", "crown", 64, 4, crown, gold))
 decor.append(tube("DECOR", "crown_ring", [P(kx + CR * math.cos(a), cy + 0.012, kz + CR * math.sin(a)) for a in (2 * math.pi * i / 32 for i in range(32))], 0.014, 6, gold, closed=True))
 
 
-def ball(name, p, r, material):
+def ball(name, p, r, material, detail=1):
     bm = bmesh.new()
-    bmesh.ops.create_icosphere(bm, subdivisions=1, radius=r)
+    bmesh.ops.create_icosphere(bm, subdivisions=detail, radius=r)
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
     bm.free()
@@ -616,7 +647,50 @@ hill = lambda u: 0.075 + 0.035 * math.sin(u * 31) + 0.025 * math.sin(u * 77 + 1)
 decor.append(grid("DECOR", "snow", 150, 12, lambda u, v: P(
     cx + (u - 0.5) * (UP["w"] - 0.25), sh + 0.004 + hill(u) * math.sin(math.pi * v) ** 0.7 * (0.75 + 0.25 * math.sin(u * 190 + v * 23)), back + UP["d"] - 0.1 - v * (0.62 + 0.14 * math.sin(u * 23))), snow))
 
-needle = [mat("needle_a", 0x35694a), mat("needle_b", 0x2b573a), mat("needle_c", 0x4a8058)]
+sprig_m, sprig_img = image_material("sprig", ("assets", "venue", "sprig.png"), 0x35694a)
+sprig_img.image.alpha_mode = "CHANNEL_PACKED"  # иначе на прозрачных краях цвет чёрный, и свет туда не запекается
+_nt = sprig_m.node_tree  # тень от ветки — по её форме; сама точка запекания считается непрозрачной
+_lp, _tr, _mx, _sub, _any, _mul = (_nt.nodes.new(f"ShaderNode{k}") for k in ("LightPath", "BsdfTransparent", "MixShader", "Math", "Math", "Math"))
+_sub.operation, _any.operation, _mul.operation = "SUBTRACT", "MAXIMUM", "MULTIPLY"
+_sub.inputs[0].default_value = 1
+_nt.links.new(sprig_img.outputs["Alpha"], _sub.inputs[1])
+_nt.links.new(_lp.outputs["Ray Depth"], _any.inputs[0])
+_nt.links.new(_lp.outputs["Is Shadow Ray"], _any.inputs[1])
+_nt.links.new(_any.outputs[0], _mul.inputs[0])
+_mul.use_clamp = True
+_nt.links.new(_sub.outputs[0], _mul.inputs[1])
+_nt.links.new(_mul.outputs[0], _mx.inputs[0])
+_nt.links.new(_nt.nodes["Principled BSDF"].outputs[0], _mx.inputs[1])
+_nt.links.new(_tr.outputs[0], _mx.inputs[2])
+_nt.links.new(_mx.outputs[0], _nt.nodes["Material Output"].inputs[0])
+foliage = []
+
+
+class Sprigs:
+    """Ветки-карточки: гнутая полоска с картинкой ветки. Собираются в одну сетку."""
+
+    def __init__(self):
+        self.v, self.f, self.uv = [], [], []
+
+    def add(self, base, direction, side, length, width, droop=0.0, parts=3):
+        i0 = len(self.v)
+        for k in range(parts + 1):
+            t = k / parts
+            c = base + direction * (length * t) - Vector((0, 0, droop * t * t))
+            for s_ in (-1, 1):
+                self.v.append(c + side * (s_ * width / 2))
+                self.uv.append(((s_ + 1) / 2, t))
+        for k in range(parts):
+            a = i0 + k * 2
+            self.f.append((a, a + 1, a + 3, a + 2))
+
+    def build(self, col, name):
+        o = add(col, name, self.v, self.f, sprig_m)
+        layer = o.data.uv_layers.new(name="leaf")
+        for l in o.data.loops:
+            layer.data[l.index].uv = self.uv[l.vertex_index]
+        foliage.append(o)
+        return o
 
 
 def tree(x, z, total):
@@ -625,39 +699,30 @@ def tree(x, z, total):
     decor.append(tube("DECOR", "trunk", [P(x, sh, z), P(x, sh + base + height * 0.92, z)], lambda t: 0.05 * k * (1 - 0.8 * t), 8, wood))
     core = grid("DECOR", "tree_core", 20, 6, lambda u, v: P(x + math.cos(2 * math.pi * u) * 0.5 * k * (1 - v), sh + base + height * 0.94 * v, z + math.sin(2 * math.pi * u) * 0.5 * k * (1 - v)), mat("tree_core", 0x1b3a26))
     decor.append(core)
-    tiers = 28
-    verts, faces, mats = [], [], []
+    tiers = max(14, round(24 * k ** 0.5))
+    sp = Sprigs()
     for t in range(tiers):
         f = t / (tiers - 1)
-        y = sh + base + height * f
-        reach = (0.84 * (1 - f) ** 0.95 + 0.05) * k
-        n = max(6, round(24 * (1 - f) + 6))
+        y = sh + base + height * (0.02 + 0.93 * f)
+        reach = (0.86 * (1 - f) ** 0.9 + 0.09) * k
+        n = max(5, round(15 * (1 - f) + 5))
         for b in range(n):
-            a = 2 * math.pi * (b + 0.5 * (t % 2)) / n + rng.uniform(-0.16, 0.16)
-            r = reach * rng.uniform(0.72, 1.12)
-            droop = r * rng.uniform(0.12, 0.34)
-            ca, sa = math.cos(a), math.sin(a)
-            q = lambda rr, side, dy: P(x + ca * rr - sa * side, y + dy, z + sa * rr + ca * side)
-            # лапа: ветка с короткими боковыми побегами
-            for j in range(5):
-                u0, u1 = 0.12 + j * 0.17, 0.12 + j * 0.17 + 0.24
-                span = r * (0.34 - 0.05 * j) * rng.uniform(0.8, 1.2)
-                y0, y1 = -droop * u0 * u0 + 0.05 * k, -droop * u1 * u1 + 0.05 * k
-                i0 = len(verts)
-                verts += [q(r * u0, 0, y0), q(r * (u1 + 0.05), span, y1 - 0.1 * span), q(r * (u0 + 0.16), 0.02 * k, y0 - 0.02 * k), q(r * (u1 + 0.05), -span, y1 - 0.1 * span), q(r * (u0 + 0.16), -0.02 * k, y0 - 0.02 * k)]
-                faces += [(i0, i0 + 1, i0 + 2), (i0, i0 + 4, i0 + 3)]
-                mats += [rng.randrange(3)] * 2
-            i0 = len(verts)
-            verts += [q(r * 0.7, 0.035 * k, -droop * 0.5 + 0.05 * k), q(r * 1.04, 0, -droop + 0.06 * k), q(r * 0.7, -0.035 * k, -droop * 0.5 + 0.05 * k)]
-            faces.append((i0, i0 + 1, i0 + 2))
-            mats.append(2)
-            if rng.random() < 0.5 and f < 0.98:
-                glow_points.append(q(r * rng.uniform(0.7, 1.0), 0, -droop * 0.6 + 0.09 * k))
-    o = add("DECOR", "tree", verts, faces, needle[0])
-    o.data.materials.append(needle[1])
-    o.data.materials.append(needle[2])
-    o.data.polygons.foreach_set("material_index", mats)
-    decor.append(o)
+            a = 2 * math.pi * (b + 0.5 * (t % 2)) / n + rng.uniform(-0.2, 0.2)
+            r_ = reach * rng.uniform(0.82, 1.14)
+            rise = 0.55 * f - 0.12 + rng.uniform(-0.08, 0.08)  # внизу лапы опущены, у верхушки тянутся вверх
+            out = P(math.cos(a), rise, math.sin(a)).normalized()
+            flat = P(-math.sin(a), 0, math.cos(a))
+            lift = out.cross(flat).normalized()
+            for roll in (rng.uniform(0.35, 0.6), -rng.uniform(0.35, 0.6)):
+                sp.add(P(x, y, z) + out * r_ * 0.06, out, (flat * math.cos(roll) + lift * math.sin(roll)).normalized(), r_, r_ * 0.62, r_ * rng.uniform(0.1, 0.24))
+            if rng.random() < 0.6 and f < 0.98:
+                u = rng.uniform(0.6, 0.98)
+                glow_points.append(P(x, y, z) + out * r_ * u + Vector((0, 0, 0.03 * k - r_ * 0.16 * u * u)))
+            if rng.random() < 0.14 and f < 0.9:
+                ball("bauble", P(x, y - 0.05 * k, z) + out * r_ * 0.86 - Vector((0, 0, r_ * 0.13)), 0.034 * k ** 0.5, rng.choice((gold, mat("bauble_ivory", 0xf2e7cf), mat("bauble_red", 0x9c3234))), 2)
+    for a in (0, 1.05, 2.1):
+        sp.add(P(x, sh + base + height * 0.9, z), Vector((0, 0, 1)), P(math.cos(a), 0, math.sin(a)), 0.16 * total, 0.08 * total)
+    sp.build("DECOR", "tree")
 
 
 for tx, tz, k in CONFIG["trees"]:
@@ -675,7 +740,7 @@ for tx, tz, k in CONFIG["trees"]:
 runner_m = mat("runner", 0xd9cdb4)
 cloth_m, candle_m = mat("cloth", CONFIG["cloth"]), mat("candle", 0xfbf5e4)
 TW, TD, TH = L["table"]["w"], L["table"]["d"], L["table"]["h"]
-tables, garlands, flames = [], [], []
+tables, flames = [], []
 
 
 def outline(n, grow, corner=0.07):
@@ -700,12 +765,12 @@ def outline(n, grow, corner=0.07):
 
 for t in L["tables"]:
     M = Matrix.Translation(P(t["x"], 0, t["z"])) @ Matrix.Rotation(t["yaw"], 4, "Z")
-    n, drop = 128, 0.3
+    n, drop = 160, 0.42
     verts, faces = [], []
-    rings = [(-0.02, TH + 0.025, 0), (-0.002, TH + 0.018, 0), (0.004, TH - 0.02, 0.1), (0.012, TH - drop * 0.5, 0.6), (0.02, TH - drop, 1)]
+    rings = [(-0.02, TH + 0.025, 0), (-0.002, TH + 0.018, 0), (0.004, TH - 0.02, 0.1), (0.01, TH - drop * 0.3, 0.45), (0.02, TH - drop * 0.65, 0.9), (0.034, TH - drop, 1.25)]
     for g, z, wave in rings:
         for i, q in enumerate(outline(n, g)):
-            out = q.normalized() * wave * 0.016 * math.sin(i / n * 2 * math.pi * 26 + t["number"])
+            out = q.normalized() * wave * (0.013 * math.sin(i / n * 2 * math.pi * 26 + t["number"]) + 0.007 * math.sin(i / n * 2 * math.pi * 11 + 2 * t["number"]))
             verts.append(M @ Vector((q.x + out.x, q.y + out.y, z)))
     faces.append(tuple(range(n)))
     faces += [(r * n + i, (r + 1) * n + i, (r + 1) * n + (i + 1) % n, r * n + (i + 1) % n) for r in range(len(rings) - 1) for i in range(n)]
@@ -713,60 +778,152 @@ for t in L["tables"]:
     at = lambda name, w, h, d, x, y, z, m, bev=0.0: (lambda o: (setattr(o, "matrix_world", M @ Matrix.Translation(Vector((x, -z, y)))), tables.append(o)))(box("TABLES", name, w, h, d, 0, 0, 0, m, bev))
     at("leg", 0.12, TH - 0.05, 0.12, 0, (TH - 0.05) / 2, 0, wood)
     at("foot", 0.6, 0.04, 0.6, 0, 0.02, 0, wood, 0.01)
-    at("runner", 0.4, 0.006, TD + 0.01, 0, TH + 0.027, 0, runner_m)
-    for dz, ch in ((-0.42, 0.13), (0.0, 0.2), (0.42, 0.15)):
-        c = M @ Vector((0, -dz, TH + 0.03))
-        tables.append(tube("TABLES", "candle", [c, c + Vector((0, 0, ch))], 0.032, 12, candle_m))
+    at("runner", TW - 0.62, 0.006, 0.3, 0, TH + 0.027, 0, runner_m)
+    for k_ in (-1, 1):  # золотистая кромка дорожки
+        at("runner_edge", TW - 0.62, 0.007, 0.008, 0, TH + 0.0275, k_ * 0.142, gold)
+    for dx_, ch in ((-0.34, 0.12), (0.0, 0.19), (0.34, 0.14)):
+        c = M @ Vector((dx_, 0, TH + 0.03))
+        tables.append(tube("TABLES", "candle_plate", [c, c + Vector((0, 0, 0.008))], 0.052, 18, gold))
+        tables.append(tube("TABLES", "candle", [c + Vector((0, 0, 0.008)), c + Vector((0, 0, ch - 0.004)), c + Vector((0, 0, ch))], lambda t: 0.033 - 0.004 * max(0, t - 0.9) * 10, 16, candle_m))
+        tables.append(tube("TABLES", "wick", [c + Vector((0, 0, ch)), c + Vector((0.002, 0, ch + 0.016))], 0.0022, 4, black))
         fl = c + Vector((0, 0, ch + 0.03))
         flames.append(fl)
         glow_points.append(fl)
     # еловая гирлянда с огоньками вдоль стола — в духе второго фото организатора
-    v, f, mi = [], [], []
-    for i in range(340):
-        along = rng.uniform(-0.66, 0.66)
-        o = M @ Vector((0.05 * math.sin(along * 7) + rng.gauss(0, 0.03), along, TH + 0.035 + rng.uniform(0, 0.03)))
-        a = rng.uniform(0, 2 * math.pi)
-        ln = rng.uniform(0.07, 0.15)
-        d = Vector((math.cos(a), math.sin(a), rng.uniform(0.05, 0.6))) * ln
-        sd_ = Vector((-math.sin(a), math.cos(a), 0)) * 0.016
-        i0 = len(v)
-        v += [o, o + d * 0.55 + sd_, o + d, o + d * 0.55 - sd_]
-        f.append((i0, i0 + 1, i0 + 2, i0 + 3))
-        mi.append(rng.randrange(3))
-        if i % 20 == 0:
-            glow_points.append(o + d * 0.8 + Vector((0, 0, 0.02)))
-    g = add("TABLES", "garland", v, f, needle[0])
-    for m in needle[1:]:
-        g.data.materials.append(m)
-    g.data.polygons.foreach_set("material_index", mi)
-    garlands.append(g)
+    sp = Sprigs()
+    axis_, across = (M.to_3x3() @ Vector((1, 0, 0))), (M.to_3x3() @ Vector((0, 1, 0)))
+    for i in range(58):
+        along = -0.52 + 1.04 * (i + rng.random()) / 58
+        a = rng.choice((0, math.pi)) + rng.gauss(0, 0.75)
+        d = (axis_ * math.cos(a) + across * math.sin(a) + Vector((0, 0, rng.uniform(0.02, 0.42)))).normalized()
+        side = d.cross(Vector((0, 0, 1))).normalized()
+        side = (side + Vector((0, 0, rng.uniform(-0.5, 0.5)))).normalized()
+        o = M @ Vector((along, 0.02 * math.sin(along * 9) + rng.gauss(0, 0.02), TH + 0.034 + rng.uniform(0, 0.018)))
+        ln = rng.uniform(0.11, 0.19) * (1 if abs(along) < 0.42 else 0.8)
+        sp.add(o - d * ln * 0.25, d, side, ln, ln * 0.6, ln * 0.18, 2)
+        if i % 4 == 0:
+            glow_points.append(o + d * ln * 0.5 + Vector((0, 0, 0.02)))
+    sp.build("TABLES", "garland")
+    for i in range(9):  # шарики и ягоды в хвое
+        along = -0.46 + 0.92 * (i + 0.5) / 9
+        big = i % 3 == 1
+        ball("bauble", M @ Vector((along, (-1) ** i * rng.uniform(0.035, 0.07), TH + (0.05 if big else 0.042))), 0.021 if big else 0.0095, (gold if i % 2 else mat("bauble_ivory", 0xf2e7cf)) if big else mat("bauble_red", 0x9c3234), 2 if big else 1)
 
 # ---------- стул (образец + расстановка для теней) ----------
 # в приложении мягкая часть красится по статусу места, каркас остаётся тёмным
 pad_m, frame_m = mat("pad", 0x3f4c47), mat("frame", 0x1c1d1f)
-cp = [box("SEATS", "c", 0.45, 0.09, 0.44, 0, 0.45, -0.01, pad_m, 0.03)]
-rest = box("SEATS", "c", 0.45, 0.4, 0.07, 0, 0.73, 0.225, pad_m, 0.03)
-rest.matrix_world = rest.matrix_world @ Matrix.Rotation(-0.12, 4, "X")
-cp.append(rest)
+
+
+def cushion(w, h, d, r, bend):
+    """Мягкая подушка: скруглённый параллелепипед, bend(x, y, z) доводит форму. Координаты приложения."""
+    half = (w / 2, h / 2, d / 2)
+    lines = [[-q, -q + r, 0, q - r, q] for q in half]
+    q = half[0]
+    lines[0] = [-q, -q + r * 0.45, -q + r, -q * 0.55, 0, q * 0.55, q - r, q - r * 0.45, q]
+    verts, faces, index = [], [], {}
+
+    def vert(p):
+        key = tuple(round(c, 5) for c in p)
+        if key not in index:
+            core = [max(-q + r, min(q - r, c)) for c, q in zip(p, half)]
+            off = Vector([a - b for a, b in zip(p, core)])
+            if off.length > 1e-6:
+                off = off.normalized() * r
+            index[key] = len(verts)
+            verts.append(P(*bend(*(b + o for b, o in zip(core, off)))))
+        return index[key]
+
+    for ax in range(3):
+        u, v = [k for k in range(3) if k != ax]
+        for sgn in (-1, 1):
+            for i in range(len(lines[u]) - 1):
+                for j in range(len(lines[v]) - 1):
+                    q = []
+                    for a, b in ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)):
+                        p = [0, 0, 0]
+                        p[ax], p[u], p[v] = sgn * half[ax], lines[u][a], lines[v][b]
+                        q.append(vert(p))
+                    faces.append(q)
+    return recalc(add("SEATS", "c", verts, faces, pad_m, True))
+
+
+bow = lambda x, z, k: max(0, 1 - (x / 0.24) ** 2) * k
+cp = [
+    cushion(0.47, 0.085, 0.46, 0.038, lambda x, y, z: (x * (1 - 0.05 * (z + 0.23)), 0.45 + y + (0.018 * max(0, 1 - (x / 0.22) ** 2) * max(0, 1 - (z / 0.22) ** 2) if y > 0 else 0) - (0.012 * max(0, -z - 0.12) * 8 if y > 0 else 0), z - 0.01)),
+    # спинка охватывает сидящего и чуть отклонена назад, верхние углы скруглены
+    cushion(0.47, 0.42, 0.062, 0.03, lambda x, y, z: (x * (1 - 0.09 * max(0, (y - 0.08) / 0.13)), 0.745 + y - 0.028 * (x / 0.235) ** 4 * (1 if y > 0.1 else 0), 0.222 + z + 0.12 * y - 0.035 * (x / 0.235) ** 2)),
+]
 for x in (-0.205, 0.205):
     cp.append(tube("SEATS", "c", [P(x, 0.42, -0.19), P(x, 0, -0.2)], 0.013, 6, frame_m))
-    cp.append(tube("SEATS", "c", [P(x, 0.62, 0.225), P(x, 0.42, 0.19), P(x, 0, 0.215)], 0.013, 6, frame_m))
+    cp.append(tube("SEATS", "c", [P(x, 0.64, 0.205), P(x, 0.42, 0.19), P(x, 0, 0.215)], 0.013, 6, frame_m))
     cp.append(tube("SEATS", "c", [P(x, 0.13, -0.197), P(x, 0.13, 0.205)], 0.009, 5, frame_m))
+for z in (-0.19, 0.19):  # рама под сиденьем
+    cp.append(tube("SEATS", "c", [P(-0.205, 0.4, z), P(0.205, 0.4, z)], 0.011, 5, frame_m))
 chair = join(cp, "chair")
 tint = chair.data.color_attributes.new("bake", "FLOAT_COLOR", "CORNER")
 for p in chair.data.polygons:
     for i in p.loop_indices:
         tint.data[i].color = (1, 1, 1, 1) if p.material_index == 0 else (0.12, 0.12, 0.12, 1)
 seats = []
-plate_m, rim_m, napkin_m = mat("plate", 0xfaf6ec, 0.35), mat("plate_rim", 0xd9bf8c, 0.4), mat("napkin", 0x5d7f6a)
-for s in L["seats"]:
-    # прибор напротив каждого стула: тарелка с тонким золотистым краем и салфетка
-    S_ = Matrix.Translation(P(s["x"], 0, s["z"])) @ Matrix.Rotation(s["yaw"], 4, "Z")
-    ring = lambda r, z: [S_ @ (P(0, 0, -0.44) + Vector((r * math.cos(k * math.pi / 9), r * math.sin(k * math.pi / 9), z))) for k in range(18)]
-    for nm, r, z, m_ in (("plate_rim", 0.095, TH + 0.029, rim_m), ("plate", 0.088, TH + 0.032, plate_m)):
-        garlands.append(add("TABLES", nm, ring(r, z), [tuple(range(18))], m_))
-    garlands.append(add("TABLES", "napkin", [S_ @ (P(x_, 0, -0.44 + z_) + Vector((0, 0, TH + 0.036))) for x_, z_ in ((-0.024, 0.062), (0.024, 0.062), (0.024, -0.062), (-0.024, -0.062))], [(0, 1, 2, 3)], napkin_m))
 
+
+# --- прибор: тарелки, салфетка в золотом кольце, вилка, нож, бокал. Образец, приложение расставляет его само ---
+def lathe(name, profile, material, seg=20, at_=(0, 0)):
+    """Тело вращения: (радиус, высота над столом)."""
+    vs = [P(at_[0] + r_ * math.cos(2 * math.pi * k / seg), y, at_[1] + r_ * math.sin(2 * math.pi * k / seg)) for r_, y in profile for k in range(seg)]
+    fs = [(i * seg + k, i * seg + (k + 1) % seg, (i + 1) * seg + (k + 1) % seg, (i + 1) * seg + k) for i in range(len(profile) - 1) for k in range(seg)]
+    return recalc(add("TABLES", name, vs, fs, material, True))
+
+
+plate_m, rim_m, napkin_m, brass = mat("plate", 0xfaf6ec), mat("plate_rim", 0xcda35c), mat("napkin", 0x5d7f6a), mat("brass", 0xc79a4e)
+bit = lambda w, h, d, x, y, z, m, bev=0.0: sp_.append(box("TABLES", "bit", w, h, d, x, y, z, m, bev))
+sp_ = [
+    lathe("plate", [(0.112, 0.013), (0.106, 0.0145), (0.074, 0.006), (0.0005, 0.005)], plate_m, 20),
+    lathe("plate_rim", [(0.1145, 0.0125), (0.1135, 0.0148), (0.109, 0.0152)], rim_m, 20),
+    lathe("plate2", [(0.076, 0.012), (0.08, 0.019), (0.074, 0.0205), (0.05, 0.0125), (0.0005, 0.0115)], plate_m, 16),
+    lathe("plate2_rim", [(0.0805, 0.0185), (0.0785, 0.0215), (0.0755, 0.021)], rim_m, 16),
+]
+sp_.append(grid("TABLES", "napkin", 6, 5, lambda u, v: P((u - 0.5) * (0.034 + 0.05 * abs(2 * v - 1) ** 1.3), 0.026 + 0.007 * math.sin(math.pi * u) + 0.0025 * math.cos(u * math.pi * 6), (v - 0.5) * 0.165), napkin_m))
+sp_.append(tube("TABLES", "ring", [P(0.021 * math.cos(a), 0.031 + 0.011 * math.sin(a), 0) for a in (2 * math.pi * k / 12 for k in range(12))], 0.0035, 5, brass, closed=True))
+fx = -0.138
+bit(0.008, 0.003, 0.11, fx, 0.003, 0.045, brass, 0.001)
+bit(0.021, 0.003, 0.026, fx, 0.0035, -0.02, brass, 0.001)
+for k in (-1.5, -0.5, 0.5, 1.5):
+    bit(0.003, 0.0025, 0.042, fx + k * 0.0055, 0.004, -0.052, brass)
+bit(0.009, 0.004, 0.09, -fx, 0.003, 0.055, brass, 0.001)
+bit(0.017, 0.002, 0.11, -fx, 0.003, -0.043, brass, 0.0008)
+setting = join(sp_, "setting")
+# издалека хватает тарелки с каймой и салфетки
+setting_far = join([
+    lathe("plate", [(0.108, 0.013), (0.0005, 0.013)], plate_m, 14),
+    lathe("rim", [(0.1145, 0.0125), (0.107, 0.0152)], rim_m, 14),
+    add("TABLES", "napkin", [P(x_, 0.028, z_) for x_, z_ in ((-0.026, 0.08), (0.026, 0.08), (0.026, -0.08), (-0.026, -0.08))], [(0, 1, 2, 3)], napkin_m),
+], "setting_far")
+setting_far.hide_render = True
+for o in (setting, setting_far):
+    tint = o.data.color_attributes.new("bake", "FLOAT_COLOR", "CORNER")
+    for p in o.data.polygons:
+        c = o.data.materials[p.material_index].node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value
+        for i in p.loop_indices:
+            tint.data[i].color = c
+glass_m = mat("glass", 0xf4f6f2)
+goblet = lathe("glass", [(0.0005, 0.002), (0.031, 0.0015), (0.03, 0.004), (0.0045, 0.009), (0.0038, 0.075), (0.012, 0.083), (0.031, 0.108), (0.0345, 0.135), (0.0305, 0.178), (0.0292, 0.178), (0.033, 0.135), (0.0295, 0.11), (0.008, 0.087)], glass_m, 16, (0.112, -0.128))
+goblet.name = goblet.data.name = "glass"
+laid = []
+for q in L["settings"]:
+    o = bpy.data.objects.new("laid", setting.data)
+    o.matrix_world = Matrix.Translation(P(q["x"], TH + 0.026, q["z"])) @ Matrix.Rotation(q["yaw"], 4, "Z")
+    COL["TABLES"].objects.link(o)
+    laid.append(o)
+setting.hide_render = goblet.hide_render = True
+for x_, z_, yaw_ in ((qx + 0.2, qz - 0.62, math.pi + 0.15), (qx - 0.42, qz - 0.66, math.pi - 0.2)):  # два стула у стола на сцене
+    o = chair.copy()
+    o.data = chair.data.copy()
+    o.matrix_world = Matrix.Translation(P(x_, low, z_)) @ Matrix.Rotation(yaw_, 4, "Z")
+    COL["STAGE"].objects.link(o)
+    o.data.color_attributes.remove(o.data.color_attributes["bake"])
+    props.append(o)
+for s in L["seats"]:
     o = bpy.data.objects.new(s["id"], chair.data)
     o.matrix_world = Matrix.Translation(P(s["x"], 0, s["z"])) @ Matrix.Rotation(s["yaw"], 4, "Z")
     COL["SEATS"].objects.link(o)
@@ -794,7 +951,7 @@ def light(kind, name, p, energy, color, target=None, **kw):
 
 
 for x, z in panels:
-    light("AREA", "panel_light", P(x, H - 0.04, z), 50, 0xffe3c0, P(x, 0, z), shape="RECTANGLE", size=1.1, size_y=0.55)
+    light("AREA", "panel_light", P(x, H - 0.04, z), 54, 0xffecd4, P(x, 0, z), shape="RECTANGLE", size=1.1, size_y=0.55)
 for s in (-1, 1):
     light("SPOT", "stage_spot", P(cx + s * 2.2, H - 0.75, front + 2.4), 330, 0xffdcab, P(cx, sh + 1.0, cz), spot_size=1.0, spot_blend=0.9, shadow_soft_size=0.2)
 for i in range(7):  # общий свет нитей огоньков
@@ -823,7 +980,10 @@ def light_cloud(name, points):
 lights_obj, canopy_lights = light_cloud("LIGHTS", glow_points), light_cloud("LIGHTS_TOP", glow_canopy)
 
 # ---------- запекание ----------
-ROOM, INNER, TBL, DEC, TOP = join(room + stage, "ROOM"), join(inner, "INNER"), join(tables, "TABLES"), join(decor + props + garlands + room_props, "DECOR"), join(top, "TOP")
+for o in acrylic + [goblet]:
+    o.hide_render = True  # стекло рисует приложение, в свете оно не участвует
+ROOM, STG, INNER, TBL, DEC, TOP = join(room, "ROOM"), join(stage, "STAGE"), join(inner, "INNER"), join(tables, "TABLES"), join(decor + props + room_props, "DECOR"), join(top, "TOP")
+FOL, ACR = join(foliage, "FOLIAGE"), join(acrylic, "GLASS_LECTERN")
 FLOOR = join([floor], "FLOOR")
 log(f"геометрия: комната {len(ROOM.data.polygons)}, столы {len(TBL.data.polygons)}, декор {len(DEC.data.polygons)}, потолок {len(TOP.data.polygons)}, стул {len(chair.data.polygons)}")
 
@@ -851,15 +1011,23 @@ def tonemap(rgb):
     return np.where(x > knee, knee + (1 - knee) * (1 - np.exp(-(x - knee) / (1 - knee))), x)
 
 
-def denoise(px, size):
-    """Билатеральный фильтр 5×5: зерно запекания уходит, швы досок и края остаются."""
+def denoise(px, size, light_only=False):
+    """Билатеральный фильтр 5×5: зерно запекания уходит, края остаются. Чистый свет без рисунка сглаживаем сильнее."""
     a = px.reshape(size, size, 4)[..., :3]
+    if light_only:  # одиночные чёрные и белые точки
+        a = np.median(np.stack([np.roll(a, (dy, dx), (0, 1)) for dy in (-1, 0, 1) for dx in (-1, 0, 1)]), 0)
+    for gap in (1, 2, 4) if light_only else ():
+        a = bilateral(a, gap, 0.5)
+    return bilateral(a, 1, 0.09)
+
+
+def bilateral(a, gap, k):
     lum = np.log(a.mean(-1) + 0.02)
-    acc, wsum = np.zeros_like(a), np.zeros((size, size, 1), a.dtype)
+    acc, wsum = np.zeros_like(a), np.zeros((*a.shape[:2], 1), a.dtype)
     for dy in range(-2, 3):
         for dx in range(-2, 3):
-            s = np.roll(a, (dy, dx), (0, 1))
-            w = np.exp(-(dx * dx + dy * dy) / 4 - ((np.roll(lum, (dy, dx), (0, 1)) - lum) / 0.09) ** 2)[..., None]
+            s = np.roll(a, (dy * gap, dx * gap), (0, 1))
+            w = np.exp(-(dx * dx + dy * dy) / 4 - ((np.roll(lum, (dy * gap, dx * gap), (0, 1)) - lum) / k) ** 2)[..., None]
             acc += s * w
             wsum += w
     return acc / wsum
@@ -869,7 +1037,7 @@ def baked_material(name, image=None):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     # стены видны только изнутри; листья, ткань и балдахин — тонкие, их видно с обеих сторон
-    m.use_backface_culling = not name.startswith(("DECOR", "TOP", "DETAILS"))
+    m.use_backface_culling = not name.startswith(("DECOR", "TOP", "DETAILS", "FOLIAGE"))
     b = m.node_tree.nodes["Principled BSDF"]
     b.inputs["Roughness"].default_value = 1
     if image:
@@ -893,10 +1061,15 @@ def select(o):
     bpy.context.view_layer.objects.active = o
 
 
-final = {}
+final = {}  # имя объекта → материал для выгрузки
 
 
-def bake_texture(o, size):
+def bake_light(target):
+    """Только свет, без цвета поверхности: цвет накладывает приложение из чёткой плитки."""
+    bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}, target=target)
+
+
+def bake_texture(o, size, light_only=False):
     img = bpy.data.images.new(o.name + "_raw", size, size, float_buffer=True, alpha=False)
     img.colorspace_settings.name = "Linear Rec.709"
     for m in o.data.materials:
@@ -904,10 +1077,13 @@ def bake_texture(o, size):
         n.image = img
         m.node_tree.nodes.active = n
     select(o)
-    bpy.ops.object.bake(type="COMBINED", pass_filter={"EMIT", "DIRECT", "INDIRECT", "DIFFUSE", "TRANSMISSION"})
+    if light_only:
+        bake_light("IMAGE_TEXTURES")
+    else:
+        bpy.ops.object.bake(type="COMBINED", pass_filter={"EMIT", "DIRECT", "INDIRECT", "DIFFUSE", "TRANSMISSION"})
     px = np.empty(size * size * 4, np.float32)
     img.pixels.foreach_get(px)
-    rgb = tonemap(denoise(px, size))
+    rgb = tonemap(denoise(px, size, light_only))
     srgb = np.where(rgb <= 0.0031308, rgb * 12.92, 1.055 * np.power(np.maximum(rgb, 1e-8), 1 / 2.4) - 0.055)
     out = bpy.data.images.new(o.name + "_bake", size, size, alpha=False)
     full = np.ones((size, size, 4), np.float32)
@@ -922,7 +1098,9 @@ def bake_texture(o, size):
 unwrap(ROOM, 0.002)
 unwrap(TBL, 0.002)
 unwrap(INNER, 0.003)
-bake_texture(FLOOR, BIG)
+unwrap(STG, 0.003)
+bake_texture(FLOOR, BIG // 2, True)
+bake_texture(STG, BIG // 2)
 bake_texture(ROOM, TEX)
 bake_texture(INNER, BIG // 2)
 bake_texture(TBL, BIG)
@@ -931,12 +1109,15 @@ bake_texture(TOP, BIG // 2)
 
 
 
-def bake_vertices(o):
+def bake_vertices(o, light_only=False):
     """Мелкие детали — цветом по вершинам, без текстуры."""
     at = o.data.color_attributes["bake"]
     scene.cycles.samples = SAMPLES if QUICK else 256  # вершин мало, а шум на них заметнее
     select(o)
-    bpy.ops.object.bake(type="COMBINED", pass_filter={"EMIT", "DIRECT", "INDIRECT", "DIFFUSE", "TRANSMISSION"}, target="VERTEX_COLORS")
+    if light_only:
+        bake_light("VERTEX_COLORS")
+    else:
+        bpy.ops.object.bake(type="COMBINED", pass_filter={"EMIT", "DIRECT", "INDIRECT", "DIFFUSE", "TRANSMISSION"}, target="VERTEX_COLORS")
     buf = np.empty(len(at.data) * 4, np.float32)
     at.data.foreach_get("color", buf)
     buf = buf.reshape(-1, 4)
@@ -947,9 +1128,9 @@ def bake_vertices(o):
     log(f"{o.name}: запечено")
 
 
-attr = DEC.data.color_attributes.new("bake", "FLOAT_COLOR", "CORNER")
-DEC.data.color_attributes.active_color = attr
-bake_vertices(DEC)
+for o, only in ((DEC, False), (FOL, True)):
+    o.data.color_attributes.active_color = o.data.color_attributes.new("bake", "FLOAT_COLOR", "CORNER" if o is DEC else "POINT")
+    bake_vertices(o, only)
 
 # ---------- картинки ----------
 
@@ -964,6 +1145,8 @@ def camera(name, p, target, lens):
 
 
 def render(cam, path, w, h, samples):
+    if NO_PICTURES:
+        return
     scene.camera = cam
     scene.render.resolution_x, scene.render.resolution_y = (w // 3, h // 3) if QUICK else (w, h)
     scene.cycles.samples = 24 if QUICK else samples
@@ -1311,9 +1494,10 @@ render(camera("facade", P(20.5, 3.0, 27), P(6.2, 3.0, 0), 34), os.path.join(OUT,
 bpy.data.objects.remove(bulbs)
 for o in bpy.data.objects:
     o.hide_render = False
-chair.hide_render = True
+chair.hide_render = setting.hide_render = setting_far.hide_render = True
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "venue.blend"), compress=True)
-final["chair"] = baked_material("chair_tint")
+final["chair"], final["setting"], final["setting_far"] = (baked_material(n + "_tint") for n in ("chair", "setting", "setting_far"))
+final["glass"] = final["GLASS_LECTERN"] = mat("clear", 0xffffff)
 for name, m in final.items():
     o = bpy.data.objects[name]
     o.data.materials.clear()
@@ -1334,4 +1518,4 @@ def export(name, objs):
     log(f"{name}: {os.path.getsize(path) / 1e6:.2f} МБ до сжатия")
 
 
-export("venue.glb", (FLOOR, ROOM, INNER, TBL, DEC, TOP, chair, lights_obj, canopy_lights))
+export("venue.glb", (FLOOR, ROOM, STG, INNER, TBL, DEC, FOL, TOP, ACR, chair, setting, setting_far, goblet, lights_obj, canopy_lights))

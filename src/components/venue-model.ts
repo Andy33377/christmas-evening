@@ -1,16 +1,32 @@
 import * as THREE from "three";
-import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { mergeVertices, toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { layoutHash } from "@/lib/venue";
+import { STAGE } from "@/lib/hall-layout";
+import { layoutHash, toWorld, VENUE } from "@/lib/venue";
 
 /**
- * Модели из Blender (scripts/blender/build_venue.py). Свет уже запечён в цвет,
- * поэтому материалы без освещения и без тонмаппинга: на телефоне это дешевле всего.
+ * Модель из Blender (scripts/blender/build_venue.py). Свет уже запечён, поэтому материалы без освещения
+ * и без тонмаппинга: на телефоне это дешевле всего. Мелкую фактуру (доски, ткань, хвоя) добавляют
+ * маленькие повторяющиеся картинки из scripts/blender/textures.py: вблизи они остаются чёткими.
  */
-export type VenueModel = { root: THREE.Object3D; /** колонны и комнаты: сверху показываются в разрезе */ inner: THREE.Material[]; top: THREE.Object3D[]; chair: THREE.BufferGeometry };
+export type VenueModel = {
+  root: THREE.Object3D;
+  /** колонны и комнаты: сверху показываются в разрезе */
+  inner: THREE.Material[];
+  top: THREE.Object3D[];
+  chair: THREE.BufferGeometry;
+  /** плетение обивки для стульев */
+  weave: THREE.Texture;
+  /** прибор и бокал: приложение ставит их перед каждым стулом */
+  setting: THREE.BufferGeometry | null;
+  settingFar: THREE.BufferGeometry | null;
+  glass: THREE.BufferGeometry | null;
+};
 
 const HASH = layoutHash();
+/** Карта света пола хранит свет с запасом сверху, приложение возвращает яркость. */
+const FLOOR_GAIN = 1.5;
 const load = async (name: string, v = HASH) => (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`/models/${name}.glb?v=${v}`)).scene;
 
 export function glowTexture() {
@@ -27,10 +43,52 @@ export function glowTexture() {
 }
 
 /** Листья, ткань, балдахин — тонкие поверхности: их видно с обеих сторон. Стены — только изнутри. */
-const THIN = /^(DECOR|TOP|DETAILS)/;
+const THIN = /^(DECOR|TOP|DETAILS|FOLIAGE)/;
+
+type Tiles = { wood: THREE.Texture; weave: THREE.Texture; sprig: THREE.Texture };
+
+async function loadTiles(): Promise<Tiles> {
+  const loader = new THREE.TextureLoader();
+  const [wood, weave, sprig] = await Promise.all(["wood", "weave", "sprig"].map((n) => loader.loadAsync(`/models/${n}.webp?v=${HASH}`)));
+  for (const t of [wood, weave]) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  for (const t of [wood, weave, sprig]) t.anisotropy = 8;
+  wood.colorSpace = sprig.colorSpace = THREE.SRGBColorSpace;
+  return { wood, weave, sprig };
+}
+
+/** Дописать материалу фактуру по мировым координатам. body меняет diffuseColor; wp — точка, wn — нормаль грани. */
+function detail(m: THREE.Material, key: string, tile: THREE.Texture, body: string) {
+  m.customProgramCacheKey = () => key;
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.tile = { value: tile };
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 wp;")
+      .replace("#include <project_vertex>", "#include <project_vertex>\nwp = (modelMatrix * vec4(transformed, 1.)).xyz;");
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 wp;\nuniform sampler2D tile;")
+      .replace("#include <color_fragment>", `#include <color_fragment>\n{\nvec3 wn = abs(normalize(cross(dFdx(wp), dFdy(wp))));\nvec2 flatUv = wn.y > .6 ? wp.xz : vec2(wp.x + wp.z, wp.y);\n${body}\n}`);
+  };
+}
+
+const stage = toWorld(STAGE.x + STAGE.width / 2, STAGE.y + STAGE.height / 2);
+const f = (n: number) => n.toFixed(3);
+/** Лак: доски отражают освещённую сцену. Луч от глаза отражается от пола и попадает (или нет) в задник. */
+const FLOOR_BODY = `
+vec3 plank = texture2D(tile, vec2(wp.x / 1.2, -wp.z / 2.4)).rgb;
+diffuseColor.rgb *= plank * ${f(FLOOR_GAIN)};
+vec3 eye = normalize(wp - cameraPosition);
+vec3 r = reflect(eye, vec3(0., 1., 0.));
+float t = (${f(stage.z - STAGE.height / 200)} - wp.z) / min(r.z, -1e-3);
+vec3 hit = wp + r * t;
+float soft = .25 + t * .09;
+float lit = (1. - smoothstep(3.4 - soft, 3.4 + soft, abs(hit.x - ${f(stage.x)}))) * smoothstep(.7 - soft, .7 + soft, hit.y) * (1. - smoothstep(3.2 - soft, 3.2 + soft, hit.y));
+float fres = .03 + .5 * pow(1. - r.y, 4.);
+diffuseColor.rgb += vec3(1., .74, .42) * lit * fres * step(r.z, 0.) * (.55 + plank.g);`;
+
+const weaveBody = (channel: "r" | "g" | "b", size: number, k: number) => `diffuseColor.rgb *= 1. + (texture2D(tile, flatUv / ${f(size)}).${channel} - .5) * ${f(k)};`;
 
 /** Заменить материалы экспорта на «цвет как есть»; точки превратить в огоньки. */
-function flatten(root: THREE.Object3D): THREE.MeshBasicMaterial[] {
+function flatten(root: THREE.Object3D, tiles: Tiles): THREE.MeshBasicMaterial[] {
   const made: THREE.MeshBasicMaterial[] = [];
   const points = new THREE.PointsMaterial({ map: glowTexture(), size: 0.085, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffdf9e, toneMapped: false });
   const stray: THREE.Object3D[] = [];
@@ -42,6 +100,15 @@ function flatten(root: THREE.Object3D): THREE.MeshBasicMaterial[] {
       const old = o.material as THREE.MeshStandardMaterial;
       const m = new THREE.MeshBasicMaterial({ map: old.map, vertexColors: !!o.geometry.attributes.color, side: THIN.test(o.name) ? THREE.DoubleSide : old.side, toneMapped: false });
       if (m.map) m.map.anisotropy = 8;
+      const name = [o.name, o.parent?.name ?? ""].join(" ");
+      if (/FLOOR/.test(name)) detail(m, "floor", tiles.wood, FLOOR_BODY);
+      else if (/TABLES/.test(name)) detail(m, "cloth", tiles.weave, `if (wp.y < ${f(VENUE.tableHeight + 0.032)}) { ${weaveBody("r", 0.32, 0.5)} }`); // свечи и шарики выше скатерти, плетения на них нет
+      else if (/STAGE/.test(name)) detail(m, "carpet", tiles.weave, weaveBody("b", 0.7, 0.9));
+      else if (/ROOM/.test(name)) detail(m, "plaster", tiles.weave, weaveBody("b", 1.1, 0.14));
+      else if (/FOLIAGE/.test(name)) {
+        m.map = tiles.sprig;
+        m.alphaTest = 0.4;
+      }
       o.material = m;
       old.dispose();
       made.push(m);
@@ -51,32 +118,82 @@ function flatten(root: THREE.Object3D): THREE.MeshBasicMaterial[] {
   return made;
 }
 
+/** Образец из модели: координаты в метрах, цвет вершин, нормали с жёсткими рёбрами. */
+function sample(root: THREE.Object3D, name: string, crease: number): THREE.BufferGeometry | null {
+  const o = root.getObjectByName(name);
+  const mesh = (o instanceof THREE.Mesh ? o : o?.children.find((c) => c instanceof THREE.Mesh)) as THREE.Mesh | undefined;
+  if (!o || !mesh) return null;
+  // координаты сжаты целыми числами, поэтому переводим их обратно
+  const src = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry;
+  const n = src.attributes.position.count;
+  const pos = new Float32Array(n * 3);
+  const colors = new Float32Array(n * 3).fill(1);
+  const v = new THREE.Vector3();
+  for (let i = 0; i < n; i++) {
+    v.fromBufferAttribute(src.attributes.position, i).applyMatrix4(mesh.matrixWorld).toArray(pos, i * 3);
+    if (src.attributes.color) for (let k = 0; k < 3; k++) colors[i * 3 + k] = src.attributes.color.getComponent(i, k);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  o.removeFromParent();
+  // одинаковые вершины — общие: видеокарте втрое меньше работы на 180 копиях
+  return mergeVertices(toCreasedNormals(g, crease), 1e-5);
+}
+
+/** Стекло без преломления: прозрачное в лоб, светлое по краям, с тёплым бликом. */
+export function glassMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    vertexShader: `varying vec3 n; varying vec3 e;
+void main() {
+  mat4 m = modelMatrix;
+  #ifdef USE_INSTANCING
+  m = m * instanceMatrix;
+  #endif
+  vec4 w = m * vec4(position, 1.);
+  n = mat3(m) * normal; e = cameraPosition - w.xyz;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`,
+    fragmentShader: `varying vec3 n; varying vec3 e;
+void main() {
+  vec3 N = normalize(n), E = normalize(e);
+  if (dot(N, E) < 0.) N = -N;
+  float rim = pow(1. - dot(N, E), 2.4);
+  float spark = pow(max(dot(N, normalize(E + normalize(vec3(.25, .8, -.55)))), 0.), 60.);
+  gl_FragColor = vec4(mix(vec3(.86, .9, .88), vec3(1., .93, .78), spark), .05 + .5 * rim + .8 * spark);
+  #include <colorspace_fragment>
+}`,
+  });
+}
+
 /** null — модель запечена под другую расстановку столов: показывать её нельзя. */
 export async function loadVenue(): Promise<VenueModel | null> {
-  const root = await load("venue");
-  const floor = root.getObjectByName("FLOOR");
-  const chair = root.getObjectByName("chair") as THREE.Mesh | undefined;
-  if (floor?.userData.layout !== HASH || !chair) return null;
+  const [root, tiles] = await Promise.all([load("venue"), loadTiles()]);
   root.updateMatrixWorld(true);
-  // координаты сжаты целыми числами: переводим стул в метры и считаем нормали для граней
-  const chairGeo = new THREE.BufferGeometry();
-  const src = chair.geometry.index ? chair.geometry.toNonIndexed() : chair.geometry;
-  const pos = new Float32Array(src.attributes.position.count * 3);
-  const v = new THREE.Vector3();
-  for (let i = 0; i < pos.length / 3; i++) v.fromBufferAttribute(src.attributes.position, i).applyMatrix4(chair.matrixWorld).toArray(pos, i * 3);
-  chairGeo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  const chair = sample(root, "chair", 0.9);
+  if (root.getObjectByName("FLOOR")?.userData.layout !== HASH || !chair) return null;
   // мягкая тень книзу: стулья не выглядят плоскими, хотя свет в сцене без теней
-  const tint = src.attributes.color;
-  const colors = new Float32Array(pos.length);
-  for (let i = 0; i < pos.length / 3; i++) {
-    const shade = 0.42 + 0.58 * THREE.MathUtils.smoothstep(pos[i * 3 + 1], 0.38, 0.86);
-    for (let k = 0; k < 3; k++) colors[i * 3 + k] = shade * (tint ? tint.getComponent(i, k) : 1);
+  const { position, color } = chair.attributes;
+  for (let i = 0; i < position.count; i++) {
+    const shade = 0.42 + 0.58 * THREE.MathUtils.smoothstep(position.getY(i), 0.38, 0.86);
+    color.setXYZ(i, color.getX(i) * shade, color.getY(i) * shade, color.getZ(i) * shade);
   }
-  chairGeo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-  chair.removeFromParent();
-  flatten(root);
+  const setting = sample(root, "setting", 0.7);
+  const settingFar = sample(root, "setting_far", 0.7);
+  const glass = sample(root, "glass", 1.2);
+  const lectern = root.getObjectByName("GLASS_LECTERN");
+  flatten(root, tiles);
+  lectern?.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    o.geometry.computeVertexNormals();
+    (o.material as THREE.Material).dispose();
+    o.material = glassMaterial();
+  });
   // экспорт может разбить объект на несколько сеток, поэтому собираем материалы со всей ветки
   const inner: THREE.Material[] = [];
   root.getObjectByName("INNER")?.traverse((o) => o instanceof THREE.Mesh && inner.push(o.material));
-  return { root, chair: toCreasedNormals(chairGeo, 1), inner, top: root.children.filter((o) => o.name === "TOP" || o.name === "LIGHTS_TOP") };
+  return { root, chair, setting, settingFar, glass, weave: tiles.weave, inner, top: root.children.filter((o) => o.name === "TOP" || o.name === "LIGHTS_TOP") };
 }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
+import { Users } from "lucide-react";
 import { Legend, SeatMap, type SeatVisual } from "@/components/seat-map";
 import { STATE_LABEL } from "@/components/ui";
 import type { BookingState } from "@/generated/prisma/enums";
@@ -8,7 +9,7 @@ import { SEATS } from "@/lib/hall-layout";
 import { formatEventTime } from "@/lib/time";
 import { confirmAction } from "@/lib/telegram/webapp-client";
 import { api } from "../api";
-import { Btn, Card, Input, Segmented, Stats, useAdmin } from "../kit";
+import { Btn, Card, Group, Input, Line, Segmented, Stats, Switch, useAdmin } from "../kit";
 
 const Hall3D = dynamic(() => import("@/components/hall-3d"), { ssr: false });
 
@@ -28,6 +29,23 @@ export function StateSwitch() {
         if (await confirmAction(`Перевести бронирование в состояние «${STATE_LABEL[state]}»?`)) run(() => api("state", "POST", { state }), `Состояние: ${STATE_LABEL[state]}`);
       }}
     />
+  );
+}
+
+/** Кто может занять место: участники закрытого канала или все, кто открыл приложение. */
+export function OpenToAllLine() {
+  const { overview, run } = useAdmin();
+  const label = "Место может занять любой";
+  return (
+    <Line Icon={Users} title={label} text={overview.openToAll ? "Все, кто открыл приложение" : overview.channel ? "Сейчас только участники закрытого канала" : "Закрытый канал не подключён: сейчас занять место не может никто"}>
+      <Switch
+        label={label}
+        on={overview.openToAll}
+        onChange={async (on) => {
+          if (!on || (await confirmAction("Разрешить занимать места всем, кто открыл приложение?"))) run(() => api("state", "PATCH", { openToAll: on }), on ? "Место может занять любой" : "Места занимают только участники канала");
+        }}
+      />
+    </Line>
   );
 }
 
@@ -84,6 +102,9 @@ export function SeatingSection() {
         ]}
       />
       <StateSwitch />
+      <Group>
+        <OpenToAllLine />
+      </Group>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <div className="space-y-2 xl:sticky xl:top-20 xl:self-start">

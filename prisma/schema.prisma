@@ -71,6 +71,8 @@ model EventSettings {
   state         BookingState @default(WAITING)
   /// Показывать участникам имена на занятых местах
   showNames     Boolean      @default(false)
+  /// Места занимают все, кто открыл приложение, а не только участники закрытого канала
+  openToAll     Boolean      @default(false)
   /// Очередь UserBot стоит, пока организатор её не запустит
   queuePaused   Boolean      @default(true)
   /// Последний сигнал процесса UserBot и его режим: "mock" | "live"

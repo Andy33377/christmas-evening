@@ -11,7 +11,7 @@ test("бронирование места и сохранение после п�
   await expect(page.getByText("Стол 6 · Место 2")).toBeVisible();
   await expect(page.getByLabel("Имя")).toHaveValue("Андрей");
 
-  await page.getByRole("button", { name: "Подтвердить бронирование" }).click();
+  await page.getByRole("button", { name: "Занять это место" }).click();
   await expect(page.getByText("Ваше место")).toBeVisible();
   await expect(page.getByText("Стол 6 · Место 2")).toBeVisible();
 
@@ -27,20 +27,20 @@ test("бронирование места и сохранение после п�
 test("пока человек вводил имя, место заняли — понятное сообщение", async ({ page, request }) => {
   await openSeating(page, ME);
   await pickSeat(page, "T03-S05");
-  await expect(page.getByRole("button", { name: "Подтвердить бронирование" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Занять это место" })).toBeVisible();
 
   const other = await request.post("/api/bookings", { headers: tma(302), data: { seatId: "T03-S05", firstName: "Другой", lastName: "Человек" } });
   expect(other.ok()).toBe(true);
 
-  await page.getByRole("button", { name: "Подтвердить бронирование" }).click();
+  await page.getByRole("button", { name: "Занять это место" }).click();
   await expect(page.getByText("Это место уже занято. Пожалуйста, выберите другое.")).toBeVisible();
   await expect(page.getByText("Ваше место")).toHaveCount(0);
 });
 
-test("двойное нажатие «Подтвердить» создаёт одну бронь", async ({ page }) => {
+test("двойное нажатие «Занять это место» создаёт одну бронь", async ({ page }) => {
   await openSeating(page, ME);
   await pickSeat(page, "T04-S04");
-  const button = page.getByRole("button", { name: "Подтвердить бронирование" });
+  const button = page.getByRole("button", { name: "Занять это место" });
   await button.dblclick();
   await expect(page.getByText("Ваше место")).toBeVisible();
   expect(await sql(`SELECT count(*)::int AS n FROM "Booking"`)).toEqual([{ n: 1 }]);
@@ -51,7 +51,8 @@ test("до открытия рассадки выбрать место нель�
   await openSeating(page, ME);
   await expect(page.getByText("Бронирование ещё не открыто")).toBeVisible();
   await pickSeat(page, "T01-S01");
-  await expect(page.getByRole("button", { name: "Подтвердить бронирование" })).toHaveCount(0);
+  await expect(page.getByText("Занять место можно будет, когда организатор откроет рассадку.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Занять это место" })).toHaveCount(0);
 });
 
 test("после закрытия видна схема и своё место, новых броней нет", async ({ page, request }) => {
@@ -103,7 +104,7 @@ test("нажатие на занятый стул показывает, кто �
   await openTab(page, "Рассадка");
   await pickSeat(page, "T05-S04");
   await expect(page.getByText("Стол 5 · Место 4 — Анна Иванова")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Подтвердить бронирование" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Занять это место" })).toHaveCount(0);
 });
 
 test("на главной есть ссылка на карту", async ({ page }) => {

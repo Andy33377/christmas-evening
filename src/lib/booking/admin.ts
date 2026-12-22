@@ -1,5 +1,6 @@
 import type { BookingState } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
+import { env } from "@/lib/env";
 import { isKnownSeatId, SEATS, TOTAL_SEATS } from "@/lib/hall-layout";
 import { audit, isUniqueViolation, lockSeats, readState, type Result, type SeatError } from "./common";
 
@@ -12,10 +13,10 @@ export async function setBookingState(adminId: number, state: BookingState) {
   });
 }
 
-export async function setShowNames(adminId: number, showNames: boolean) {
+export async function setSeatingOption(adminId: number, option: { showNames: boolean } | { openToAll: boolean }) {
   await prisma.$transaction(async (tx) => {
-    await tx.eventSettings.upsert({ where: { id: 1 }, create: { id: 1, showNames }, update: { showNames } });
-    await audit(tx, adminId, "set_show_names", { showNames });
+    await tx.eventSettings.upsert({ where: { id: 1 }, create: { id: 1, ...option }, update: option });
+    await audit(tx, adminId, "showNames" in option ? "set_show_names" : "set_open_to_all", option);
   });
 }
 
@@ -158,5 +159,5 @@ export async function getAdminOverview() {
     counts.free++;
     return { id: s.id, status: "free" };
   });
-  return { state: settings?.state ?? ("WAITING" as const), showNames: settings?.showNames ?? false, counts, seats: result };
+  return { state: settings?.state ?? ("WAITING" as const), showNames: settings?.showNames ?? false, openToAll: settings?.openToAll ?? false, channel: !!env.channelId, counts, seats: result };
 }

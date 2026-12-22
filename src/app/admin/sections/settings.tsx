@@ -8,7 +8,7 @@ import { Group, Line, Loading, Switch, useAdmin, useData } from "../kit";
 import { AccessGroup } from "./access";
 import { QueueLine } from "./comms";
 import { RuleLine } from "./friend";
-import { StateSwitch } from "./seating";
+import { OpenToAllLine, StateSwitch } from "./seating";
 
 export function SettingsSection() {
   const { overview, run, go } = useAdmin();
@@ -21,6 +21,7 @@ export function SettingsSection() {
         <div className="p-3">
           <StateSwitch />
         </div>
+        <OpenToAllLine />
         <Line Icon={UserRound} title="Имена на местах" text="Участники видят, кто где сидит">
           <Switch label="Имена на местах" on={overview.showNames} onChange={(on) => run(() => api("state", "PATCH", { showNames: on }), on ? "Имена видны участникам" : "Имена скрыты")} />
         </Line>

@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { bookSeat } from "@/lib/booking/service";
-import { fail, getMembership, getMiniAppUser, json, rateLimited } from "@/lib/http";
+import { fail, getMiniAppUser, getSeatAccess, json, rateLimited } from "@/lib/http";
 import { bookingSchema } from "@/lib/validation";
 
 export async function POST(req: NextRequest) {
@@ -12,7 +12,7 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return fail(400, "invalid_input");
 
   // Повторная проверка членства перед бронированием; если Telegram недоступен — запрещаем.
-  const membership = await getMembership(user);
+  const membership = await getSeatAccess(user);
   if (membership === "not_member") return fail(403, "not_member");
   if (membership === "unavailable") return fail(503, "membership_unavailable");
   if (membership === "preview") return fail(403, "preview");

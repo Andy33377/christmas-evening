@@ -59,7 +59,7 @@ export const grantSchema = z.object({
   role: z.enum(["ADMIN", "VIEWER"]),
 });
 export const revokeSchema = z.union([z.object({ id: z.string().regex(/^\d{1,18}$/) }).strict(), z.object({ username: z.string().max(33) }).strict()]);
-export const settingsSchema = z.object({ showNames: z.boolean() });
+export const settingsSchema = z.object({ showNames: z.boolean() }).or(z.object({ openToAll: z.boolean() }));
 
 /** Числовой id из адреса; null — некорректный. */
 export function parseId(raw: string): number | null {

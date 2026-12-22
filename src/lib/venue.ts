@@ -30,6 +30,18 @@ export function chairYaw(seat: SeatGeometry): number {
   return (-(side + t.rotation) * Math.PI) / 180;
 }
 
+/** Прибор напротив стула: в 17 см от края стола, у углов чуть сдвинут к середине, чтобы соседи не сталкивались. */
+export function settingPose(seat: SeatGeometry): { x: number; z: number; yaw: number } {
+  const t = TABLES.find((x) => x.number === seat.tableNumber)!;
+  const local = rotatePoint(seat.x - t.x, seat.y - t.y, -t.rotation);
+  const long = Math.abs(local.dy) > SIZES.table.h / 2;
+  const at = long
+    ? { dx: local.dx * 0.81, dy: Math.sign(local.dy) * (SIZES.table.h / 2 - 17) }
+    : { dx: Math.sign(local.dx) * (SIZES.table.w / 2 - 17), dy: local.dy * 0.74 };
+  const back = rotatePoint(at.dx, at.dy, t.rotation);
+  return { ...toWorld(t.x + back.dx, t.y + back.dy), yaw: chairYaw(seat) };
+}
+
 export const seatById = new Map(SEATS.map((s) => [s.id, s]));
 
 /** Всё, что нужно модели зала, в метрах сцены. Из этого же объекта строится venue-layout.json для Blender. */
@@ -43,6 +55,7 @@ export function venueLayout() {
     table: { w: SIZES.table.w / 100, d: SIZES.table.h / 100, h: VENUE.tableHeight },
     tables: TABLES.map((t) => ({ number: t.number, ...toWorld(t.x, t.y), yaw: (-t.rotation * Math.PI) / 180 })),
     seats: SEATS.map((s) => ({ id: s.id, ...toWorld(s.x, s.y), yaw: chairYaw(s) })),
+    settings: SEATS.map(settingPose),
   };
 }
 

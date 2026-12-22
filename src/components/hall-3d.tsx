@@ -167,6 +167,7 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
         }
       }
       hall.setInside(camera.position.y < VENUE.wallHeight - 0.05);
+      hall.follow(camera.position, controls.target);
       clearTimeout(sharpTimer);
       if (more) setDpr(moving);
       else if (dpr < full) {
@@ -204,6 +205,7 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
       camera.position.copy(from);
       camera.lookAt(end.target);
       hall.setInside(false);
+      hall.follow(camera.position, end.target);
       // Шейдеры, текстуры и сетки уходят в видеопамять, пока на экране ещё церковь: полёт начинается без рывка
       const begin = () => {
         if (disposed || !intro) return;
@@ -213,6 +215,8 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
             setPhase("intro");
             last = 0;
             tween = { from: { pos: from, target: end.target, fov: end.fov }, to: end, at: 0, ms: FLIGHT_MS, done: endIntro };
+            // очень медленное устройство: пролёт не держит экран дольше двух своих длин
+            introTimer = setTimeout(endIntro, FLIGHT_MS * 2);
             invalidate();
           },
           Math.max(0, CHURCH_MS - (performance.now() - opened)),

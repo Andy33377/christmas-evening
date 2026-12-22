@@ -28,6 +28,7 @@ export function OverviewSection() {
   if (guests.total > 1 && f.status === "DRAFT") todo.push({ text: "Проведите жеребьёвку Тайного друга", to: "friend", Icon: Gift });
   if (f.status === "GENERATED") todo.push({ text: f.valid ? "Опубликуйте результаты Тайного друга" : "Состав изменился: проведите жеребьёвку заново", to: "friend", Icon: Gift });
   if (overview.state === "WAITING") todo.push({ text: "Откройте рассадку", to: "seating", Icon: Armchair });
+  if (!overview.channel && !overview.openToAll) todo.push({ text: "Разрешите занимать места", sub: "Закрытый канал не подключён", to: "seating", Icon: Armchair });
   if (messages.failed) todo.push({ text: "Проверьте недоставленные сообщения", sub: `${messages.failed}`, to: "comms", Icon: MessageCircle });
   if (messages.stopped) todo.push({ text: "UserBot остановлен: посмотрите причину", to: "comms", Icon: MessageCircle });
 

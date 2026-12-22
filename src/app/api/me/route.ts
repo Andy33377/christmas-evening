@@ -1,16 +1,16 @@
 import type { NextRequest } from "next/server";
 import { listAnnouncements } from "@/lib/announcements";
 import { getMyFriend } from "@/lib/friend/service";
-import { fail, getMembership, getMiniAppUser, json } from "@/lib/http";
+import { fail, getMiniAppUser, getSeatAccess, json } from "@/lib/http";
 
 /**
  * Вход в Mini App: подлинность initData + членство в закрытом канале (или режим предпросмотра).
- * Человек из списка организатора входит и без канала — но рассадка (seating) доступна только участникам канала.
+ * Человек из списка организатора входит и без канала — но рассадка (seating) доступна участникам канала или всем, если так решил организатор.
  */
 export async function GET(req: NextRequest) {
   const user = getMiniAppUser(req);
   if (!user) return fail(401, "unauthorized");
-  const [membership, friend] = await Promise.all([getMembership(user), getMyFriend(user)]);
+  const [membership, friend] = await Promise.all([getSeatAccess(user), getMyFriend(user)]);
   if (friend.status === "unknown") {
     if (membership === "not_member") return fail(403, "not_member");
     if (membership === "unavailable") return fail(503, "membership_unavailable");
