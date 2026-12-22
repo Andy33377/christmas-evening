@@ -267,7 +267,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
       {!immersed && (
         <div className={`z-10 w-full px-4 pb-[calc(var(--tabbar)+8px)] ${mode === "3d" ? "bg-linear-to-t from-night from-86% to-transparent pt-5" : "pt-2"}`}>
         <div className="mx-auto max-w-xl space-y-2">
-          <Legend />
+          <Legend hall={mode === "3d"} />
           {offline && <Notice tone="warn">Нет соединения — статусы мест могут быть неактуальны</Notice>}
           {fallback && <Notice tone="warn">{fallback}</Notice>}
           {shownError && <Notice tone="error">{shownError}</Notice>}
