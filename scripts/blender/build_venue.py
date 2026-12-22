@@ -1168,6 +1168,11 @@ me.materials.append(mat("bulb", 0xffcf87, emit=14))
 bulbs = bpy.data.objects.new("bulbs", me)
 COL["LIGHTING"].objects.link(bulbs)
 
+# запекание закончено: на картинках ветки прозрачны и для камеры
+for l_ in list(_any.inputs[1].links):
+    _nt.links.remove(l_)
+_any.inputs[1].default_value = 1
+
 hero = camera("hero", P(0.2, 1.74, 1.95), P(0, 1.2, back), 29)
 hero.data.dof.use_dof = True
 hero.data.dof.focus_distance = 1.95 - back - 1.2
