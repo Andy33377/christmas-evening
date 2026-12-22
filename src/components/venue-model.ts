@@ -195,5 +195,5 @@ export async function loadVenue(): Promise<VenueModel | null> {
   // экспорт может разбить объект на несколько сеток, поэтому собираем материалы со всей ветки
   const inner: THREE.Material[] = [];
   root.getObjectByName("INNER")?.traverse((o) => o instanceof THREE.Mesh && inner.push(o.material));
-  return { root, chair, setting, settingFar, glass, weave: tiles.weave, inner, top: root.children.filter((o) => o.name === "TOP" || o.name === "LIGHTS_TOP") };
+  return { root, chair, setting, settingFar, glass, weave: tiles.weave, inner, top: root.children.filter((o) => ["TOP", "LIGHTS_TOP", "FOLIAGE_TOP"].includes(o.name)) };
 }
