@@ -450,7 +450,9 @@ export function createHallScene(): HallScene {
   const laidFrom = new THREE.Vector3();
   const settings = SEATS.map(settingPose);
   let inner: THREE.Material[] = [];
+  let garlands: THREE.Material[] = [];
   const cutPlane = [new THREE.Plane(new THREE.Vector3(0, -1, 0), CUT)];
+  const wallOnly = [new THREE.Plane(new THREE.Vector3(1, 0, 0), 0.6 - W / 2)];
 
   return {
     scene,
@@ -458,6 +460,7 @@ export function createHallScene(): HallScene {
       top = m.top;
       cuts = cutFaces();
       inner = m.inner;
+      garlands = m.garlands;
       scene.add(m.root, cuts);
       chairs.geometry.dispose();
       chairs.geometry = m.chair;
@@ -498,6 +501,7 @@ export function createHallScene(): HallScene {
       for (const o of top) o.visible = inside;
       if (cuts) cuts.visible = !inside;
       for (const x of inner) x.clippingPlanes = inside ? null : cutPlane;
+      for (const x of garlands) x.clippingPlanes = inside ? null : wallOnly;
       halo.visible = !inside;
       labels.visible = !inside; // с места номер на столе только мешает
     },

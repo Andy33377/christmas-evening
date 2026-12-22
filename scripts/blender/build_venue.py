@@ -267,7 +267,7 @@ windowed_wall()
 door_in, trim_m, steel = mat("door_in", 0x70757a), mat("trim", 0x565a5f), mat("steel", 0xa9a79f)
 room.append(box("WALLS", "door_in", 0.86, 2.02, 0.05, -7.62, 1.01, -d2 + 0.03, door_in, 0.01))
 for k_ in (-1, 1):  # наличник
-    room.append(box("WALLS", "door_trim", 0.08, 2.12, 0.075, -7.62 + k_ * 0.475, 1.06, -d2 + 0.038, trim_m, 0.008))
+    room.append(box("WALLS", "door_trim", 0.08, 2.04, 0.075, -7.62 + k_ * 0.475, 1.02, -d2 + 0.038, trim_m, 0.008))
 room.append(box("WALLS", "door_trim", 1.03, 0.08, 0.075, -7.62, 2.08, -d2 + 0.038, trim_m, 0.008))
 for y_, h_ in ((0.5, 0.66), (1.42, 0.86)):  # филёнки: рамка и вставка
     room.append(box("WALLS", "door_panel", 0.62, h_, 0.02, -7.62, y_, -d2 + 0.058, trim_m, 0.008))

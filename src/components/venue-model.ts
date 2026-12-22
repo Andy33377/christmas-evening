@@ -15,6 +15,8 @@ export type VenueModel = {
   /** колонны и комнаты: сверху показываются в разрезе */
   inner: THREE.Material[];
   top: THREE.Object3D[];
+  /** хвоя на стене и колоннах: сверху видна только та, что на стене */
+  garlands: THREE.Material[];
   chair: THREE.BufferGeometry;
   /** плетение обивки для стульев */
   weave: THREE.Texture;
@@ -195,5 +197,7 @@ export async function loadVenue(): Promise<VenueModel | null> {
   // экспорт может разбить объект на несколько сеток, поэтому собираем материалы со всей ветки
   const inner: THREE.Material[] = [];
   root.getObjectByName("INNER")?.traverse((o) => o instanceof THREE.Mesh && inner.push(o.material));
-  return { root, chair, setting, settingFar, glass, weave: tiles.weave, inner, top: root.children.filter((o) => ["TOP", "LIGHTS_TOP", "FOLIAGE_TOP"].includes(o.name)) };
+  const garlands: THREE.Material[] = [];
+  root.getObjectByName("FOLIAGE_TOP")?.traverse((o) => o instanceof THREE.Mesh && garlands.push(o.material));
+  return { root, chair, setting, settingFar, glass, weave: tiles.weave, inner, top: root.children.filter((o) => ["TOP", "LIGHTS_TOP"].includes(o.name)), garlands };
 }
