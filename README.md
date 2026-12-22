@@ -101,7 +101,8 @@ NEXT_PUBLIC_TELEGRAM_BOT_USERNAME=TestBot npm run build && npm run test:e2e
 
 1. Поменять координаты в `src/lib/hall-layout.ts` (единственный источник для 2D, 3D, базы и выгрузок).
 2. `npm run venue:build` пересобирает 3D с тенями на новых местах. Нужен Python 3.13 и `pip install bpy numpy`,
-   около часа на 4 ядрах; `python scripts/blender/build_venue.py --quick` — черновик за полторы минуты.
+   около часа на 4 ядрах; `python scripts/blender/build_venue.py --quick` — черновик примерно за 4 минуты.
+   Коридор собирается отдельно: `npm run corridor:build`.
 3. `npm run db:seed` добавит новые места, брони не тронет.
 
 Пока модель не пересобрана, приложение показывает упрощённый зал с верными местами.

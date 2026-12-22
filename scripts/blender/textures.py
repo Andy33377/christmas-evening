@@ -1,10 +1,12 @@
 """
-Материалы зала: дубовые доски, ткань и ковролин, еловая ветка. Всё рисуется кодом, чужих картинок нет.
+Материалы зала: дубовые доски, ткань и ковролин, еловая ветка. Рисуется кодом то, для чего нет хороших фотосканов;
+потом scans.py заменяет доски, лён, обивку, дерево и ветку настоящими.
 Запуск: npm run venue:textures (нужны numpy и Pillow). Результат лежит в Git, для сборки модели запускать не нужно.
 
   public/models/wood.webp    доски, 1,2 × 2,4 м, повторяется без шва
   public/models/weave.webp   R — лён скатерти, G — обивка, B — ковролин; среднее каждого канала 0,5
   public/models/grain.webp   дерево без стыков: крест, ясли, стол
+  public/models/marble.webp  пол коридора
   assets/venue/sprig.png     еловая ветка с прозрачностью: гирлянды на столах и ёлки (для сборки)
   public/models/sprig.webp   она же для приложения
 """
@@ -127,7 +129,29 @@ def grain(n=512):
     Image.fromarray((np.clip(t, 0, 1) * 255).astype(np.uint8)).convert("RGB").save(os.path.join(ROOT, "public", "models", "grain.webp"), quality=80, method=6)
 
 
+def marble(n=1024, tiles=4):
+    """Пол коридора: белый глянцевый керамогранит 60 × 60 см с серыми прожилками и тёмным швом. Картинка — 2,4 × 2,4 м."""
+    m = n // tiles
+    out = np.zeros((n, n, 3))
+    y, x = np.mgrid[0:m, 0:m] / m
+    for i in range(tiles):
+        for j in range(tiles):
+            cloud, wx, wy = noise(m, m, 34, 34), noise(m, m, 52, 52), noise(m, m, 13, 13)
+            v = 0.93 + 0.012 * cloud
+            for k in range(2):  # широкая прожилка наискосок и тонкая рядом
+                a = g.uniform(0.5, 1.1) + (math.pi / 2 if g.random() < 0.3 else 0)
+                d = np.abs((x - 0.5) * math.sin(a) - (y - 0.5) * math.cos(a) + g.uniform(-0.3, 0.3) + 0.07 * wx + 0.02 * wy)
+                w = (0.036 if k == 0 else 0.007) * np.clip(1 + 0.8 * noise(m, m, 40, 40), 0.15, 2.4)
+                v -= (0.24 if k == 0 else 0.17) * np.exp(-(d / w) ** 2) * np.clip(0.75 + 0.35 * cloud, 0.2, 1)
+            c = np.stack([v, v * 0.995, v * 0.985], -1)
+            e = np.minimum(np.minimum(x, 1 - x), np.minimum(y, 1 - y)) * m
+            c *= np.where(e < 1.1, 0.42, np.where(e < 2, 0.8, 1))[..., None]
+            out[i * m:(i + 1) * m, j * m:(j + 1) * m] = c
+    Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8)).save(os.path.join(ROOT, "public", "models", "marble.webp"), quality=80, method=6)
+
+
 wood()
 weave()
 sprig()
 grain()
+marble()  # последним: порядок случайных чисел у остальных картинок не меняется

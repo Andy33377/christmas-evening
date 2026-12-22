@@ -16,6 +16,27 @@ export const VENUE = {
   eyeHeight: 1.2,
 } as const;
 
+/**
+ * Коридор за задней стеной зала и окна справа, в метрах сцены. Плана ещё нет: размеры сняты с фотографий 22.12.2026
+ * (масштаб — дверь и плитка 60 см). После изменения: npm run venue:build и npm run corridor:build.
+ */
+export const CORRIDOR = {
+  /** двустворчатая дверь из зала: середина проёма, ширина, высота */
+  door: { x: -4.65, w: 1.3, h: 2.15 },
+  /** стена между залом и коридором */
+  wall: 0.3,
+  x0: -6.55,
+  x1: -3.25,
+  length: 6.4,
+  height: 3.05,
+  /** арка в дальнем конце, по оси двери; за ней площадка перед туалетом */
+  arch: { w: 1.7, h: 2.3, wall: 0.35 },
+  lobby: { x0: -5.95, x1: -3.55, length: 2.2 },
+  /** зеркало в еловой раме: место у правой по ходу стены выбрано условно */
+  mirror: { z: 4.1, w: 1.05, h: 1.92 },
+} as const;
+export const WINDOWS_RIGHT = [-5.8, -2.3, 1.2, 4.7] as const;
+
 /** Сантиметры плана → метры сцены; центр зала в начале координат, сцена в сторону −Z. */
 export const toWorld = (x: number, y: number) => ({ x: (x - HALL.width / 2) / 100, z: (y - HALL.height / 2) / 100 });
 
@@ -60,8 +81,12 @@ export function venueLayout() {
 }
 
 /** Отпечаток расстановки. Запечённая модель с другим отпечатком не используется: в ней тени и столы на старых местах. */
-export function layoutHash(): string {
+export const layoutHash = () => fingerprint(venueLayout());
+/** То же для коридора: по модели других размеров ходить нельзя. */
+export const corridorHash = () => fingerprint(CORRIDOR);
+
+function fingerprint(what: object): string {
   let h = 0x811c9dc5;
-  for (const c of JSON.stringify(venueLayout(), (_, v) => (typeof v === "number" ? Math.round(v * 1000) : v))) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
+  for (const c of JSON.stringify(what, (_, v) => (typeof v === "number" ? Math.round(v * 1000) : v))) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
   return h.toString(16).padStart(8, "0");
 }

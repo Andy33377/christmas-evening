@@ -18,6 +18,9 @@ export type VenueModel = {
   top: THREE.Object3D[];
   /** хвоя на стене и колоннах: сверху видна только та, что на стене */
   garlands: THREE.Material[];
+  /** закрытые створки двери в коридор: видны, пока коридор не загружен */
+  shut: THREE.Object3D | null;
+  tiles: Tiles;
   chair: THREE.BufferGeometry;
   /** плетение обивки для стульев */
   weave: THREE.Texture;
@@ -34,7 +37,7 @@ const HASH = layoutHash();
 const FLOOR_GAIN = 1.5;
 /** Адрес файла из public/models с отпечатком содержимого (next.config.ts) */
 export const modelUrl = (file: string) => `/models/${file}?v=${process.env.NEXT_PUBLIC_MODELS}`;
-const load = async (name: string) => (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(modelUrl(`${name}.glb`))).scene;
+export const load = async (name: string) => (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(modelUrl(`${name}.glb`))).scene;
 
 export function glowTexture() {
   const c = document.createElement("canvas");
@@ -55,19 +58,23 @@ export const twinkle = { value: 0 };
 /** Листья, ткань, балдахин — тонкие поверхности: их видно с обеих сторон. Стены — только изнутри. */
 const THIN = /^(DECOR|TOP|DETAILS|FOLIAGE|CLOTH|SNOW)/;
 
-type Tiles = { wood: THREE.Texture; weave: THREE.Texture; sprig: THREE.Texture; grain: THREE.Texture };
+export type Tiles = { wood: THREE.Texture; weave: THREE.Texture; sprig: THREE.Texture; grain: THREE.Texture; plaster: THREE.Texture };
+
+export async function loadTile(name: string, color = false): Promise<THREE.Texture> {
+  const t = await new THREE.TextureLoader().loadAsync(modelUrl(`${name}.webp`));
+  t.anisotropy = 8;
+  if (color) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
 
 async function loadTiles(): Promise<Tiles> {
-  const loader = new THREE.TextureLoader();
-  const [wood, weave, sprig, grain] = await Promise.all(["wood", "weave", "sprig", "grain"].map((n) => loader.loadAsync(modelUrl(`${n}.webp`))));
-  for (const t of [wood, weave, grain]) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  for (const t of [wood, weave, sprig, grain]) t.anisotropy = 8;
-  wood.colorSpace = sprig.colorSpace = THREE.SRGBColorSpace;
-  return { wood, weave, sprig, grain };
+  const [wood, weave, sprig, grain, plaster] = await Promise.all([loadTile("wood", true), loadTile("weave"), loadTile("sprig", true), loadTile("grain"), loadTile("plaster")]);
+  for (const t of [wood, weave, grain, plaster]) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return { wood, weave, sprig, grain, plaster };
 }
 
 /** Дописать материалу фактуру по мировым координатам. body меняет diffuseColor; wp — точка, wn — нормаль грани. */
-function detail(m: THREE.Material, key: string, tile: THREE.Texture, body: string) {
+export function detail(m: THREE.Material, key: string, tile: THREE.Texture, body: string) {
   m.customProgramCacheKey = () => key;
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, hallLight, { tile: { value: tile } });
@@ -84,7 +91,7 @@ const stage = toWorld(STAGE.x + STAGE.width / 2, STAGE.y + STAGE.height / 2);
 const f = (n: number) => n.toFixed(3);
 /** Лак: доски отражают освещённую сцену. Луч от глаза отражается от пола и попадает (или нет) в задник. */
 const FLOOR_BODY = `
-vec3 plank = texture2D(tile, vec2(wp.x / 1.2, -wp.z / 2.4)).rgb;
+vec3 plank = texture2D(tile, vec2(wp.x / 1.5, -wp.z / 2.)).rgb;
 diffuseColor.rgb *= plank * ${f(FLOOR_GAIN)};
 vec3 eye = normalize(wp - cameraPosition);
 vec3 r = reflect(eye, vec3(0., 1., 0.));
@@ -115,8 +122,28 @@ vec3 gr = reflect(normalize(wp - cameraPosition), gn);
 float band = smoothstep(-.2, .9, gr.y) * .75 + pow(max(gr.y, 0.), 8.) * .9 + pow(max(gr.z, 0.), 6.) * .5;
 diffuseColor.rgb = diffuseColor.rgb * (.5 + band) + vec3(1., .86, .55) * pow(max(gr.y, 0.), 24.) * .6 + seenFrom(wp, gr, 1.5) * vec3(1., .76, .4) * .7;`;
 
-/** Заменить материалы экспорта на «цвет как есть»; точки превратить в огоньки. */
-function flatten(root: THREE.Object3D, tiles: Tiles): THREE.MeshBasicMaterial[] {
+/**
+ * Рельеф с фотоскана (scripts/blender/scans.py): R и G — наклон поверхности, B — тень в углублениях.
+ * Запечённый свет не знает о мелких неровностях, поэтому досчитываем их: свет в помещении идёт сверху,
+ * а блик двигается вместе со взглядом. size — ширина и высота картинки в метрах.
+ */
+export const reliefBody = (size: [number, number], depth: number, cavity: number, shine: number) => `
+if (wn.y < .6) {
+  vec3 s = texture2D(tile, flatUv / vec2(${f(size[0])}, ${f(size[1])})).rgb;
+  vec3 e = normalize(cameraPosition - wp), n0 = normalize(cross(dFdx(wp), dFdy(wp)));
+  if (dot(n0, e) < 0.) n0 = -n0;
+  vec3 along = vec3(1., 0., 1.) - n0 * (n0.x + n0.z);
+  along /= max(length(along), .2);
+  vec2 d = (s.rg * 2. - 1.) * ${f(depth)};
+  vec3 n = normalize(n0 + along * d.x + vec3(0., d.y, 0.));
+  vec3 l = normalize(n0 + vec3(0., 1.15, 0.) + along * .35);
+  float lift = max(dot(n, l), 0.) / max(dot(n0, l), .25);
+  float gloss = pow(max(dot(n, normalize(l + e)), 0.), 26.) * ${f(shine)};
+  diffuseColor.rgb *= lift * mix(1., s.b, ${f(cavity)}) + gloss;
+}`;
+
+/** Заменить материалы экспорта на «цвет как есть»; точки превратить в огоньки. special — фактура для своих предметов. */
+export function flatten(root: THREE.Object3D, tiles: Tiles, special?: (m: THREE.Material, name: string) => boolean): THREE.MeshBasicMaterial[] {
   const made: THREE.MeshBasicMaterial[] = [];
   const points = new THREE.PointsMaterial({ map: glowTexture(), size: 0.085, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffdf9e, toneMapped: false });
   points.onBeforeCompile = (sh) => {
@@ -136,10 +163,12 @@ function flatten(root: THREE.Object3D, tiles: Tiles): THREE.MeshBasicMaterial[] 
       const m = new THREE.MeshBasicMaterial({ map: old.map, vertexColors: !!o.geometry.attributes.color, side: THIN.test(o.name) ? THREE.DoubleSide : old.side, toneMapped: false });
       if (m.map) m.map.anisotropy = 8;
       const name = [o.name, o.parent?.name ?? ""].join(" ");
-      if (/FLOOR/.test(name)) detail(m, "floor", tiles.wood, FLOOR_BODY);
-      else if (/TABLES/.test(name)) detail(m, "cloth", tiles.weave, `if (wp.y < ${f(VENUE.tableHeight + 0.032)}) { ${weaveBody("r", 0.32, 0.5)} }`); // свечи и шарики выше скатерти, плетения на них нет
+      if (special?.(m, name)) {
+        // фактура уже назначена
+      } else if (/FLOOR/.test(name)) detail(m, "floor", tiles.wood, FLOOR_BODY);
+      else if (/TABLES/.test(name)) detail(m, "cloth", tiles.weave, `if (wp.y < ${f(VENUE.tableHeight + 0.032)}) { ${weaveBody("r", 0.54, 0.5)} }`); // свечи и шарики выше скатерти, плетения на них нет
       else if (/STAGE/.test(name)) detail(m, "carpet", tiles.weave, weaveBody("b", 0.7, 0.9));
-      else if (/ROOM/.test(name)) detail(m, "plaster", tiles.weave, weaveBody("b", 1.1, 0.14));
+      else if (/ROOM|INNER/.test(name) && !/TRIM/.test(name)) detail(m, "plaster", tiles.plaster, reliefBody([0.8, 2], 0.8, 0.35, 0.1));
       else if (/CLOTH/.test(name)) detail(m, "linen", tiles.weave, weaveBody("r", 0.3, 0.42));
       else if (/SNOW/.test(name)) detail(m, "snow", tiles.weave, SNOW_BODY);
       else if (/GOLD/.test(name)) detail(m, "gold", tiles.weave, GOLD_BODY);
@@ -238,8 +267,8 @@ export async function loadVenue(): Promise<VenueModel | null> {
   });
   // экспорт может разбить объект на несколько сеток, поэтому собираем материалы со всей ветки
   const inner: THREE.Material[] = [];
-  root.getObjectByName("INNER")?.traverse((o) => o instanceof THREE.Mesh && inner.push(o.material));
+  for (const n of ["INNER", "TRIM_INNER"]) root.getObjectByName(n)?.traverse((o) => o instanceof THREE.Mesh && inner.push(o.material));
   const garlands: THREE.Material[] = [];
   root.getObjectByName("FOLIAGE_TOP")?.traverse((o) => o instanceof THREE.Mesh && garlands.push(o.material));
-  return { root, chair, setting, settingFar, glass, yard, weave: tiles.weave, inner, top: root.children.filter((o) => ["TOP", "LIGHTS_TOP"].includes(o.name)), garlands };
+  return { root, tiles, shut: root.getObjectByName("DOOR_SHUT") ?? null, chair, setting, settingFar, glass, yard, weave: tiles.weave, inner, top: root.children.filter((o) => ["TOP", "LIGHTS_TOP"].includes(o.name)), garlands };
 }

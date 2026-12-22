@@ -81,6 +81,7 @@ test("без WebGL автоматически открывается 2D", async 
 const phase = (page: import("@playwright/test").Page) => page.getByLabel("3D-зал");
 
 test("вступление показывается один раз и пропускается нажатием", async ({ page }) => {
+  test.setTimeout(60_000); // зал открывается дважды, без видеокарты это десятки секунд
   await openSeating(page, 301, { mode: "3d" });
   await expect(phase(page)).toHaveAttribute("data-phase", "intro", { timeout: 20_000 });
   await page.getByRole("button", { name: "Пропустить вступление" }).click({ force: true });
@@ -103,13 +104,16 @@ test("вступление не перескакивает, если телеф�
 });
 
 test("по залу можно пройтись и вернуться", async ({ page }) => {
-  test.setTimeout(60_000); // без видеокарты кадр прогулки рисуется до половины секунды
+  test.setTimeout(90_000); // без видеокарты кадр прогулки рисуется до половины секунды
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openSeating(page, 301, { mode: "3d" });
   await expect(phase(page)).toHaveAttribute("data-phase", "ready", { timeout: 20_000 });
   const canvas = phase(page).locator("canvas");
+  // коридор загружается только на прогулке
+  const corridor = page.waitForResponse((r) => r.url().includes("/models/corridor.glb") && r.ok());
   await page.getByRole("button", { name: "Пройтись" }).click();
   await expect(page.getByRole("application", { name: "Прогулка по залу" })).toBeVisible();
+  await corridor;
   await expect(page.getByText("Нажмите на стол")).toHaveCount(0);
   await page.waitForTimeout(1500);
   const before = await canvas.screenshot();

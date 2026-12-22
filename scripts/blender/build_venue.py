@@ -14,191 +14,33 @@
   assets/venue/venue-facade.webp    здание снаружи
   assets/venue/venue.blend          исходная сцена (в Git не хранится)
 """
-import json, math, os, random, sys, time
+import json, math, os, random, sys
 import bpy, bmesh
 import numpy as np
 from mathutils import Matrix, Vector, geometry
 
-ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from kit import *  # noqa: E402,F403
+
+WHITE[:] = 0.99, 1.03, 1.16  # отсвет пола желтит потолок и стены, на фотографиях зала они почти нейтральные
+
 OUT = os.path.join(ROOT, "assets", "venue")
-QUICK = "--quick" in sys.argv  # быстрая проверка: мало лучей, маленькие текстуры
 NO_PICTURES = "--model" in sys.argv  # только модель, без картинок
 L = json.load(open(os.path.join(OUT, "venue-layout.json"), encoding="utf-8"))
 
 CONFIG = {
-    "floor": 0xb48a5c, "wall_back": 0x55565e, "wall": 0xe4dfd4, "ceiling": 0xeeeae2, "pillar": 0xf0ede6, "room": 0xd8d2c6,
+    "floor": 0xb48a5c, "wall_back": 0x55565e, "wall": 0xebe9e4, "ceiling": 0xf2f1ee, "pillar": 0xf1efeb, "room": 0xd8d2c6,
     "carpet": 0x8d8b88, "carpet_edge": 0x5f5e5f, "tulle": 0xfaf3e6,
     "cloth": 0xf4efe3, "beam": (0.56, 0.3),  # ширина и высота балок над колоннами
     # x от центра сцены, расстояние от задней стены, высота (м)
     "trees": [(-2.05, 1.25, 1.65), (1.85, 1.2, 2.3), (2.95, 1.35, 1.25)],
     "building": {"w": 17.8, "l": 25.0, "front": 8.6, "eaves": 3.5, "rise": 4.1},
 }
-SAMPLES = 24 if QUICK else 96
-TEX = 512 if QUICK else 1536
-BIG = 768 if QUICK else 2048  # пол и столы видны вплотную
 rng = random.Random(26122026)
-t0 = time.time()
-log = lambda m: print(f"[{time.time() - t0:6.1f}s] {m}", flush=True)
-
-# ---------- основа ----------
-bpy.ops.wm.read_factory_settings(use_empty=True)
-scene = bpy.context.scene
-scene.render.engine = "CYCLES"
-scene.cycles.device = "CPU"
-scene.cycles.max_bounces = 6
-scene.cycles.use_denoising = True
-scene.view_settings.view_transform = "Standard"
-COL = {}
-for name in "EXTERIOR ROOF WALLS WINDOWS DOORS FLOOR STAGE TABLES SEATS DECOR LIGHTING COLLIDERS CAMERAS".split():
-    COL[name] = bpy.data.collections.new(name)
-    scene.collection.children.link(COL[name])
-
-
-def P(x, y, z):
-    """Координаты приложения (Y вверх, сцена в −Z) → Blender (Z вверх)."""
-    return Vector((x, -z, y))
-
-
-def lin(h):
-    c = [((h >> s) & 255) / 255 for s in (16, 8, 0)]
-    return tuple(v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in c) + (1,)
-
-
-MATS = {}
-
-
-def mat(name, color, rough=1.0, emit=0.0):
-    if name in MATS:
-        return MATS[name]
-    m = bpy.data.materials.new(name)
-    m.use_nodes = True
-    b = m.node_tree.nodes["Principled BSDF"]
-    b.inputs["Base Color"].default_value = lin(color)
-    b.inputs["Roughness"].default_value = rough
-    b.inputs["Specular IOR Level"].default_value = 0
-    if emit:
-        b.inputs["Emission Color"].default_value = lin(color)
-        b.inputs["Emission Strength"].default_value = emit
-    MATS[name] = m
-    return m
-
-
-def add(col, name, verts, faces, material, smooth=False):
-    me = bpy.data.meshes.new(name)
-    me.from_pydata([tuple(v) for v in verts], [], faces)
-    me.materials.append(material)
-    me.validate()
-    if smooth:
-        me.shade_smooth()
-    o = bpy.data.objects.new(name, me)
-    COL[col].objects.link(o)
-    return o
-
-
-def recalc(o):
-    bm = bmesh.new()
-    bm.from_mesh(o.data)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    bm.to_mesh(o.data)
-    bm.free()
-    return o
-
-
-def box(col, name, w, h, d, x, y, z, material, bevel=0.0, yaw=0.0):
-    """Размеры и центр — в координатах приложения."""
-    bm = bmesh.new()
-    bmesh.ops.create_cube(bm, size=1)
-    bmesh.ops.scale(bm, vec=(w, d, h), verts=bm.verts)
-    if bevel:
-        bmesh.ops.bevel(bm, geom=bm.edges[:], offset=bevel, segments=2, affect="EDGES", profile=0.6)
-    me = bpy.data.meshes.new(name)
-    bm.to_mesh(me)
-    bm.free()
-    me.materials.append(material)
-    o = bpy.data.objects.new(name, me)
-    o.matrix_world = Matrix.Translation(P(x, y, z)) @ Matrix.Rotation(yaw, 4, "Z")
-    COL[col].objects.link(o)
-    return o
-
-
-def plane(col, name, pts, material):
-    return add(col, name, pts, [(0, 1, 2, 3)], material)
-
-
-def tube(col, name, path, radius, sides, material, closed=False):
-    """Трубка вдоль ломаной."""
-    n = len(path)
-    verts, faces = [], []
-    for i, p in enumerate(path):
-        a = path[(i + 1) % n] if closed or i < n - 1 else p
-        b = path[i - 1] if closed or i else p
-        t = (Vector(a) - Vector(b)).normalized()
-        u = t.cross(Vector((0.13, 0.2, 1))).normalized()
-        v = t.cross(u)
-        r = radius(i / max(1, n - 1)) if callable(radius) else radius
-        for k in range(sides):
-            an = 2 * math.pi * k / sides
-            verts.append(Vector(p) + (u * math.cos(an) + v * math.sin(an)) * r)
-    for i in range(n if closed else n - 1):
-        for k in range(sides):
-            j = (i + 1) % n
-            faces.append((i * sides + k, i * sides + (k + 1) % sides, j * sides + (k + 1) % sides, j * sides + k))
-    if not closed:
-        faces += [tuple(range(sides))[::-1], tuple((n - 1) * sides + k for k in range(sides))]
-    return recalc(add(col, name, verts, faces, material, True))
-
-
-def grid(col, name, nu, nv, f, material):
-    verts = [f(i / nu, j / nv) for i in range(nu + 1) for j in range(nv + 1)]
-    faces = [(i * (nv + 1) + j, (i + 1) * (nv + 1) + j, (i + 1) * (nv + 1) + j + 1, i * (nv + 1) + j + 1) for i in range(nu) for j in range(nv)]
-    return add(col, name, verts, faces, material, True)
-
-
-def join(objs, name):
-    bpy.ops.object.select_all(action="DESELECT")
-    for o in objs:
-        o.select_set(True)
-    bpy.context.view_layer.objects.active = objs[0]
-    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-    if len(objs) > 1:
-        bpy.ops.object.join()
-    o = bpy.context.view_layer.objects.active
-    o.name = o.data.name = name
-    return o
-
-
-def ball(name, p, r, material, detail=1, to=None):
-    bm = bmesh.new()
-    bmesh.ops.create_icosphere(bm, subdivisions=detail, radius=r)
-    me = bpy.data.meshes.new(name)
-    bm.to_mesh(me)
-    bm.free()
-    me.materials.append(material)
-    me.shade_smooth()
-    o = bpy.data.objects.new(name, me)
-    o.location = p
-    COL["DECOR" if to is None else "STAGE"].objects.link(o)
-    (decor if to is None else to).append(o)
-
 
 # ---------- помещение ----------
 W, D, H = L["hall"]["w"], L["hall"]["d"], L["hall"]["h"]
 w2, d2 = W / 2, D / 2
-
-
-def image_material(name, path, color, scale=None):
-    """Картинка из textures.py: по координатам пола (scale — размер плитки, м) или по развёртке."""
-    m = mat(name, color)
-    nt = m.node_tree
-    img = nt.nodes.new("ShaderNodeTexImage")
-    img.image = bpy.data.images.load(os.path.join(ROOT, *path))
-    if scale:
-        tc, mp = nt.nodes.new("ShaderNodeTexCoord"), nt.nodes.new("ShaderNodeMapping")
-        mp.inputs["Scale"].default_value = (1 / scale[0], 1 / scale[1], 1)
-        nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
-        nt.links.new(mp.outputs[0], img.inputs["Vector"])
-    nt.links.new(img.outputs["Color"], nt.nodes["Principled BSDF"].inputs["Base Color"])
-    return m, img
 
 
 def floor_material():
@@ -213,6 +55,7 @@ for i, c in enumerate([(0, 0), (1, 0), (1, 1), (0, 1)]):
 
 wall_m, ceil_m = mat("wall", CONFIG["wall"]), mat("ceiling", CONFIG["ceiling"])
 black, white = mat("black", 0x17181a), mat("white", 0xf3f1ec)
+DOOR, PASSAGE = L["corridor"]["door"], (4.62, 5.4)
 # Снаружи стены не видны камере: в кадре «общий вид» ближняя стена не загораживает зал
 for m in (wall_m, mat("wall_back", CONFIG["wall_back"])):
     nt = m.node_tree
@@ -226,25 +69,25 @@ for m in (wall_m, mat("wall_back", CONFIG["wall_back"])):
     nt.links.new(mix.outputs[0], nt.nodes["Material Output"].inputs[0])
 room = [  # стены смотрят внутрь
     plane("WALLS", "wall_back", [P(-w2, 0, -d2), P(w2, 0, -d2), P(w2, H, -d2), P(-w2, H, -d2)], MATS["wall_back"]),
-    plane("WALLS", "wall_front", [P(w2, 0, d2), P(-w2, 0, d2), P(-w2, H, d2), P(w2, H, d2)], wall_m),
-    plane("WALLS", "wall_right", [P(w2, 0, -d2), P(w2, 0, d2), P(w2, H, d2), P(w2, H, -d2)], wall_m),
+    # в задней стене проёмы: двустворчатая дверь в коридор и проход между пультом и комнатой матери и ребёнка
+    holed_wall("WALLS", "wall_front", lambda u, y: P(u, y, d2), (-w2, w2, 0, H), [(DOOR["x"] - DOOR["w"] / 2, DOOR["x"] + DOOR["w"] / 2, 0, DOOR["h"]), (*PASSAGE, 0, 2.06)], wall_m, P(0, 1, 0)),
 ]
 
 
-def windowed_wall():
-    """Левая стена с арочными окнами в глубоких нишах — по фотографии зала с канала церкви.
-    Окна те же, что снаружи: фасад стоит за сценой, поэтому с улицы они справа, а из зала слева."""
-    x, depth, sill, wh, r = -w2, 0.2, 0.9, 1.95, 0.85
+def windowed_wall(side, centers, panes_of):
+    """Боковая стена с арочными окнами в глубоких нишах. side = -1 — левая (окна во двор), 1 — правая.
+    Слева окна те же, что снаружи: фасад стоит за сценой, поэтому с улицы они справа, а из зала слева."""
+    x, depth, sill, wh, r = side * w2, 0.2, 0.9, 1.95, 0.85
     ring_n, spring = 16, sill + wh - r
-    glass_i, frame_i = mat("window_dusk", 0x31466e, emit=0.55), mat("window_frame_in", 0x33241c)
-    walls, reveals, panes = [], [], []
+    frame_i = mat("window_frame_in", 0x6b3a22)
+    walls, reveals, panes = [], [], [[] for _ in panes_of]
+    out = x + side * depth
     quad = lambda y0, z0, y1, z1: walls.append([P(x, y0, z0), P(x, y0, z1), P(x, y1, z1), P(x, y1, z0)])
     # простенок с точками на высоте подоконника и начала арки: вся стена — одна поверхность, без швов в запечённом свете
     levels = (0, sill, spring, H)
     post = lambda z0, z1: walls.append([P(x, y, z0) for y in levels] + [P(x, y, z1) for y in levels[::-1]])
     edge = -d2
-    for i in range(5):
-        zc = -(CONFIG["building"]["front"] - 4.2 - i * 2.35)
+    for zc in centers:
         post(edge, zc - r)
         quad(0, zc - r, sill, zc + r)
         arch = [(zc - r * math.cos(math.pi * k / ring_n), spring + r * math.sin(math.pi * k / ring_n)) for k in range(ring_n + 1)]
@@ -252,9 +95,13 @@ def windowed_wall():
             walls.append([P(x, ya, za), P(x, yb, zb), P(x, H, zb), P(x, H, za)])
         rim = [(zc - r, sill)] + arch + [(zc + r, sill)]
         for (za, ya), (zb, yb) in zip(rim, rim[1:] + rim[:1]):
-            reveals.append(([P(x, ya, za), P(x, yb, zb), P(x - depth, yb, zb), P(x - depth, ya, za)], P(x - depth / 2, sill + 0.95, zc)))
-        panes.append([P(x - depth, y, z) for z, y in rim])
-        xf = x - depth + 0.03
+            reveals.append(([P(x, ya, za), P(x, yb, zb), P(out, yb, zb), P(out, ya, za)], P(x + side * depth / 2, sill + 0.95, zc)))
+        if len(panes) == 1:
+            panes[0].append([P(out, y, z) for z, y in rim])
+        else:  # вверху тёмное стекло, внизу матовое
+            panes[0].append([P(out, y, z) for z, y in arch])
+            panes[1].append([P(out, y, z) for z, y in (rim[0], rim[1], rim[-2], rim[-1])])
+        xf = out - side * 0.03
         room.append(tube("WINDOWS", "frame_in", [P(xf, y, z) for z, y in rim], 0.035, 4, frame_i, closed=True))
         for k in (-1, 0, 1):
             dz = k * r / 2
@@ -268,7 +115,7 @@ def windowed_wall():
         for n_, q in enumerate(polys):
             q, to = q if target else (q, None)
             nrm = geometry.normal(q)
-            want = (to - sum(q, Vector()) / len(q)) if to else Vector((1, 0, 0))
+            want = (to - sum(q, Vector()) / len(q)) if to else Vector((-side, 0, 0))
             if nrm.dot(want) < 0:
                 q = q[::-1]
             f.append(tuple(range(len(v), len(v) + len(q))))
@@ -281,24 +128,86 @@ def windowed_wall():
         bm.free()
         room.append(o)
 
-    facing("wall_left", walls, wall_m)
+    facing("wall_side", walls, wall_m)
     facing("window_reveal", reveals, wall_m, True)
-    facing("window_pane", panes, glass_i)
+    for polys, m in zip(panes, panes_of):
+        facing("window_pane", polys, m)
 
 
-windowed_wall()
+YARD_Z = [-(CONFIG["building"]["front"] - 4.2 - i * 2.35) for i in range(5)]
+windowed_wall(-1, YARD_Z, [mat("window_dusk", 0x31466e, emit=0.55)])
+windowed_wall(1, L["windowsRight"], [mat("glass_dark", 0x161b24), mat("glass_frosted", 0x5c6670)])
 door_in, trim_m, steel = mat("door_in", 0x70757a), mat("trim", 0x565a5f), mat("steel", 0xa9a79f)
-room.append(box("WALLS", "door_in", 0.86, 2.02, 0.05, -7.62, 1.01, -d2 + 0.03, door_in, 0.01))
+DX, DY = 4.62, L["stage"]["h"]  # серая дверь правее экрана, порог на уровне сцены
+door_at = lambda nm, w, h_, d, x, y, z, m, b=0.01: room.append(box("WALLS", nm, w, h_, d, DX + x, DY + y, -d2 + z, m, b))
+door_at("door_in", 0.86, 2.02, 0.05, 0, 1.01, 0.03, door_in)
 for k_ in (-1, 1):  # наличник
-    room.append(box("WALLS", "door_trim", 0.08, 2.04, 0.075, -7.62 + k_ * 0.475, 1.02, -d2 + 0.038, trim_m, 0.008))
-room.append(box("WALLS", "door_trim", 1.03, 0.08, 0.075, -7.62, 2.08, -d2 + 0.038, trim_m, 0.008))
-for y_, h_ in ((0.5, 0.66), (1.42, 0.86)):  # филёнки: рамка и вставка
-    room.append(box("WALLS", "door_panel", 0.62, h_, 0.02, -7.62, y_, -d2 + 0.058, trim_m, 0.008))
-    room.append(box("WALLS", "door_panel", 0.55, h_ - 0.07, 0.022, -7.62, y_, -d2 + 0.062, door_in, 0.01))
-room.append(box("WALLS", "door_plate", 0.045, 0.2, 0.012, -7.27, 1.0, -d2 + 0.062, steel, 0.004))
-room.append(box("WALLS", "door_handle", 0.13, 0.02, 0.02, -7.31, 1.03, -d2 + 0.1, steel, 0.006))
+    door_at("door_trim", 0.08, 2.04, 0.075, k_ * 0.475, 1.02, 0.038, trim_m, 0.008)
+door_at("door_trim", 1.03, 0.08, 0.075, 0, 2.08, 0.038, trim_m, 0.008)
+for y_, h_ in ((0.36, 0.5), (1.0, 0.56), (1.65, 0.54)):  # три филёнки: рамка и вставка
+    door_at("door_panel", 0.66, h_, 0.02, 0, y_, 0.058, trim_m, 0.008)
+    door_at("door_panel", 0.59, h_ - 0.07, 0.022, 0, y_, 0.062, door_in)
+door_at("door_plate", 0.045, 0.2, 0.012, -0.37, 1.0, 0.062, steel, 0.004)
+door_at("door_handle", 0.13, 0.02, 0.02, -0.33, 1.03, 0.1, steel, 0.006)
 
-for name_, w_, d_, x_, z_ in (("n", W, 0.018, 0, -d2 + 0.009), ("s", W, 0.018, 0, d2 - 0.009), ("e", 0.018, D, w2 - 0.009, 0), ("w", 0.018, D, -w2 + 0.009, 0)):
+# проход между пультом и комнатой: за ним светлая лестничная площадка, деревянная дверь открыта
+pa, pb, pz = *PASSAGE, d2 + 1.3
+hall_m, tile_m_ = mat("passage", 0xf4efe4), mat("passage_floor", 0xd9d5cb)
+mid_ = P((pa + pb) / 2, 1, d2 + 0.6)
+for nm, pts, m in (("passage_floor", [(pa, 0, d2), (pb, 0, d2), (pb, 0, pz), (pa, 0, pz)], tile_m_), ("passage_top", [(pa, 2.06, d2), (pb, 2.06, d2), (pb, 2.06, pz), (pa, 2.06, pz)], hall_m),
+                   ("passage_end", [(pa, 0, pz), (pb, 0, pz), (pb, 2.06, pz), (pa, 2.06, pz)], hall_m), ("passage_side", [(pa, 0, d2), (pa, 0, pz), (pa, 2.06, pz), (pa, 2.06, d2)], hall_m),
+                   ("passage_side", [(pb, 0, d2), (pb, 0, pz), (pb, 2.06, pz), (pb, 2.06, d2)], hall_m)):
+    room.append(flat_to("WALLS", nm, [P(*q) for q in pts], m, mid_))
+oak_door, frosted = mat("oak_door", 0x9a5a2c), mat("glass_door", 0x9fb0b2)
+door_wood = mat("door_wood", 0x6e3519)
+room.append(box("DOORS", "passage_door", 0.7, 2.0, 0.045, pa + 0.12, 1.0, d2 + 0.42, oak_door, 0.008, yaw=1.42))
+for y_, h_ in ((0.45, 0.6), (1.35, 0.95)):
+    room.append(box("DOORS", "passage_panel", 0.5, h_, 0.062, pa + 0.12, y_, d2 + 0.42, oak_door, 0.012, yaw=1.42))
+for a_, b_, top_ in ((*PASSAGE, 2.06), (DOOR["x"] - DOOR["w"] / 2, DOOR["x"] + DOOR["w"] / 2, DOOR["h"])):  # косяки
+    for k_, x_ in ((-1, a_), (1, b_)):
+        room.append(box("DOORS", "jamb", 0.05, top_ + 0.05, 0.07, x_ + k_ * 0.024, (top_ + 0.05) / 2, d2 - 0.02, door_wood if a_ < 0 else oak_door, 0.006))
+    room.append(box("DOORS", "jamb", b_ - a_ + 0.1, 0.05, 0.072, (a_ + b_) / 2, top_ + 0.026, d2 - 0.021, door_wood if a_ < 0 else oak_door, 0.006))
+# створки в коридор закрыты; когда коридор загружен, приложение прячет их и показывает открытые
+shut = leaf("DOORS", (DOOR["x"] - DOOR["w"] / 2, 0.01, d2 + 0.03), DOOR["w"] / 2 - 0.003, DOOR["h"] - 0.015, 0, door_wood, frosted, 1)
+shut += leaf("DOORS", (DOOR["x"] + DOOR["w"] / 2, 0.01, d2 + 0.03), DOOR["w"] / 2 - 0.003, DOOR["h"] - 0.015, 0, door_wood, frosted, -1)
+exit_m, exit_t = mat("exit_sign", 0x14402c), mat("exit_text", 0xf1fff4, emit=1.6)
+for x_ in (DOOR["x"], (pa + pb) / 2):
+    room.append(box("WALLS", "exit_sign", 0.36, 0.14, 0.035, x_, 2.46, d2 - 0.02, exit_m, 0.006))
+    t_ = lettering("WALLS", "exit_text", "ВЫХОД", 0.075, exit_t, P(x_, 2.435, d2 - 0.0395), math.pi, SANS)
+    if t_:
+        room.append(t_)
+# телевизор с наклоном к залу и часы над ним
+tilt_ = Matrix.Rotation(-0.2, 4, "X")
+for nm, w_, h_, d_, off, m in (("back_tv", 1.5, 0.86, 0.045, 0, mat("tv_frame", 0x2c2e31)), ("back_tv_screen", 1.46, 0.8, 0.004, 0.025, mat("tv_screen", 0x0e1114))):
+    o = box("WALLS", nm, w_, h_, d_, 0, 0, 0, m, 0.012 if off == 0 else 0)
+    o.matrix_world = Matrix.Translation(P(0, 2.28, d2 - 0.3)) @ tilt_ @ Matrix.Translation(P(0, 0, -off))
+    room.append(o)
+room.append(box("WALLS", "back_tv_arm", 0.09, 0.09, 0.26, 0, 2.3, d2 - 0.14, black, 0.008))
+room.append(box("WALLS", "back_tv_arm", 0.42, 0.36, 0.03, 0, 2.3, d2 - 0.016, black, 0.008))
+room.append(box("WALLS", "clock", 0.46, 0.17, 0.05, 0.06, 2.98, d2 - 0.026, black, 0.008))
+for txt_, x_, size_, m in (("16:30", 0.125, 0.13, mat("clock_digits", 0xfdf6ee, emit=1.8)), ("26", -0.1, 0.06, mat("clock_red", 0xff6a4a, emit=1.8))):
+    t_ = lettering("WALLS", "clock_text", txt_, size_, m, P(x_, 2.94, d2 - 0.0525), math.pi, SANS)
+    if t_:
+        room.append(t_)
+
+# белые рейки вдоль стен: спинки стульев не царапают штукатурку
+def rail_wall(a, b, at_, across):
+    for y_ in (0.7, 0.84):
+        c_, ln = (a + b) / 2, b - a
+        room.append(box("WALLS", "wall_rail", 0.03 if across else ln, 0.085, ln if across else 0.03, at_ if across else c_, y_, c_ if across else at_, white, 0.004))
+    for q in range(max(2, round((b - a) / 1.1))):
+        t_ = a + 0.12 + (b - a - 0.24) * q / max(1, round((b - a) / 1.1) - 1)
+        room.append(box("WALLS", "wall_rail_block", 0.018 if across else 0.1, 0.24, 0.1 if across else 0.018, at_ if across else t_, 0.77, t_ if across else at_, white, 0.003))
+
+
+BACK_RAILS = ((-w2 + 0.2, DOOR["x"] - DOOR["w"] / 2 - 0.12), (DOOR["x"] + DOOR["w"] / 2 + 0.12, 0.6))
+rail_wall(-d2 + 0.1, d2 - 0.1, -w2 + 0.016, True)
+rail_wall(-d2 + 0.1, L["rooms"][1]["z"] - L["rooms"][1]["d"] / 2 - 0.05, w2 - 0.016, True)
+for a_, b_ in BACK_RAILS:
+    rail_wall(a_, b_, d2 - 0.016, False)
+
+s_parts = [(-w2, DOOR["x"] - DOOR["w"] / 2 - 0.05), (DOOR["x"] + DOOR["w"] / 2 + 0.05, PASSAGE[0] - 0.05), (PASSAGE[1] + 0.05, w2)]
+for name_, w_, d_, x_, z_ in (("n", W, 0.018, 0, -d2 + 0.009), *((f"s{i}", b - a, 0.018, (a + b) / 2, d2 - 0.009) for i, (a, b) in enumerate(s_parts)), ("e", 0.018, D, w2 - 0.009, 0), ("w", 0.018, D, -w2 + 0.009, 0)):
     room.append(box("WALLS", "skirting_" + name_, w_, 0.09, d_, x_, 0.045, z_, white, 0.004))
 # Всё, что под потолком, — отдельный объект: приложение показывает его, только когда камера внутри зала
 top = [plane("ROOF", "ceiling", [P(-w2, H, -d2), P(w2, H, -d2), P(w2, H, d2), P(-w2, H, d2)], ceil_m)]
@@ -307,25 +216,41 @@ pillar_m = mat("pillar", CONFIG["pillar"])
 beam_w, beam_h = CONFIG["beam"]
 for i, p in enumerate(L["pillars"]):
     inner.append(box("WALLS", f"pillar_{i}", p["w"], H, p["d"], p["x"], H / 2, p["z"], pillar_m, 0.012))
-    for y in (0.93, 1.13):  # пояски на колоннах
-        inner.append(box("WALLS", "band", p["w"] + 0.07, 0.13, p["d"] + 0.07, p["x"], y, p["z"], pillar_m, 0.012))
+    # белые бруски «в замок» на высоте спинок: два пояса и вставки между ними
+    for y, grow in ((0.86, 0.08), (1.12, 0.06)):
+        inner.append(box("WALLS", "band", p["w"] + grow, 0.11, p["d"] + grow, p["x"], y, p["z"], white, 0.006))
+    for k in (-1, 1):
+        for q in (-1, 1):
+            inner.append(box("WALLS", "band_key", 0.1, 0.2, 0.05, p["x"] + q * 0.12, 0.99, p["z"] + k * (p["d"] / 2 + 0.02), white, 0.005))
+            inner.append(box("WALLS", "band_key", 0.05, 0.2, 0.1, p["x"] + k * (p["w"] / 2 + 0.02), 0.99, p["z"] + q * 0.12, white, 0.005))
+    for dy, grow, h_ in ((0.02, 0.14, 0.04), (0.055, 0.09, 0.03), (0.085, 0.05, 0.03)):  # капитель под балкой
+        inner.append(box("WALLS", "capital", p["w"] + grow, h_, p["d"] + grow, p["x"], H - beam_h - dy, p["z"], white, 0.004))
 for x in sorted({round(p["x"], 3) for p in L["pillars"]}):
     top.append(box("ROOF", "beam", beam_w, beam_h, D, x, H - beam_h / 2, 0, ceil_m, 0.02))
+    for s_ in (-1, 1):  # тонкий карниз вдоль балки и люк
+        top.append(box("ROOF", "beam_trim", 0.03, 0.05, D - 0.2, x + s_ * (beam_w / 2 + 0.014), H - 0.026, 0, white, 0.006))
+        top.append(box("ROOF", "beam_hatch", 0.012, 0.2, 0.13, x + s_ * (beam_w / 2 + 0.006), H - beam_h * 0.55, 1.1, mat("hatch", 0xd8d4ca), 0.003))
+    # у сцены балка опирается на серую пилястру, у задней стены — на белый кронштейн
+    room.append(box("WALLS", "pilaster", 0.42, H - beam_h - 0.06, 0.16, x, (H - beam_h - 0.06) / 2, -d2 + 0.08, mat("pilaster", 0x4e4f57), 0.008))
+    top.append(box("WALLS", "pilaster_cap", 0.5, 0.06, 0.22, x, H - beam_h - 0.03, -d2 + 0.11, white, 0.01))
+    prof = [(0, 0), (0.3, 0), (0.3, 0.5), (0.06, 0.72), (0, 0.72)]  # кронштейн сбоку: (от стены, вниз)
+    vs_ = [P(x + s_ * 0.18, H - beam_h - b, d2 - a) for s_ in (-1, 1) for a, b in prof]
+    top.append(recalc(add("WALLS", "bracket", vs_, [(0, 1, 2, 3, 4), (9, 8, 7, 6, 5)] + [(i, (i + 1) % 5, 5 + (i + 1) % 5, 5 + i) for i in range(5)], pillar_m)))
 room_m, sash_m, door_m = mat("room", CONFIG["room"]), mat("sash", 0x4a3a2e), mat("door_room", 0xb59a78)
 WT, SILL, LINTEL = 0.1, 1.1, 2.1  # толщина стен; проёмы выше линии разреза (CUT в hall-scene.ts)
 room_props, room_lights = [], []
 rb = lambda name, w, h, d, x, y, z, m, bev=0.0, yaw=0.0: room_props.append(box("WALLS", name, w, h, d, x, y, z, m, bev, yaw=yaw))
 
 
-def room_shell(r, window, door):
-    """Стены комнаты до потолка: окно в зал (центр, ширина) и дверь (центр, ширина) на стороне к сцене."""
+def room_shell(r, windows, door):
+    """Стены комнаты до потолка: окна в зал — (центр по X, ширина), дверь в боковой стене — (центр по Z, ширина)."""
     x0, x1, z0, z1 = r["x"] - r["w"] / 2, r["x"] + r["w"] / 2, r["z"] - r["d"] / 2, r["z"] + r["d"] / 2
-    (wc, ww), (dc, dw) = window, door
-    holes = [(wc - ww / 2, wc + ww / 2, SILL, LINTEL), (dc - dw / 2, dc + dw / 2, 0, LINTEL)]
+    dc, dw = door
+    holes = [(wc - ww / 2, wc + ww / 2, SILL, LINTEL) for wc, ww in windows]
     # Стены — одна цельная поверхность: у приставленных друг к другу коробок грани в углах совпадают и рябят
     sides = [x0] + ([x1] if x1 < w2 - 0.05 else [])
     xs = sorted({x0, x0 + WT, x1 - WT, x1} | {e for h_ in holes for e in h_[:2]})
-    ys, zs = [0, SILL, LINTEL, H], [z0, z0 + WT, z1]
+    ys, zs = [0, SILL, LINTEL, H], [z0, z0 + WT, dc - dw / 2, dc + dw / 2, z1]
     mid = lambda q, i: (q[i] + q[i + 1]) / 2
 
     def solid(i, j, k):
@@ -334,6 +259,8 @@ def room_shell(r, window, door):
         x, y, z = mid(xs, i), mid(ys, j), mid(zs, k)
         if z < z0 + WT:
             return not any(a < x < b and lo < y < hi for a, b, lo, hi in holes)
+        if x < x0 + WT and abs(z - dc) < dw / 2 and y < LINTEL:
+            return False
         return any(abs(x - q) < WT for q in sides)
 
     corner, vs, fs = {}, [], []
@@ -362,22 +289,39 @@ def room_shell(r, window, door):
     for (i, j, k), n_ in sorted(corner.items(), key=lambda q: q[1]):
         vs.append(P(xs[i], ys[j], zs[k]))
     inner.append(add("WALLS", "room_walls", vs, fs, room_m))
-    # дверь, наличник и рама окна
-    inner.append(box("WALLS", "room_door", dw - 0.04, LINTEL - 0.03, 0.05, dc, (LINTEL - 0.03) / 2, z0 + WT / 2, door_m, 0.008))
-    inner.append(box("WALLS", "handle", 0.12, 0.025, 0.05, dc + dw / 2 - 0.13, 1.0, z0 - 0.01, sash_m))
-    for y in (SILL, LINTEL):
-        inner.append(box("WALLS", "sash", ww + 0.1, 0.05, WT + 0.05, wc, y, z0 + WT / 2, sash_m))
-    for k in range(4):
-        inner.append(box("WALLS", "sash", 0.045, LINTEL - SILL, WT + 0.03, wc - ww / 2 + ww * k / 3, (SILL + LINTEL) / 2, z0 + WT / 2, sash_m))
+    # белая дверь с двумя филёнками, наличник и рамы окон
+    inner.append(box("WALLS", "room_door", 0.045, LINTEL - 0.03, dw - 0.04, x0 + WT / 2, (LINTEL - 0.03) / 2, dc, white, 0.008))
+    for y, h_ in ((0.55, 0.8), (1.5, 0.92)):
+        inner.append(box("WALLS", "room_door_panel", 0.06, h_, dw - 0.24, x0 + WT / 2, y, dc, white, 0.01))
+    inner.append(box("WALLS", "handle", 0.05, 0.02, 0.12, x0 + WT / 2 - 0.06, 1.0, dc + dw / 2 - 0.14, steel, 0.005))
+    for k in (-1, 1):
+        inner.append(box("WALLS", "room_trim", 0.03, LINTEL + 0.07, 0.07, x0 - 0.014, (LINTEL + 0.07) / 2, dc + k * (dw / 2 + 0.034), white, 0.006))
+    inner.append(box("WALLS", "room_trim", 0.03, 0.07, dw, x0 - 0.014, LINTEL + 0.035, dc, white, 0.006))
+    for wc, ww in windows:
+        for y in (SILL, LINTEL):
+            inner.append(box("WALLS", "sash", ww + 0.1, 0.05, WT + 0.05, wc, y, z0 + WT / 2, white))
+        for k in (-1, 1):
+            inner.append(box("WALLS", "sash", 0.05, LINTEL - SILL, WT + 0.03, wc + k * ww / 2, (SILL + LINTEL) / 2, z0 + WT / 2, white))
     room_lights.append((r["x"], r["z"]))
     return x0, x1, z0, z1
 
 
 booth, nursery = sorted(L["rooms"], key=lambda r: r["x"])  # аппаратная ближе к середине, комната матери и ребёнка в углу
-# --- аппаратная: пульт у окна, мониторы, стойка с усилителями ---
-x0, x1, z0, z1 = room_shell(booth, (booth["x"] - 0.4, 2.1), (booth["x"] + 1.1, 0.72))
+# --- аппаратная: открытый пульт за низкой стенкой (фото 22.12.2026) ---
+x0, x1, z0, z1 = booth["x"] - booth["w"] / 2, booth["x"] + booth["w"] / 2, booth["z"] - booth["d"] / 2, d2
+BH, grey_wall = 1.06, mat("booth_wall", 0x6d6e72)
+room.append(box("WALLS", "booth_front", x1 - x0 - 0.3, BH, WT, (x0 + x1) / 2 + 0.15, BH / 2, z0 + WT / 2, grey_wall))
+room.append(box("WALLS", "booth_corner", 0.42, BH, WT, x0 + 0.17, BH / 2, z0 + 0.16, white, 0, yaw=0.72))  # скошенный угол
+room.append(box("WALLS", "booth_side", 0.05, BH, z1 - z0 - WT, x1 - 0.03, BH / 2, (z0 + WT + z1) / 2, white))
+room.append(box("WALLS", "booth_gate", 0.05, BH - 0.06, z1 - z0 - 0.42, x0 + 0.05, BH / 2 - 0.03, (z0 + 0.36 + z1) / 2, white))
+for x_, s_, za in ((x1, 1, z0 + 0.1), (x0 + 0.02, -1, z0 + 0.4)):  # филёнки белых боковин
+    ln = z1 - za - 0.1
+    for k in (0, 1):
+        room.append(box("WALLS", "booth_panel", 0.014, 0.8, ln / 2 - 0.08, x_ + s_ * 0.002, 0.52, za + ln * (0.25 + 0.5 * k), mat("booth_inset", 0xe6e3da), 0.006))
+room.append(box("WALLS", "booth_cap", x1 - x0 - 0.22, 0.04, 0.24, (x0 + x1) / 2 + 0.13, BH + 0.021, z0 + 0.08, white, 0.008))
+room.append(box("WALLS", "booth_cap", 0.5, 0.05, 0.22, x0 + 0.17, BH + 0.027, z0 + 0.17, white, 0.008, yaw=0.72))
 desk_m, dark_m, screen_m = mat("desk", 0x8a6a48), mat("gear", 0x1d1f22), mat("screen", 0x86b8d8, emit=0.55)
-dx, dz = booth["x"] - 0.45, z0 + WT + 0.34
+dx, dz = booth["x"] - 0.1, z0 + WT + 0.36
 rb("desk", 2.05, 0.04, 0.62, dx, 0.76, dz, desk_m, 0.008)
 for s_ in (-0.98, 0.98):
     rb("desk_side", 0.04, 0.74, 0.56, dx + s_, 0.37, dz, desk_m)
@@ -390,9 +334,9 @@ for i in range(18):
     rb("fader", 0.02, 0.016, 0.03, fx, 0.858, dz + 0.1 + 0.05 * math.sin(i * 1.9), fader[0])
     rb("knob", 0.017, 0.012, 0.017, fx, 0.856, dz + 0.02, fader[1 + i % 2])
 for sx_, yaw_ in ((0.62, -0.25), (-0.82, 0.25)):
-    rb("monitor", 0.46, 0.28, 0.025, dx + sx_, 1.0, dz - 0.14, dark_m, 0.006, yaw_)
-    rb("monitor_view", 0.43, 0.25, 0.006, dx + sx_ + 0.016 * math.sin(yaw_), 1.0, dz - 0.14 + 0.016 * math.cos(yaw_), screen_m, 0, yaw_)
-    rb("monitor_leg", 0.05, 0.12, 0.05, dx + sx_, 0.83, dz - 0.16, dark_m)
+    rb("monitor", 0.46, 0.28, 0.025, dx + sx_, 1.24, dz - 0.14, dark_m, 0.006, yaw_)
+    rb("monitor_view", 0.43, 0.25, 0.006, dx + sx_ + 0.016 * math.sin(yaw_), 1.24, dz - 0.14 + 0.016 * math.cos(yaw_), screen_m, 0, yaw_)
+    rb("monitor_leg", 0.05, 0.34, 0.05, dx + sx_, 0.94, dz - 0.16, dark_m)
 rb("rack", 0.5, 0.95, 0.5, x0 + WT + 0.3, 0.475, z1 - 0.32, dark_m, 0.012)
 for i in range(5):
     rb("rack_unit", 0.44, 0.13, 0.01, x0 + WT + 0.3, 0.14 + i * 0.17, z1 - 0.575, mat("rack_unit", 0x3a3d42))
@@ -403,10 +347,16 @@ for sx_ in (-0.35, 0.45):  # два рабочих кресла
     rb("op_leg", 0.05, 0.42, 0.05, dx + sx_, 0.22, dz + 0.62, dark_m)
     rb("op_foot", 0.44, 0.03, 0.05, dx + sx_, 0.03, dz + 0.62, dark_m, 0.01, 0.7)
     rb("op_foot", 0.44, 0.024, 0.05, dx + sx_, 0.03, dz + 0.62, dark_m, 0.01, -0.7)
+# камера на штанге у края пульта
+cam_x, cam_z = x0 + 0.42, z0 + 0.42
+room_props.append(tube("WALLS", "cam_pole", [P(cam_x, 0.02, cam_z), P(cam_x, 1.86, cam_z)], 0.016, 8, dark_m))
+rb("cam_foot", 0.4, 0.03, 0.4, cam_x, 0.02, cam_z, dark_m, 0.01, 0.6)
+rb("cam_body", 0.11, 0.1, 0.2, cam_x, 1.92, cam_z - 0.02, dark_m, 0.012)
+room_props.append(tube("WALLS", "cam_lens", [P(cam_x, 1.92, cam_z - 0.12), P(cam_x, 1.92, cam_z - 0.19)], 0.036, 14, mat("cone", 0x222427)))
 # --- комната матери и ребёнка: диван, кроватка, пеленальный комод, ковёр ---
-x0, x1, z0, z1 = room_shell(nursery, (nursery["x"] + 0.3, 1.7), (x_door := nursery["x"] - 1.0, 0.72))
+x0, x1, z0, z1 = room_shell(nursery, [(nursery["x"] - 0.66, 1.2), (nursery["x"] + 0.66, 1.2)], (d2 - 0.62, 0.78))
 sofa_m, cream_m, birch, sage_m = mat("sofa", 0x8fa695), mat("cream", 0xf1e8d6), mat("birch", 0xd9b98c), mat("sage", 0x6e8f7d)
-sx_, sz_ = nursery["x"] - 0.35, z1 - 0.42
+sx_, sz_ = nursery["x"] - 0.12, z1 - 0.42
 rb("sofa", 1.45, 0.24, 0.66, sx_, 0.28, sz_, sofa_m, 0.05)
 rb("sofa_back", 1.45, 0.5, 0.18, sx_, 0.56, sz_ + 0.27, sofa_m, 0.06)
 for k in (-1, 1):
@@ -437,12 +387,13 @@ disc(0.52, 0.012, nursery["x"] - 0.2, nursery["z"] - 0.12, sage_m, "rug")
 disc(0.4, 0.016, nursery["x"] - 0.2, nursery["z"] - 0.12, cream_m, "rug_inner")
 for (ox, oz, sz2), c_ in zip(((-0.05, -0.02, 0.1), (0.09, 0.03, 0.1), (0.02, 0.0, 0.1), (-0.28, 0.1, 0.08)), (0xc86a58, 0xd8b25a, 0x5d8a74, 0x7f9fb5)):  # кубики
     rb("toy", sz2, sz2, sz2, nursery["x"] - 0.2 + ox, 0.165 if ox == 0.02 else 0.016 + sz2 / 2, nursery["z"] - 0.12 + oz, mat(f"toy_{c_}", c_), 0.008, ox * 4)
-panels = [(x, z) for x in (-6.0, 0.0, 6.0) for z in (-5.6, -1.9, 1.8, 5.5)]
+panels = [(x, z) for x in (-6.9, -4.3, 0.0, 4.3, 6.9) for z in (-5.7, -2.95, -0.2, 2.55, 5.3)]
+for x, z in ((0.0, -4.3), (0.0, 1.15), (0.0, 3.9), (-5.6, -1.6), (-5.6, 3.9), (5.6, -1.6), (5.6, 3.9)):  # круглая вентиляция
+    for r_, y_, m in ((0.17, 0.012, white), (0.125, 0.018, mat("vent_dark", 0x8c8a84)), (0.095, 0.024, white), (0.05, 0.03, mat("vent_dark", 0x8c8a84))):
+        top.append(tube("LIGHTING", "vent", [P(x, H, z), P(x, H - y_, z)], r_, 24, m))
 for x, z in panels:
-    top.append(box("LIGHTING", "panel", 1.16, 0.03, 0.58, x, H - 0.015, z, mat("panel", 0xfff1dc, emit=2.2)))
-    for k_ in (-1, 1):  # рамка светильника
-        top.append(box("LIGHTING", "panel_frame", 1.24, 0.045, 0.035, x, H - 0.022, z + k_ * 0.305, white, 0.006))
-        top.append(box("LIGHTING", "panel_frame", 0.035, 0.045, 0.572, x + k_ * 0.6, H - 0.022, z, white, 0.006))
+    top.append(box("LIGHTING", "panel", 0.6, 0.03, 0.6, x, H - 0.015, z, mat("panel", 0xfffaf2, emit=2.2)))
+    top.append(panel_frame("LIGHTING", x, z, H, white))
 for w_, d_, x_, z_ in ((W, 0.07, 0, -d2 + 0.035), (W, 0.07, 0, d2 - 0.035), (0.07, D - 0.142, w2 - 0.035, 0), (0.07, D - 0.142, -w2 + 0.035, 0)):  # потолочный плинтус
     top.append(box("ROOF", "cornice", w_, 0.07, d_, x_, H - 0.035, z_, white, 0.02))
 
@@ -457,6 +408,7 @@ stage = [
     box("STAGE", "platform", sw, low - 0.03, sd, sx, (low - 0.03) / 2, sz, edge),
     box("STAGE", "stage_floor", sw + 0.03, 0.03, sd + 0.02, sx, low - 0.015, sz + 0.01, carpet, 0.008),
     box("STAGE", "step", 5.57, low / 2, 0.33, sx, low / 4, sz + sd / 2 + 0.165, edge, 0.01),
+    box("STAGE", "middle", UP["w"] + 0.5, UP["h"] / 2, 0.3, sx, low + UP["h"] / 4, back + UP["d"] + 0.16, carpet, 0.008),
     box("STAGE", "upper", UP["w"], UP["h"] - 0.03, UP["d"], sx, low + (UP["h"] - 0.03) / 2, back + UP["d"] / 2, edge),
     box("STAGE", "upper_floor", UP["w"] + 0.03, 0.03, UP["d"] + 0.02, sx, sh - 0.015, back + UP["d"] / 2, carpet, 0.008),
 ]
@@ -467,6 +419,43 @@ for s in (-1, 1):  # телевизоры на задней стене
     room.append(box("WALLS", "tv", 1.5, 0.86, 0.045, tx_, 2.35, back + 0.075, mat("tv_frame", 0x2c2e31), 0.012))
     room.append(box("WALLS", "tv_screen", 1.46, 0.8, 0.004, tx_, 2.36, back + 0.099, mat("tv_screen", 0x0e1114)))
     room.append(box("WALLS", "tv_led", 0.03, 0.006, 0.004, tx_, 1.94, back + 0.1, mat("tv_led", 0xc7584d, emit=1.0)))
+
+# экран проектора: на вечере его закрывает тюль
+room.append(box("WALLS", "screen_frame", 3.6, 2.2, 0.03, sx, sh + 1.32, back + 0.05, black, 0.004))
+room.append(box("WALLS", "screen", 3.4, 2.0, 0.004, sx, sh + 1.34, back + 0.068, mat("screen_cloth", 0xe9eaea)))
+
+# радиаторы под окнами и кондиционеры
+def radiator(side, z):
+    x_, n_ = side * (w2 - 0.075), 11
+    for k in range(n_):
+        rb("rad_rib", 0.08, 0.46, 0.062, x_, 0.37, z + (k - (n_ - 1) / 2) * 0.078, mat("radiator", 0xf2f1ee), 0.012)
+    for y_ in (0.17, 0.57):
+        rb("rad_pipe", 0.035, 0.035, n_ * 0.078 + 0.12, x_, y_, z, mat("radiator", 0xf2f1ee), 0.008)
+    for q in (-1, 1):
+        rb("rad_foot", 0.03, 0.14, 0.03, x_, 0.07, z + q * 0.3, mat("radiator", 0xf2f1ee))
+
+
+for z_ in YARD_Z:
+    radiator(-1, z_)
+for z_ in L["windowsRight"]:
+    radiator(1, z_)
+
+
+def conditioner(side, z):
+    """Сплит-система с прозрачным экраном, который отводит струю воздуха от людей."""
+    ac, x_ = mat("ac", 0xf4f4f1), side * (w2 - 0.12)
+    top.append(box("WALLS", "ac", 0.23, 0.3, 0.98, x_, 2.9, z, ac, 0.03))
+    top.append(box("WALLS", "ac_slot", 0.12, 0.012, 0.86, x_ - side * 0.05, 2.753, z, mat("ac_slot", 0x3b3d40)))
+    top.append(box("WALLS", "ac_led", 0.004, 0.03, 0.07, x_ - side * 0.117, 2.86, z + 0.33, mat("ac_led", 0x9fd8c4, emit=0.8)))
+    bend = lambda t: (side * (w2 - 0.03 - 0.62 * t), 2.66 + 0.02 * t + 0.16 * t ** 3)
+    for q in (-0.5, -0.17, 0.17, 0.5):
+        top.append(tube("WALLS", "ac_rib", [P(*bend(t / 8), z + q) for t in range(9)], 0.008, 5, ac))
+    for t in (0.35, 0.72):
+        top.append(tube("WALLS", "ac_rib", [P(*bend(t), z - 0.52), P(*bend(t), z + 0.52)], 0.007, 5, ac))
+
+
+for side_, z_ in ((1, -6.85), (1, 2.95), (-1, 6.1)):
+    conditioner(side_, z_)
 
 glow_points = []
 props = []
@@ -605,27 +594,56 @@ props.append(box("STAGE", "book", 0.25, 0.03, 0.19, qx + 0.24, low + 0.778, qz +
 # прозрачная кафедра: в приложении рисуется тем же стеклом, что и бокалы
 lx, lz, acrylic = sx, sz + sd / 2 - 0.42, []
 acr_m = mat("acrylic", 0xdfe8ea)
+post_m = mat("lectern_steel", 0xc4c2bb)
 for s_ in (-1, 1):
-    acrylic.append(grid("STAGE", "lectern_side", 2, 12, lambda u, v, s_=s_: P(lx + s_ * (0.19 + 0.1 * (2 * v - 1) ** 2 + 0.05 * v), low + 0.02 + v * 1.0, lz + (u - 0.5) * (0.26 + 0.08 * v)), acr_m))
-acrylic.append(grid("STAGE", "lectern_front", 6, 12, lambda u, v: P(lx + (u - 0.5) * 2 * (0.19 + 0.1 * (2 * (0.45 + 0.55 * v) - 1) ** 2 + 0.05 * (0.45 + 0.55 * v)), low + 0.02 + (0.45 + 0.55 * v), lz + 0.15 + 0.03 * v), acr_m))
-acrylic.append(box("STAGE", "lectern_top", 0.66, 0.014, 0.42, lx, low + 1.06, lz, acr_m, 0.004))
-props.append(box("STAGE", "lectern_paper", 0.3, 0.003, 0.21, lx, low + 1.0695, lz + 0.02, mat("paper", 0xf6f2e6), 0.0, 0.04))
-for s_ in (-1, 1):
-    for z_ in (-0.13, 0.13):  # стальные крепления столешницы и основания
-        props.append(tube("STAGE", "lectern_bolt", [P(lx + s_ * 0.25, low + 1.067, lz + z_), P(lx + s_ * 0.25, low + 1.073, lz + z_)], 0.011, 10, steel))
-acrylic.append(box("STAGE", "lectern_base", 0.6, 0.02, 0.4, lx, low + 0.012, lz, acr_m, 0.004))
+    for z_, h_ in ((0.17, 1.02), (-0.15, 1.12)):  # плоские стойки: передние ниже, задние выше
+        props.append(box("STAGE", "lectern_post", 0.05, h_, 0.014, lx + s_ * 0.24, low + h_ / 2, lz + z_, post_m, 0.003))
+        for y_ in (0.2, 0.55, 0.88):
+            props.append(tube("STAGE", "lectern_bolt", [P(lx + s_ * 0.24, low + y_, lz + z_ + 0.007), P(lx + s_ * 0.24, low + y_, lz + z_ + 0.016)], 0.012, 10, steel))
+acrylic.append(box("STAGE", "lectern_front", 0.6, 0.34, 0.008, lx, low + 0.87, lz + 0.186, acr_m))
+o = box("STAGE", "lectern_top", 0.66, 0.012, 0.44, 0, 0, 0, acr_m, 0.004)
+o.matrix_world = Matrix.Translation(P(lx, low + 1.09, lz)) @ Matrix.Rotation(-0.28, 4, "X")
+acrylic.append(o)
+o = box("STAGE", "lectern_paper", 0.3, 0.003, 0.21, 0, 0, 0, mat("paper", 0xf6f2e6))
+o.matrix_world = Matrix.Translation(P(lx, low + 1.1, lz)) @ Matrix.Rotation(-0.28, 4, "X")
+props.append(o)
+t_ = lettering("STAGE", "lectern_logo", "Спасение", 0.062, mat("logo_dark", 0x2c2f36), P(lx + 0.02, low + 0.83, lz + 0.193), 0, SANS)
+if t_:
+    props.append(t_)
+    props.append(tube("STAGE", "lectern_roof", [P(lx + 0.14 * a, low + 0.93 + b, lz + 0.194) for a, b in ((-1, 0), (-0.55, 0.045), (-0.3, 0.03), (0.1, 0.075), (0.5, 0.045), (1, 0))], 0.007, 5, mat("logo_red", 0x9b2a2c)))
+
+
+def music_stand(x, z, yaw):
+    """Чёрный пюпитр."""
+    for k in range(3):
+        a_ = 2 * math.pi * k / 3 + yaw
+        props.append(tube("STAGE", "mic_foot", [P(x, low + 0.18, z), P(x + 0.25 * math.cos(a_), low + 0.01, z + 0.25 * math.sin(a_))], 0.008, 5, black))
+    props.append(tube("STAGE", "mic_pole", [P(x, low + 0.1, z), P(x, low + 1.16, z)], 0.011, 6, black))
+    o = box("STAGE", "music_tray", 0.5, 0.34, 0.012, 0, 0, 0, black, 0.004)
+    o.matrix_world = Matrix.Translation(P(x, low + 1.26, z)) @ Matrix.Rotation(yaw, 4, "Z") @ Matrix.Rotation(-0.5, 4, "X")
+    props.append(o)
+
+
+music_stand(sx - 2.75, sz + 0.75, 0.5)
+music_stand(sx - 3.0, sz + 2.05, -0.35)
+# напольная колонка справа
+spx, spz = sx + 2.9, sz + 1.25
+props.append(box("STAGE", "floor_speaker", 0.36, 0.62, 0.34, spx, low + 0.31, spz, black, 0.025, -0.25))
+props.append(box("STAGE", "floor_grille", 0.31, 0.5, 0.012, spx - 0.172 * math.sin(0.25), low + 0.3, spz + 0.172 * math.cos(0.25), mat("grille_floor", 0x34373b), 0.004, -0.25))
 
 
 def truss(x0, x1, y, z, depth=0.28):
-    """Чёрная ферма: четыре трубы и раскосы."""
+    """Чёрная плоская ферма, как на фото: две трубы, зигзаг между ними и подвесы к потолку."""
     for dy in (0, -depth):
-        for dz in (-depth / 2, depth / 2):
-            top.append(tube("LIGHTING", "truss", [P(x0, y + dy, z + dz), P(x1, y + dy, z + dz)], 0.02, 6, black))
-    k = max(2, round((x1 - x0) / 0.42))
-    for dz in (-depth / 2, depth / 2):
-        for i in range(k):
-            a, b = x0 + (x1 - x0) * i / k, x0 + (x1 - x0) * (i + 1) / k
-            top.append(tube("LIGHTING", "brace", [P(a, y - (i % 2) * depth, z + dz), P(b, y - (1 - i % 2) * depth, z + dz)], 0.01, 4, black))
+        top.append(tube("LIGHTING", "truss", [P(x0, y + dy, z), P(x1, y + dy, z)], 0.025, 8, black))
+    k = max(2, round((x1 - x0) / 0.3))
+    for i in range(k):
+        a, b = x0 + (x1 - x0) * i / k, x0 + (x1 - x0) * (i + 1) / k
+        top.append(tube("LIGHTING", "brace", [P(a, y - (i % 2) * depth, z), P(b, y - (1 - i % 2) * depth, z)], 0.011, 5, black))
+    for x in (x0 + 0.02, x1 - 0.02):
+        top.append(tube("LIGHTING", "truss_end", [P(x, y, z), P(x, y - depth, z)], 0.02, 6, black))
+    for x in (x0 + 0.3, x1 - 0.3):
+        top.append(tube("LIGHTING", "truss_rod", [P(x, y, z), P(x, H, z)], 0.008, 5, steel))
 
 
 def par(x, y, z, aim=0.35):
@@ -647,19 +665,28 @@ def par(x, y, z, aim=0.35):
 
 front = sz + sd / 2
 truss(sx - 3.1, sx + 3.1, H - 0.34, front + 2.6)
-for x in (-2.95, -1.75, 0.0, 1.75):
+for x in (-1.75, 0.0, 1.75):
     par(sx + x, H - 0.62, front + 2.6)
+par(sx - 2.95, H - 0.92, front + 2.6)  # крайний слева висит ниже остальных
+top.append(tube("LIGHTING", "clamp", [P(sx - 2.95, H - 0.64, front + 2.6), P(sx - 2.95, H - 0.9, front + 2.6)], 0.012, 6, black))
 truss(sx - 2.55, sx + 2.55, H - 0.34, back + UP["d"] + 0.75)
 for x in (-1.75, 0, 1.75):
     par(sx + x, H - 0.62, back + UP["d"] + 0.75)
-for s in (-1, 1):
-    top.append(box("LIGHTING", "speaker", 0.85, 0.46, 0.42, sx + s * 1.2, H - 0.55, back + UP["d"] + 1.0, mat("speaker", 0x2b2d30), 0.02))
-    top.append(box("LIGHTING", "grille", 0.77, 0.38, 0.02, sx + s * 1.2, H - 0.55, back + UP["d"] + 1.215, mat("grille", 0x141517)))
+
+
+def speaker(x, y, z):
+    top.append(box("LIGHTING", "speaker", 0.85, 0.46, 0.42, x, y, z, mat("speaker", 0x2b2d30), 0.02))
+    top.append(box("LIGHTING", "grille", 0.77, 0.38, 0.02, x, y, z + 0.215, mat("grille", 0x141517)))
     for q_ in (-1, 1):  # подвес к ферме
-        top.append(box("LIGHTING", "speaker_arm", 0.03, 0.05, 0.3, sx + s * 1.2 + q_ * 0.3, H - 0.3, back + UP["d"] + 0.86, black))
-    top.append(box("LIGHTING", "speaker_badge", 0.07, 0.022, 0.004, sx + s * 1.2 - 0.3, H - 0.7, back + UP["d"] + 1.2265, steel))
-    top.append(box("LIGHTING", "horn", 0.2, 0.3, 0.034, sx + s * 1.2 + 0.24, H - 0.55, back + UP["d"] + 1.217, mat("horn", 0x232527), 0.01))
-    truss(sx + s * 6.1 - 1.0, sx + s * 6.1 + 1.0, H - 0.34, front + 0.6)
+        top.append(box("LIGHTING", "speaker_arm", 0.03, 0.05, 0.3, x + q_ * 0.3, y + 0.25, z - 0.14, black))
+    top.append(box("LIGHTING", "speaker_badge", 0.07, 0.022, 0.004, x - 0.3, y - 0.15, z + 0.2265, steel))
+    top.append(box("LIGHTING", "horn", 0.2, 0.3, 0.034, x + 0.24, y, z + 0.217, mat("horn", 0x232527), 0.01))
+
+
+speaker(sx - 1.2, H - 0.55, back + UP["d"] + 1.0)  # на второй ферме одна колонка, слева
+truss(sx - 7.6, sx - 4.5, H - 0.55, front + 0.6, 0.26)
+truss(sx + 4.5, sx + 7.6, H - 0.55, front + 0.6, 0.26)
+speaker(sx + 6.0, H - 0.68, front + 0.85)
 
 # ---------- рождественское оформление (по фотографии) ----------
 
@@ -788,52 +815,6 @@ hill = lambda u: 0.075 + 0.035 * math.sin(u * 31) + 0.025 * math.sin(u * 77 + 1)
 decor.append(grid("DECOR", "snow", 300, 24, lambda u, v: P(
     cx + (u - 0.5) * (UP["w"] - 0.25), sh + 0.004 + hill(u) * math.sin(math.pi * v) ** 0.7 * (0.86 + 0.14 * math.sin(u * 190 + v * 23)) + (0.006 * math.sin(u * 610 + v * 41) * math.sin(v * 57 + u * 90) if 0 < v < 1 else 0), back + UP["d"] - 0.1 - v * (0.62 + 0.14 * math.sin(u * 23))), snow))
 
-sprig_m, sprig_img = image_material("sprig", ("assets", "venue", "sprig.png"), 0x35694a)
-sprig_img.image.alpha_mode = "CHANNEL_PACKED"  # иначе на прозрачных краях цвет чёрный, и свет туда не запекается
-_nt = sprig_m.node_tree  # тень от ветки — по её форме; сама точка запекания считается непрозрачной
-_lp, _tr, _mx, _sub, _any, _mul = (_nt.nodes.new(f"ShaderNode{k}") for k in ("LightPath", "BsdfTransparent", "MixShader", "Math", "Math", "Math"))
-_sub.operation, _any.operation, _mul.operation = "SUBTRACT", "MAXIMUM", "MULTIPLY"
-_sub.inputs[0].default_value = 1
-_nt.links.new(sprig_img.outputs["Alpha"], _sub.inputs[1])
-_nt.links.new(_lp.outputs["Ray Depth"], _any.inputs[0])
-_nt.links.new(_lp.outputs["Is Shadow Ray"], _any.inputs[1])
-_nt.links.new(_any.outputs[0], _mul.inputs[0])
-_mul.use_clamp = True
-_nt.links.new(_sub.outputs[0], _mul.inputs[1])
-_nt.links.new(_mul.outputs[0], _mx.inputs[0])
-_nt.links.new(_nt.nodes["Principled BSDF"].outputs[0], _mx.inputs[1])
-_nt.links.new(_tr.outputs[0], _mx.inputs[2])
-_nt.links.new(_mx.outputs[0], _nt.nodes["Material Output"].inputs[0])
-foliage = []
-
-
-class Sprigs:
-    """Ветки-карточки: гнутая полоска с картинкой ветки. Собираются в одну сетку."""
-
-    def __init__(self):
-        self.v, self.f, self.uv = [], [], []
-
-    def add(self, base, direction, side, length, width, droop=0.0, parts=3):
-        i0 = len(self.v)
-        for k in range(parts + 1):
-            t = k / parts
-            c = base + direction * (length * t) - Vector((0, 0, droop * t * t))
-            for s_ in (-1, 1):
-                self.v.append(c + side * (s_ * width / 2))
-                self.uv.append(((s_ + 1) / 2, t))
-        for k in range(parts):
-            a = i0 + k * 2
-            self.f.append((a, a + 1, a + 3, a + 2))
-
-    def build(self, col, name):
-        o = add(col, name, self.v, self.f, sprig_m)
-        layer = o.data.uv_layers.new(name="leaf")
-        for l in o.data.loops:
-            layer.data[l.index].uv = self.uv[l.vertex_index]
-        foliage.append(o)
-        return o
-
-
 def tree(x, z, total):
     k = total / 2.75
     height, base = 2.4 * k, 0.24 * k
@@ -897,48 +878,20 @@ for i, (gx, gz, w_, h_, d_) in enumerate(((-2.35, 1.5, 0.34, 0.22, 0.26), (-1.98
 wall_sprigs, wall_lights = Sprigs(), []
 
 
-def garland(path, normal, per_m, spread, size=0.24):
-    """Пышная гирлянда вдоль ломаной; normal(t) — от стены в зал."""
-    legs = [(Vector(a), Vector(b)) for a, b in zip(path, path[1:])]
-    total, done = sum((b - a).length for a, b in legs), 0.0
-    for a, b in legs:
-        n = max(1, round((b - a).length * per_m))
-        along = (b - a).normalized()
-        for k in range(n):
-            t = (k + rng.random()) / n
-            out = normal((done + (b - a).length * t) / total)
-            side = along.cross(out).normalized()
-            o = a.lerp(b, t) + side * rng.gauss(0, spread) + out * rng.uniform(0.01, 0.06)
-            an = rng.uniform(-1.25, 1.25)
-            d = (along * math.cos(an) * rng.choice((-1, 1)) + side * math.sin(an) + out * rng.uniform(0.05, 0.6)).normalized()
-            flat = d.cross(out).normalized()
-            flat = (flat + out * rng.uniform(-0.45, 0.45)).normalized()
-            ln = size * rng.uniform(0.75, 1.3)
-            wall_sprigs.add(o - d * ln * 0.3, d, flat, ln, ln * 0.44, ln * 0.16, 2)
-            if rng.random() < 0.24:
-                wall_lights.append(o + d * ln * 0.45 + out * 0.05)
-        done += (b - a).length
+wreath = lambda *a, **k: garland(wall_sprigs, wall_lights, rng, *a, **k)
 
 
-into_right = lambda t: P(-1, 0, 0)
 
 
-def swag(z0_, z1_, y, sag):
-    garland([P(w2 - 0.03, y - sag * math.sin(math.pi * k / 10), z0_ + (z1_ - z0_) * k / 10) for k in range(11)], into_right, 85, 0.045)
-
-
-for a, b in ((-6.9, -4.8), (-4.8, -2.7), (-2.7, -0.6), (-0.6, 1.5), (1.5, 3.6), (3.6, 5.7)):
-    swag(a, b, 2.75, 0.34)
 for p in L["pillars"]:  # спираль вокруг колонны
     hw = p["w"] / 2 + 0.02
-    turn = [P(p["x"] + hw * cx_, 1.35 + (k + j / 4) * 0.42, p["z"] + hw * cz_) for k in range(4) for j, (cx_, cz_) in enumerate(((-1, 1), (1, 1), (1, -1), (-1, -1)))]
-    garland(turn, lambda t: P(math.cos(math.radians(135 - 1350 * t)), 0.1, math.sin(math.radians(135 - 1350 * t))).normalized(), 95, 0.035, 0.2)
+    turn = [P(p["x"] + hw * cx_, 1.42 + (k + j / 4) * 0.4, p["z"] + hw * cz_) for k in range(4) for j, (cx_, cz_) in enumerate(((-1, 1), (1, 1), (1, -1), (-1, -1)))]
+    wreath(turn, lambda t: P(math.cos(math.radians(135 - 1350 * t)), 0.1, math.sin(math.radians(135 - 1350 * t))).normalized(), 95, 0.035, 0.2)
 
-window_z = [-(CONFIG["building"]["front"] - 4.2 - i * 2.35) for i in range(5)]
-for zc in window_z:  # гирлянда по арке каждого окна и подоконник
+for side_, zc in [(-1, z_) for z_ in YARD_Z] + [(1, z_) for z_ in L["windowsRight"]]:  # гирлянда по арке каждого окна и подоконник
     ring = [(zc - 0.93, 1.45)] + [(zc - 0.93 * math.cos(math.pi * k / 12), 2.0 + 0.93 * math.sin(math.pi * k / 12)) for k in range(13)] + [(zc + 0.93, 1.45)]
-    garland([P(-w2 + 0.03, y, z) for z, y in ring], lambda t: P(1, 0, 0), 75, 0.035, 0.2)
-    room.append(box("WALLS", "sill_in", 0.17, 0.035, 1.84, -w2 + 0.035, 0.885, zc, white, 0.008))
+    wreath([P(side_ * (w2 - 0.03), y, z) for z, y in ring], lambda t: P(-side_, 0, 0), 75, 0.035, 0.2)
+    room.append(box("WALLS", "sill_in", 0.17, 0.035, 1.84, side_ * (w2 - 0.035), 0.885, zc, white, 0.008))
 
 # ---------- столы ----------
 runner_m = mat("runner", 0xd9cdb4)
@@ -985,7 +938,7 @@ def cone(p, r_, h_, turn):
     decor.append(add("TABLES", "pine_cone", vs, fs, mat("pine_cone", 0x7a5236)))
 
 
-for zc in window_z:  # свечи на подоконниках
+for zc in YARD_Z:  # свечи на подоконниках
     for dz_, ch in ((-0.6, 0.17), (-0.47, 0.1), (0.55, 0.13)):
         c = P(-w2 - 0.05, 0.903, zc + dz_)
         decor.append(tube("DECOR", "candle", [c, c + Vector((0, 0, ch - 0.004)), c + Vector((0, 0, ch))], lambda t: 0.034 - 0.004 * max(0, t - 0.9) * 10, 12, candle_m))
@@ -1100,13 +1053,14 @@ def piping(at_, w, h, r, z, radius, per=4):
 cp = [
     cushion(0.47, 0.085, 0.46, 0.038, seat_at),
     cushion(0.47, 0.42, 0.062, 0.03, back_at),
-    # по фотографии: кант по краю спинки, гладкая панель сзади и карман для книги под ней
     piping(back_at, 0.462, 0.412, 0.05, 0.024, 0.0055),
-    piping(back_at, 0.458, 0.408, 0.05, -0.024, 0.005),
     piping(lambda x, z, y: seat_at(x, y, z), 0.462, 0.45, 0.05, 0.028, 0.0045),
-    grid("SEATS", "c", 6, 3, lambda u, v: P(*back_at((u - 0.5) * 0.37, 0.165 - v * 0.24, 0.0335)), shell_m),
-    grid("SEATS", "c", 6, 1, lambda u, v: P(*back_at((u - 0.5) * 0.37, -0.172 + v * 0.085, 0.034 + 0.012 * v)), shell_m),
-    tube("SEATS", "c", [P(*back_at((u / 4 - 0.5) * 0.37, -0.087, 0.046)) for u in range(5)], 0.0045, 4, pipe_m),
+    grid("SEATS", "c", 6, 3, lambda u, v: P(*back_at((u - 0.5) * 0.36, 0.06 - v * 0.24, 0.0335)), shell_m),
+    # по фото: сзади чёрная труба огибает спинку дугой и переходит в задние ножки
+    tube("SEATS", "c", [P(x, y, z) for x, y, z in ((-0.205, 0, 0.215), (-0.205, 0.36, 0.19), (-0.205, 0.46, 0.2), (-0.2, 0.56, 0.252))]
+         + [P(*back_at(x, y, 0.046)) for x, y in ((-0.198, -0.1), (-0.196, 0.02), (-0.178, 0.075), (-0.135, 0.1), (0.135, 0.1), (0.178, 0.075), (0.196, 0.02), (0.198, -0.1))]
+         + [P(x, y, z) for x, y, z in ((0.2, 0.56, 0.252), (0.205, 0.46, 0.2), (0.205, 0.36, 0.19), (0.205, 0, 0.215))], 0.0135, 6, frame_m),
+    tube("SEATS", "c", [P(-0.2, 0.535, 0.245), P(0.2, 0.535, 0.245)], 0.009, 5, frame_m),
 ]
 for x in (-0.205, 0.205):  # подпятники и планка сцепки рядов
     for z in (-0.2, 0.215):
@@ -1114,7 +1068,6 @@ for x in (-0.205, 0.205):  # подпятники и планка сцепки �
     cp.append(box("SEATS", "c", 0.022, 0.03, 0.07, x * 1.05, 0.33, -0.12, frame_m))
 for x in (-0.205, 0.205):
     cp.append(tube("SEATS", "c", [P(x, 0.42, -0.19), P(x, 0, -0.2)], 0.013, 6, frame_m))
-    cp.append(tube("SEATS", "c", [P(x, 0.66, 0.2), P(x, 0.56, 0.196), P(x, 0.46, 0.188), P(x, 0.36, 0.188), P(x, 0, 0.215)], 0.013, 6, frame_m))
     cp.append(tube("SEATS", "c", [P(x, 0.13, -0.197), P(x, 0.13, 0.205)], 0.009, 5, frame_m))
 for z in (-0.19, 0.19):  # рама под сиденьем
     cp.append(tube("SEATS", "c", [P(-0.205, 0.4, z), P(0.205, 0.4, z)], 0.011, 5, frame_m))
@@ -1198,29 +1151,19 @@ chair.hide_render = True
 # ---------- свет ----------
 
 
-def light(kind, name, p, energy, color, target=None, **kw):
-    d = bpy.data.lights.new(name, kind)
-    d.energy, d.color = energy, lin(color)[:3]
-    for k, v in kw.items():
-        setattr(d, k, v)
-    o = bpy.data.objects.new(name, d)
-    o.location = p
-    if target is not None:
-        o.rotation_euler = (Vector(target) - Vector(p)).to_track_quat("-Z", "Y").to_euler()
-    COL["LIGHTING"].objects.link(o)
-    return o
-
-
 for x, z in panels:
-    light("AREA", "panel_light", P(x, H - 0.04, z), 54, 0xffecd4, P(x, 0, z), shape="RECTANGLE", size=1.1, size_y=0.55)
+    light("AREA", "panel_light", P(x, H - 0.04, z), 26, 0xfff6ea, P(x, 0, z), size=0.6)
 for s in (-1, 1):
     light("SPOT", "stage_spot", P(cx + s * 2.2, H - 0.75, front + 2.4), 330, 0xffdcab, P(cx, sh + 1.0, cz), spot_size=1.0, spot_blend=0.9, shadow_soft_size=0.2)
 for i in range(7):  # общий свет нитей огоньков
     light("POINT", "strand", P(cx + (i - 3) * 1.0, sh + 1.3, back + 0.62), 13, 0xffb867, shadow_soft_size=0.3)
 for i in range(3):
     light("POINT", "canopy_glow", P(cx + (i - 1) * 2.3, H - 0.42, back + 1.6), 15, 0xffc27a, shadow_soft_size=0.3)
-for x, z in room_lights:  # тёплый свет внутри комнат
-    light("AREA", "room_light", P(x, H - 0.05, z), 62 if x < 5 else 40, 0xffd9a8, P(x, 0, z), size=0.7)
+# рассеиватели панелей выступают из потолка и светят на него сбоку: без этого он был бы цвета пола
+light("AREA", "ceiling_fill", P(0, 1.7, 0), 120, 0xfffaf4, P(0, H, 0), size=13)
+light("AREA", "passage_light", P((pa + pb) / 2, 2.02, d2 + 0.6), 14, 0xfff0d8, P((pa + pb) / 2, 0, d2 + 0.6), size=0.5)
+for x, z in room_lights:  # тёплый свет внутри комнаты
+    light("AREA", "room_light", P(x, H - 0.05, z), 40, 0xffd9a8, P(x, 0, z), size=0.7)
 for i, f in enumerate(flames):
     light("POINT", f"candle_{i}", f + Vector((0, 0, 0.05)), 1.1, 0xffb35c, shadow_soft_size=0.1)
 for tx, tz, k in CONFIG["trees"]:
@@ -1240,37 +1183,11 @@ def light_cloud(name, points):
 
 lights_obj, canopy_lights = light_cloud("LIGHTS", glow_points), light_cloud("LIGHTS_TOP", glow_canopy + wall_lights)
 
-def clashes(objs):
-    """Грани разных предметов в одной плоскости рябят на экране. Проверяем те, что параллельны осям, и называем виновников."""
-    seen, bad = {}, {}
-    for o in objs:
-        mw = o.matrix_world
-        r3 = mw.to_3x3()
-        for f in o.data.polygons:
-            nrm = r3 @ f.normal
-            ax = max(range(3), key=lambda q: abs(nrm[q]))
-            if abs(nrm[ax]) < 0.9995 or f.area < 4e-4 or len(f.vertices) != 4:
-                continue
-            pts = [mw @ o.data.vertices[i].co for i in f.vertices]
-            u, v = [q for q in range(3) if q != ax]
-            rect = (min(p[u] for p in pts), max(p[u] for p in pts), min(p[v] for p in pts), max(p[v] for p in pts))
-            plane_ = round(pts[0][ax] / 0.0015)
-            for near in (plane_ - 1, plane_, plane_ + 1):
-                for other, q in seen.get((ax, nrm[ax] > 0, near), ()):
-                    w_, h_ = min(rect[1], q[1]) - max(rect[0], q[0]), min(rect[3], q[3]) - max(rect[2], q[2])
-                    if other is not o and w_ > 0.004 and h_ > 0.004:
-                        k = tuple(sorted((other.name.split(".")[0], o.name.split(".")[0])))
-                        bad[k] = max(bad.get(k, 0), w_ * h_)
-            seen.setdefault((ax, nrm[ax] > 0, plane_), []).append((o, rect))
-    for k, a in sorted(bad.items(), key=lambda q: -q[1]):
-        log(f"совпали плоскости: {k[0]} и {k[1]}, {a * 1e4:.0f} см²")
-
-
-clashes(room + stage + inner + tables + decor + props + room_props + top)
-if "--check" in sys.argv:
-    sys.exit()
 
 # ---------- запекание ----------
+clashes(room + shut + stage + inner + tables + decor + props + room_props + top)
+if "--check" in sys.argv:
+    sys.exit()
 for o in acrylic + [goblet]:
     o.hide_render = True  # стекло рисует приложение, в свете оно не участвует
 def pick(*names):
@@ -1305,6 +1222,12 @@ SPECIAL = [
     join(lengthwise(pick("cross_v", "cross_h", "manger_x", "manger_slat", "manger_end", "side_table", "side_apron", "side_leg")), "WOOD"),
     join(pick("crown", "crown_ring", "crown_ball", "tassel", "pedal"), "GOLD"),
 ]
+SHUT = join(shut, "DOOR_SHUT")
+# штукатурка отдельно от гладкого (рамы, плинтус, телевизоры): фактуру стен приложение кладёт только на неё
+rough = lambda o: o.data.materials[0].name in ("wall", "wall_back", "pillar", "room", "pilaster", "booth_wall")
+smooth, smooth_in = [o for o in room if not rough(o)], [o for o in inner if not rough(o)]
+room, inner = [o for o in room if rough(o)], [o for o in inner if rough(o)]
+TRIM, TRIM_IN = join(smooth, "TRIM"), join(smooth_in, "TRIM_INNER")
 ROOM, STG, INNER, TBL, DEC, TOP = join(room, "ROOM"), join(stage, "STAGE"), join(inner, "INNER"), join(tables, "TABLES"), join(decor + props + room_props, "DECOR"), join(top, "TOP")
 WALLFOL = wall_sprigs.build("LIGHTING", "FOLIAGE_TOP")
 foliage.remove(WALLFOL)
@@ -1313,123 +1236,17 @@ FLOOR = join([floor], "FLOOR")
 log(f"геометрия: комната {len(ROOM.data.polygons)}, столы {len(TBL.data.polygons)}, декор {len(DEC.data.polygons)}, потолок {len(TOP.data.polygons)}, стул {len(chair.data.polygons)}")
 
 
-def unwrap(o, margin):
-    while o.data.uv_layers:
-        o.data.uv_layers.remove(o.data.uv_layers[0])
-    o.data.uv_layers.new(name="bake")
-    bpy.ops.object.select_all(action="DESELECT")
-    o.select_set(True)
-    bpy.context.view_layer.objects.active = o
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=margin, area_weight=0.6)
-    bpy.ops.object.mode_set(mode="OBJECT")
-
-
-EXPOSURE = 1.0
-
-
-def tonemap(rgb):
-    """Мягкое сжатие ярких мест: в 8-битной текстуре свет свечей не выбивается в белое."""
-    x = np.maximum(rgb * EXPOSURE, 0)
-    knee = 0.6
-    return np.where(x > knee, knee + (1 - knee) * (1 - np.exp(-(x - knee) / (1 - knee))), x)
-
-
-def denoise(px, size, light_only=False):
-    """Билатеральный фильтр 5×5: зерно запекания уходит, края остаются. Чистый свет без рисунка сглаживаем сильнее."""
-    a = px.reshape(size, size, 4)[..., :3]
-    if light_only:  # одиночные чёрные и белые точки
-        a = np.median(np.stack([np.roll(a, (dy, dx), (0, 1)) for dy in (-1, 0, 1) for dx in (-1, 0, 1)]), 0)
-    for gap in (1, 2, 4) if light_only else ():
-        a = bilateral(a, gap, 0.5)
-    return bilateral(a, 1, 0.09)
-
-
-def bilateral(a, gap, k):
-    lum = np.log(a.mean(-1) + 0.02)
-    acc, wsum = np.zeros_like(a), np.zeros((*a.shape[:2], 1), a.dtype)
-    for dy in range(-2, 3):
-        for dx in range(-2, 3):
-            s = np.roll(a, (dy * gap, dx * gap), (0, 1))
-            w = np.exp(-(dx * dx + dy * dy) / 4 - ((np.roll(lum, (dy * gap, dx * gap), (0, 1)) - lum) / k) ** 2)[..., None]
-            acc += s * w
-            wsum += w
-    return acc / wsum
-
-
-def baked_material(name, image=None):
-    m = bpy.data.materials.new(name)
-    m.use_nodes = True
-    # стены видны только изнутри; листья, ткань и балдахин — тонкие, их видно с обеих сторон
-    m.use_backface_culling = not name.startswith(("DECOR", "TOP", "DETAILS", "FOLIAGE", "CLOTH", "SNOW", "WOOD", "GOLD"))
-    b = m.node_tree.nodes["Principled BSDF"]
-    b.inputs["Roughness"].default_value = 1
-    if image:
-        n = m.node_tree.nodes.new("ShaderNodeTexImage")
-        n.image = image
-        m.node_tree.links.new(n.outputs["Color"], b.inputs["Base Color"])
-    else:
-        n = m.node_tree.nodes.new("ShaderNodeVertexColor")
-        n.layer_name = "bake"
-        m.node_tree.links.new(n.outputs["Color"], b.inputs["Base Color"])
-    return m
-
-
-scene.cycles.samples = SAMPLES
-scene.render.bake.margin = 6
-
-
-def select(o):
-    bpy.ops.object.select_all(action="DESELECT")
-    o.select_set(True)
-    bpy.context.view_layer.objects.active = o
-
-
-final = {}  # имя объекта → материал для выгрузки
-
-
-def bake_light(target):
-    """Только свет, без цвета поверхности: цвет накладывает приложение из чёткой плитки."""
-    bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}, target=target)
-
-
-def bake_texture(o, size, light_only=False, rays=1.0):
-    """rays — доля лучей: на крупной картинке соседних точек больше, шум убирает сглаживание."""
-    scene.cycles.samples = max(8, int(SAMPLES * rays))
-    img = bpy.data.images.new(o.name + "_raw", size, size, float_buffer=True, alpha=False)
-    img.colorspace_settings.name = "Linear Rec.709"
-    for m in o.data.materials:
-        n = m.node_tree.nodes.new("ShaderNodeTexImage")
-        n.image = img
-        m.node_tree.nodes.active = n
-    select(o)
-    if light_only:
-        bake_light("IMAGE_TEXTURES")
-    else:
-        bpy.ops.object.bake(type="COMBINED", pass_filter={"EMIT", "DIRECT", "INDIRECT", "DIFFUSE", "TRANSMISSION"})
-    px = np.empty(size * size * 4, np.float32)
-    img.pixels.foreach_get(px)
-    rgb = tonemap(denoise(px, size, light_only))
-    srgb = np.where(rgb <= 0.0031308, rgb * 12.92, 1.055 * np.power(np.maximum(rgb, 1e-8), 1 / 2.4) - 0.055)
-    out = bpy.data.images.new(o.name + "_bake", size, size, alpha=False)
-    full = np.ones((size, size, 4), np.float32)
-    full[..., :3] = np.clip(srgb, 0, 1)
-    out.pixels.foreach_set(full.ravel())
-    out.file_format = "PNG"
-    out.pack()
-    final[o.name] = baked_material(o.name + "_baked", out)
-    log(f"{o.name}: запечено, средняя яркость {full[..., :3].mean():.2f}")
-
-
 unwrap(ROOM, 0.002)
 unwrap(TBL, 0.002)
 unwrap(INNER, 0.003)
 unwrap(STG, 0.003)
 bake_texture(FLOOR, BIG, True, 0.6)
 bake_texture(STG, BIG, rays=0.75)
-bake_texture(ROOM, BIG)
+bake_texture(ROOM, BIG * 3 // 4)
 bake_texture(INNER, BIG * 3 // 4)
+for o in (TRIM, TRIM_IN):
+    unwrap(o, 0.003)
+    bake_texture(o, BIG // 2)
 bake_texture(TBL, BIG)
 unwrap(TOP, 0.002)
 bake_texture(TOP, BIG * 3 // 4, rays=0.75)
@@ -1437,61 +1254,7 @@ scene.cycles.samples = SAMPLES
 
 
 
-def calm(o, buf, passes):
-    """Цвет запекается для каждого угла грани отдельно, с зерном: ткань и снег выглядят лоскутными.
-    Углы одной точки на гладком месте приводим к общему цвету, затем passes раз сглаживаем с соседями."""
-    me = o.data
-    co = np.empty(len(me.vertices) * 3, np.float32)
-    me.vertices.foreach_get("co", co)
-    vert = np.empty(len(me.loops), np.int64)
-    me.loops.foreach_get("vertex_index", vert)
-    nrm = np.empty(len(me.polygons) * 3, np.float32)
-    me.polygons.foreach_get("normal", nrm)
-    count = np.empty(len(me.polygons), np.int64)
-    me.polygons.foreach_get("loop_total", count)
-    face = np.repeat(np.arange(len(me.polygons)), count)
-    n = nrm.reshape(-1, 3)[face]
-    # группа — точка пространства и направление грани с шагом около 50°
-    place_ = np.round(co.reshape(-1, 3)[vert] / 2e-4).astype(np.int64)
-    ax = np.abs(n).argmax(1)
-    side = ax * 2 + (n[np.arange(len(n)), ax] > 0)
-    keys = np.column_stack([place_, side if passes == 0 else np.zeros(len(n), np.int64)])
-    _, group = np.unique(keys, axis=0, return_inverse=True)
-    group = group.ravel()
-    size = np.bincount(group)
-    mean = lambda c: np.stack([np.bincount(group, c[:, q]) / size for q in range(3)], 1)[group]
-    c = mean(buf[:, :3])
-    start = np.concatenate([[0], np.cumsum(count)[:-1]])
-    for _ in range(passes):
-        avg = np.add.reduceat(c, start, axis=0) / count[:, None]
-        c = mean(avg[face])
-    buf[:, :3] = c
-
-
-def bake_vertices(o, light_only=False, passes=0):
-    """Мелкие детали — цветом по вершинам, без текстуры."""
-    at = o.data.color_attributes["bake"]
-    scene.cycles.samples = SAMPLES if QUICK else 256  # вершин мало, а шум на них заметнее
-    select(o)
-    if light_only:
-        bake_light("VERTEX_COLORS")
-    else:
-        bpy.ops.object.bake(type="COMBINED", pass_filter={"EMIT", "DIRECT", "INDIRECT", "DIFFUSE", "TRANSMISSION"}, target="VERTEX_COLORS")
-    buf = np.empty(len(at.data) * 4, np.float32)
-    at.data.foreach_get("color", buf)
-    buf = buf.reshape(-1, 4)
-    if light_only:
-        buf[:, :3] = np.maximum(buf[:, :3], np.array([0.3, 0.25, 0.19]))  # изнанка веток не проваливается в черноту
-    else:
-        calm(o, buf, passes)
-    buf[:, :3], buf[:, 3] = tonemap(buf[:, :3]), 1
-    at.data.foreach_set("color", buf.ravel())
-    scene.cycles.samples = SAMPLES
-    final[o.name] = baked_material(o.name + "_baked")
-    log(f"{o.name}: запечено")
-
-
-for o, only, passes in ((DEC, False, 0), *((q, False, {"CLOTH": 2, "SNOW": 3}.get(q.name, 0)) for q in SPECIAL), (FOL, True, 0), (WALLFOL, True, 0)):
+for o, only, passes in ((DEC, False, 0), (SHUT, False, 0), *((q, False, {"CLOTH": 2, "SNOW": 3}.get(q.name, 0)) for q in SPECIAL), (FOL, True, 0), (WALLFOL, True, 0)):
     o.data.color_attributes.active_color = o.data.color_attributes.new("bake", "FLOAT_COLOR", "POINT" if only else "CORNER")
     bake_vertices(o, only, passes)
 
@@ -1532,9 +1295,7 @@ bulbs = bpy.data.objects.new("bulbs", me)
 COL["LIGHTING"].objects.link(bulbs)
 
 # запекание закончено: на картинках ветки прозрачны и для камеры
-for l_ in list(_any.inputs[1].links):
-    _nt.links.remove(l_)
-_any.inputs[1].default_value = 1
+show_leaf_shape()
 
 hero = camera("hero", P(0.2, 1.74, 1.95), P(0, 1.2, back), 29)
 hero.data.dof.use_dof = True
@@ -1705,23 +1466,10 @@ n5 = len(top_board)
 thin_ext.append(recalc(add("EXTERIOR", "sign_board", [P(SX + x, y, SZ + d) for d in (0.04, -0.04) for x, y in top_board], [tuple(range(n5)), tuple(range(2 * n5 - 1, n5 - 1, -1))] + [(i, n5 + i, n5 + (i + 1) % n5, (i + 1) % n5) for i in range(n5)], plank)))
 for y, h_ in ((1.84, 0.27), (1.5, 0.3), (1.17, 0.25)):
     thin_ext.append(box("EXTERIOR", "sign_board", 2.32, h_, 0.07, SX, y, SZ, plank))
-FONT = next((f for f in ("/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf", "/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf", "/Library/Fonts/Georgia Bold.ttf") if os.path.exists(f)), None)
-if FONT:
-    font_ = bpy.data.fonts.load(FONT)
-    for txt, y, size_ in (("христианская миссия", 2.66, 0.115), ("«СПАСЕНИЕ»", 2.51, 0.135), ("ДОМ МОЛИТВЫ", 2.2, 0.255), ("ПЯТНИЦА 18:00", 1.8, 0.135), ("СУББОТА 17:00", 1.52, 0.125), ("(молодежное)", 1.4, 0.095), ("ВОСКРЕСЕНИЕ 10:00", 1.13, 0.135)):
-        cu = bpy.data.curves.new("sign_text", "FONT")
-        cu.body, cu.font, cu.size, cu.align_x, cu.resolution_u = txt, font_, size_, "CENTER", 2
-        ob = bpy.data.objects.new("sign_text", cu)
-        scene.collection.objects.link(ob)
-        bpy.context.view_layer.update()
-        me = bpy.data.meshes.new_from_object(ob)
-        bpy.data.objects.remove(ob)
-        me.transform(Matrix.Translation(P(SX, y, SZ + 0.052)) @ Matrix.Rotation(math.pi / 2, 4, "X"))
-        me.materials.clear()
-        me.materials.append(letter)
-        ob = bpy.data.objects.new("sign_text", me)
-        COL["EXTERIOR"].objects.link(ob)
-        thin_ext.append(ob)
+for txt, y, size_ in (("христианская миссия", 2.66, 0.115), ("«СПАСЕНИЕ»", 2.51, 0.135), ("ДОМ МОЛИТВЫ", 2.2, 0.255), ("ПЯТНИЦА 18:00", 1.8, 0.135), ("СУББОТА 17:00", 1.52, 0.125), ("(молодежное)", 1.4, 0.095), ("ВОСКРЕСЕНИЕ 10:00", 1.13, 0.135)):
+    t_ = lettering("EXTERIOR", "sign_text", txt, size_, letter, P(SX, y, SZ + 0.052))
+    if t_:
+        thin_ext.append(t_)
 
 # ограда и ворота
 FZ = bz + 3.6
@@ -1866,24 +1614,8 @@ chair.hide_render = setting.hide_render = setting_far.hide_render = True
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "venue.blend"), compress=True)
 final["chair"], final["setting"], final["setting_far"] = (baked_material(n + "_tint") for n in ("chair", "setting", "setting_far"))
 final["glass"] = final["GLASS_LECTERN"] = mat("clear", 0xffffff)
-for name, m in final.items():
-    o = bpy.data.objects[name]
-    o.data.materials.clear()
-    o.data.materials.append(m)
-    o.data.polygons.foreach_set("material_index", [0] * len(o.data.polygons))
+use_baked()
 FLOOR["layout"] = L["hash"]
-os.makedirs(os.path.join(ROOT, "public", "models"), exist_ok=True)
 
 
-def export(name, objs):
-    bpy.ops.object.select_all(action="DESELECT")
-    for o in objs:
-        o.hide_set(False)
-        o.select_set(True)
-    path = os.path.join(ROOT, "public", "models", name)
-    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_yup=True, export_apply=True, export_extras=True, export_image_format="WEBP", export_image_quality=84, export_normals=False,
-                              export_vertex_color="MATERIAL", export_animations=False, export_cameras=False, export_lights=False, use_mesh_vertices=True)
-    log(f"{name}: {os.path.getsize(path) / 1e6:.2f} МБ до сжатия")
-
-
-export("venue.glb", (FLOOR, ROOM, STG, INNER, TBL, DEC, *SPECIAL, FOL, WALLFOL, TOP, ACR, chair, setting, setting_far, goblet, lights_obj, canopy_lights))
+export("venue.glb", (FLOOR, ROOM, TRIM, TRIM_IN, SHUT, STG, INNER, TBL, DEC, *SPECIAL, FOL, WALLFOL, TOP, ACR, chair, setting, setting_far, goblet, lights_obj, canopy_lights))

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { HALL, STAGE } from "@/lib/hall-layout";
-import { toWorld } from "@/lib/venue";
+import { toWorld, WINDOWS_RIGHT } from "@/lib/venue";
 import { HALL_GLSL, hallLight, PROBE } from "./shaders";
 
 /**
@@ -114,6 +114,23 @@ export function createGlazing(yard: THREE.Texture): Glazing {
     m.position.set(stage.x + s * 6.15, 2.36, stage.z + 0.104);
     group.add(m);
   }
+  // справа за окнами темно: в верхних стёклах виден зал, нижние матовые
+  const dome = new THREE.Shape();
+  dome.absarc(0, 0, RADIUS, 0, Math.PI, false);
+  dome.lineTo(RADIUS, 0);
+  const fan = new THREE.ShapeGeometry(dome, 24);
+  for (const z of WINDOWS_RIGHT) {
+    const m = new THREE.Mesh(fan, screen);
+    m.position.set(W / 2 + DEPTH - 0.012, SILL + HEIGHT - RADIUS, z);
+    m.rotation.y = -Math.PI / 2;
+    group.add(m);
+  }
+  // телевизор на задней стене наклонён к залу
+  const rear = new THREE.Mesh(tv, screen);
+  const lean = new THREE.Vector3(0, -Math.sin(0.2), -Math.cos(0.2));
+  rear.position.set(0, 2.28, HALL.height / 200 - 0.3).addScaledVector(lean, 0.031);
+  rear.lookAt(rear.position.clone().add(lean));
+  group.add(rear);
 
   return {
     group,

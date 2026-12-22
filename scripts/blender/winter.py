@@ -17,7 +17,7 @@ SECTION = {parts[i].split(" (")[0]: parts[i + 1] for i in range(1, len(parts) - 
 __file__ = os.path.join(HERE, "build_venue.py")
 exec(parts[0])
 flames = []
-for name_, stop in (("основа", None), ("помещение", None), ("сцена", None), ("рождественское оформление", None), ("свет", None), ("картинки", "# огоньки видны"), ("здание и двор", "EXT, ROOF, IRON = join")):
+for name_, stop in (("помещение", None), ("сцена", None), ("рождественское оформление", None), ("свет", None), ("картинки", "# огоньки видны"), ("здание и двор", "EXT, ROOF, IRON = join")):
     exec(SECTION[name_].split(stop)[0] if stop else SECTION[name_])
 
 ONLY = next((a[7:] for a in sys.argv if a.startswith("--only=")), None)

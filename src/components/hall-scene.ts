@@ -7,6 +7,7 @@ import type { SeatVisual } from "./seat-map";
 import { glassMaterial, glowTexture, twinkle, type VenueModel } from "./venue-model";
 import { createHaze } from "./shaders";
 import { createGlazing, type Glazing } from "./venue-windows";
+import type { Corridor } from "./venue-corridor";
 
 /**
  * Сцена зала. Стулья, номера столов и области нажатия строятся из hall-layout.ts, поэтому 3D всегда совпадает
@@ -19,11 +20,14 @@ const D = HALL.height / 100;
 /** сколько гостей рядом с камерой рисуется подробно */
 const GUESTS_NEAR = 10;
 
+/** обивка по фотографиям зала: серая с зеленью */
+const UPHOLSTERY = 0x616b69;
+/** при виде сверху цвет стула говорит о месте */
 const SEAT_COLOR: Record<SeatVisual, number> = {
-  free: 0x64957c,
+  free: 0x58796a,
   selected: 0xffe0a0,
   mine: 0xf0cd86,
-  taken: 0x4b524e,
+  taken: 0x3b413e,
   reserved: 0x6b6049,
 };
 
@@ -184,6 +188,7 @@ function cutFaces(): THREE.Group {
   }
   const wall = 0.12;
   for (const r of ROOMS) {
+    if (r.open) continue; // низкая стенка пульта ниже разреза
     const c = toWorld(r.x + r.width / 2, r.y + r.height / 2);
     const [w, d] = [r.width / 100, r.height / 100];
     cap(w, wall, c.x, c.z - d / 2 + 0.05, 0xe6dac0);
@@ -240,7 +245,8 @@ function buildSimpleHall(): THREE.Group {
   }
   for (const r of ROOMS) {
     const c = toWorld(r.x + r.width / 2, r.y + r.height / 2);
-    solids.push([box(r.width / 100, 2.3, r.height / 100, c.x, 1.15, c.z), 0xb4ac99]);
+    const tall = r.open ? 1.06 : 2.3;
+    solids.push([box(r.width / 100, tall, r.height / 100, c.x, tall / 2, c.z), 0xb4ac99]);
   }
 
   // --- сцена и рождественское оформление ---
@@ -353,7 +359,7 @@ function upholster(m: THREE.MeshStandardMaterial, weave: THREE.Texture) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.weave = { value: weave };
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 cloth;").replace("#include <begin_vertex>", "#include <begin_vertex>\ncloth = abs(normal.y) > .6 ? position.xz : position.xy + vec2(position.z, 0.);");
-    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 cloth;\nuniform sampler2D weave;").replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= 1. + (texture2D(weave, cloth / .24).g - .5) * .9;").replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n// ворс обивки светлеет к краю, гладкий каркас остаётся тёмным\nreflectedLight.indirectDiffuse += diffuseColor.rgb * pow(1. - clamp(dot(normalize(vViewPosition), normal), 0., 1.), 3.) * .5;");
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 cloth;\nuniform sampler2D weave;").replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= 1. + (texture2D(weave, cloth / .4).g - .5) * .9;").replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n// ворс обивки светлеет к краю, гладкий каркас остаётся тёмным\nreflectedLight.indirectDiffuse += diffuseColor.rgb * pow(1. - clamp(dot(normalize(vViewPosition), normal), 0., 1.), 3.) * .5;");
   };
 }
 
@@ -361,6 +367,8 @@ export type HallScene = {
   scene: THREE.Scene;
   /** поставить запечённый зал */
   useModel: (m: VenueModel) => void;
+  /** открыть дверь: коридор загружен */
+  useCorridor: (c: Corridor) => void;
   /** упрощённый зал, если модели нет */
   useSimple: () => void;
   /** камера под потолком: показать потолок, фермы, балдахин и полную высоту колонн — сверху они мешают */
@@ -389,7 +397,7 @@ export function createHallScene(): HallScene {
   scene.background = new THREE.Color(0x101713);
   scene.fog = new THREE.Fog(0x101713, 60, 120);
 
-  scene.add(new THREE.HemisphereLight(0xfff2dc, 0x24352b, 1.7));
+  scene.add(new THREE.HemisphereLight(0xfff7ec, 0x363a36, 1.7));
   const sun = new THREE.DirectionalLight(0xfff0d8, 1.8);
   sun.position.set(7, 14, 9);
   scene.add(sun);
@@ -493,12 +501,15 @@ export function createHallScene(): HallScene {
 
   const zero = new THREE.Vector3(0, 0, 0);
   const color = new THREE.Color();
+  let within = false;
+  let last: Parameters<HallScene["setStatuses"]> | null = null;
   const setStatuses: HallScene["setStatuses"] = (statuses, hidden) => {
+    last = [statuses, hidden];
     let target: (typeof spots)[number] | undefined;
     present = [];
     spots.forEach((s, i) => {
       const st = statuses[s.id] ?? "free";
-      chairs.setColorAt(i, color.setHex(SEAT_COLOR[st]));
+      chairs.setColorAt(i, color.setHex(within && st !== "selected" && st !== "mine" ? UPHOLSTERY : SEAT_COLOR[st]));
       const here = st === "taken" && s.id !== hidden;
       if (here) present.push(i);
       place(people, i, s.x, 0, s.z, s.yaw, here ? one : zero);
@@ -522,6 +533,8 @@ export function createHallScene(): HallScene {
   let inner: THREE.Material[] = [];
   let garlands: THREE.Material[] = [];
   let glazing: Glazing | null = null;
+  let shut: THREE.Object3D | null = null;
+  let corridor: Corridor | null = null;
   const haze = createHaze();
   haze.group.visible = false;
   const cutPlane = [new THREE.Plane(new THREE.Vector3(0, -1, 0), CUT)];
@@ -534,6 +547,7 @@ export function createHallScene(): HallScene {
       cuts = cutFaces();
       inner = m.inner;
       garlands = m.garlands;
+      shut = m.shut;
       for (const x of garlands) x.clipIntersection = true; // прячем только то, что далеко от обеих стен
       scene.add(m.root, cuts);
       chairs.geometry.dispose();
@@ -550,6 +564,23 @@ export function createHallScene(): HallScene {
       laidFrom.set(Infinity, 0, 0);
       scene.add(haze.group);
       if (m.yard) scene.add((glazing = createGlazing(m.yard)).group);
+    },
+    useCorridor(c) {
+      corridor = c;
+      c.root.visible = false;
+      scene.add(c.root);
+      // в зеркале виден только коридор и сам человек, даже если смотреть своими глазами; зал рисовать второй раз незачем
+      const draw = c.mirror.onBeforeRender;
+      c.mirror.onBeforeRender = (...args) => {
+        const seen = scene.children.map((o) => o.visible);
+        for (const o of scene.children) if (o !== c.root && !(o as THREE.Light).isLight) o.visible = false;
+        const mine = avatar ? [avatar.root, shade] : [];
+        for (const o of mine) o.visible = true;
+        c.glow.visible = true;
+        draw.apply(c.mirror, args);
+        c.glow.visible = false;
+        scene.children.forEach((o, i) => (o.visible = seen[i]));
+      };
     },
     reflect(renderer) {
       if (!glazing) return;
@@ -595,9 +626,15 @@ export function createHallScene(): HallScene {
       if (cuts) cuts.visible = !inside;
       for (const x of inner) x.clippingPlanes = inside ? null : cutPlane;
       for (const x of garlands) x.clippingPlanes = inside ? null : wallOnly;
+      if (shut) shut.visible = !(inside && corridor);
+      if (corridor) corridor.root.visible = inside;
       haze.group.visible = inside;
       halo.visible = !inside;
       labels.visible = !inside; // с места номер на столе только мешает
+      if (within !== inside) {
+        within = inside;
+        if (last) setStatuses(...last); // внутри зала стулья настоящего цвета, сверху — цвета мест
+      }
     },
     useGuests(guests) {
       crowd = guests.map((g) => {
@@ -627,6 +664,7 @@ export function createHallScene(): HallScene {
     moveAvatar(at, ground, yaw, visible) {
       if (!avatar) return;
       avatar.root.visible = shade.visible = visible;
+      if (corridor) corridor.mirror.visible = at.z > D / 2 - 3.5; // из глубины зала его не видно
       avatar.root.position.set(at.x, ground, at.z);
       avatar.root.rotation.y = yaw;
       shade.position.set(at.x, ground + 0.004, at.z);

@@ -8,7 +8,8 @@
 - `npm run check` — lint, типы, тесты, сборка. Нужен Postgres с базой `christmas_test`.
 - `npm run build && npm run test:e2e -- --trace off` — Playwright, база `christmas_e2e`. Собирать с `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME=TestBot`: имя бота вшивается при сборке.
 - `npm run venue:build` — 3D-модель. Нужен Python с пакетом `bpy` (`BLENDER_PYTHON=/путь/python`). Быстрая проверка: `build_venue.py --quick`.
-- `npm run venue:textures` — доски, ткань, хвоя для зала (Python с numpy и Pillow). Результат в Git.
+- `npm run corridor:build` — коридор (`build_corridor.py`, те же требования, `--quick` тоже есть). Общий код обоих скриптов — `kit.py`.
+- `npm run venue:textures` — материалы: фотосканы Poly Haven (CC0) и то, чего там нет (Python с numpy и Pillow, сеть). Результат в Git, скачанное в `.cache`.
 - `npm run people:build` — персонаж и гости за столами. Нужны `bpy`, Pillow и данные MakeHuman (`MAKEHUMAN_ASSETS`, как скачать — в начале `build_people.py`).
 - `npm run winter:build` — эскиз зимнего кадра (`assets/brand/winter-render.webp`) и гирлянда. Сама картинка главной `public/winter.webp` фотореалистичная, сделана по эскизу в Canva: скрипт её не трогает.
 - `npm run brand:build` — баннеры, билет, стикеры.

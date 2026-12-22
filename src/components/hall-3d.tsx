@@ -5,12 +5,12 @@ import Image from "next/image";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HALL, SEATS, TABLES } from "@/lib/hall-layout";
-import { clearance, floorAt, move, WALK, WALK_START, type Hero, type Spot } from "@/lib/walk";
+import { ceilingAt, clearance, floorAt, move, openCorridor, WALK, WALK_START, type Hero, type Spot } from "@/lib/walk";
 import { seatById, STAGE_FOCUS, toWorld, VENUE } from "@/lib/venue";
 import { Snowfall } from "./app/winter";
 import { createHallScene } from "./hall-scene";
 import type { SeatVisual } from "./seat-map";
-import { loadVenue } from "./venue-model";
+import { loadVenue, type Tiles } from "./venue-model";
 import { loadAvatar, loadGuests, type Avatar } from "./people";
 import { stillInput, WalkPad } from "./walk-pad";
 
@@ -220,6 +220,23 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       }
     };
     /** прогулка: где человек стоит, куда смотрит и на какой высоте глаза */
+    let tiles: Tiles | null = null;
+    let doorAsked = false;
+    /** коридор нужен только на прогулке: пока его модель не пришла, дверь зала закрыта */
+    const openDoor = () => {
+      if (doorAsked || !tiles) return;
+      doorAsked = true;
+      const has = tiles;
+      import("./venue-corridor").then((m) => m.loadCorridor(has)).then(
+        (c) => {
+          if (disposed || !c) return;
+          hall.useCorridor(c);
+          openCorridor(true);
+          invalidate();
+        },
+        () => void (doorAsked = false), // сеть подвела — попробуем при следующей прогулке
+      );
+    };
     let walker: { at: Spot; yaw: number; pitch: number; eye: number; pace: number; way: number; body: number; boom: number } | null = null;
     let avatar: Avatar | null = null;
     let wanted: Hero | null = null;
@@ -252,6 +269,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         if (inp.ahead > 0.2 && !turned) w.yaw -= inp.side * 0.55 * dt; // камера плавно доворачивает за шагом
       }
       const behind = avatar && !cb.current.ownEyes;
+      if (cb.current.ownEyes) w.body = w.yaw; // в зеркале человек смотрит туда же, куда и камера
       // камера стоит сзади и чуть правее плеча; проверяем ровно этот отрезок, иначе она заходит за стену
       const [rx, rz] = [Math.cos(w.yaw), -Math.sin(w.yaw)];
       const [bx, bz] = [rx * SHOULDER - heading.x, rz * SHOULDER - heading.z];
@@ -266,7 +284,8 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       camera.position.set(w.at.x + rx * side, w.eye + bob - 0.12 * third, w.at.z + rz * side).addScaledVector(heading, -w.boom);
       const low = floorAt(w.at) + 0.35;
       if (camera.position.y < low) camera.position.y = low;
-      if (camera.position.y > VENUE.wallHeight - 0.25) camera.position.y = VENUE.wallHeight - 0.25;
+      const high = Math.min(ceilingAt(camera.position), ceilingAt(w.at));
+      if (camera.position.y > high) camera.position.y = high;
       controls.target.copy(camera.position).add(heading);
       camera.lookAt(controls.target);
       hall.moveAvatar(w.at, w.eye - WALK.eye, w.body, w.boom > 0.55);
@@ -482,6 +501,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         );
       },
       walk() {
+        openDoor();
         before ??= { pos: camera.position.clone(), target: controls.target.clone(), fov: camera.fov };
         measureFrame();
         const eye = floorAt(WALK_START) + WALK.eye;
@@ -556,6 +576,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       if (disposed) return;
       if (model) {
         hall.useModel(model);
+        tiles = model.tiles;
         hall.reflect(renderer);
         hall.setInside(false);
         // люди догружаются после зала: он открывается без ожидания
@@ -577,6 +598,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
 
     return () => {
       disposed = true;
+      openCorridor(false);
       clearTimeout(introTimer);
       api.current = null;
       cancelAnimationFrame(frame);
