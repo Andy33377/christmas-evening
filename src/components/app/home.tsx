@@ -14,7 +14,7 @@ export function Home({ me, seats, onOpen, onShowSeat }: { me: Me; seats: PublicS
   return (
     <div className="mx-auto max-w-xl px-4 pb-[calc(var(--tabbar)+24px)] pt-[calc(var(--safe-top)+12px)]">
       <section className="rise relative overflow-hidden rounded-[28px] bg-surface">
-        <Image src="/hall.webp" alt="Зал рождественского вечера, 3D-модель" width={1080} height={1080} priority unoptimized className="aspect-[5/6] w-full object-cover sm:aspect-[4/3]" />
+        <Image src="/hall.webp" alt="Зал рождественского вечера, 3D-модель" width={1080} height={1080} priority unoptimized className="aspect-[5/6] w-full origin-bottom scale-[1.13] object-cover sm:aspect-[4/3]" />
         <div className="absolute inset-0 bg-linear-to-t from-night via-night/55 to-transparent" />
         <div className="absolute inset-x-0 bottom-0 p-5">
           <p className="text-[13px] text-gold">Церковь «Спасение», Бендеры</p>
