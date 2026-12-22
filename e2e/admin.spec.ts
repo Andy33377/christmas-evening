@@ -182,7 +182,6 @@ test("парни не дарят парням: отметки ставятся �
   await sql(`UPDATE "Participant" SET gender=NULL WHERE "fullName"<>'Боря'`);
   await page.reload();
   await openTab(page, "Тайный друг");
-  page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "Остальные — девушки" }).click();
   await expect(page.getByText("Парней 1, девушек 2")).toBeVisible();
   await page.getByRole("switch", { name: "Парни не дарят парням" }).click();
