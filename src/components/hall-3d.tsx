@@ -137,11 +137,16 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
     let frame = 0;
     let tween: { from: Pose; to: Pose; at: number; ms: number; done?: () => void } | null = null;
     let last = 0;
+    /** сколько уже длится пролёт вступления по часам */
+    let spent = 0;
     const slow: number[] = [];
     const render = (now: number) => {
       frame = 0;
       let more = false;
       const step = last ? Math.min(MAX_STEP, now - last) : 0;
+      // очень медленное устройство: пролёт не держит экран дольше двух своих длин. Одно подвисание — не больше секунды
+      if (intro && tween && last) spent += Math.min(1000, now - last);
+      if (spent > FLIGHT_MS * 2) endIntro();
       if (tween) {
         tween.at += step;
         const k = Math.min(1, tween.at / tween.ms);
@@ -215,8 +220,7 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
             setPhase("intro");
             last = 0;
             tween = { from: { pos: from, target: end.target, fov: end.fov }, to: end, at: 0, ms: FLIGHT_MS, done: endIntro };
-            // очень медленное устройство: пролёт не держит экран дольше двух своих длин
-            introTimer = setTimeout(endIntro, FLIGHT_MS * 2);
+            spent = 0;
             invalidate();
           },
           Math.max(0, CHURCH_MS - (performance.now() - opened)),
@@ -229,6 +233,7 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
     const endIntro = () => {
       if (!intro) return;
       intro = false;
+      spent = 0;
       clearTimeout(introTimer);
       try {
         localStorage.setItem(INTRO_KEY, "1");
