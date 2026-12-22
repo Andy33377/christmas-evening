@@ -3,6 +3,7 @@ import { Armchair, Check, Download, Gift, Megaphone, MessageCircle, Settings, Us
 import type { CommsState } from "@/lib/comms/service";
 import type { FriendAdminState } from "@/lib/friend/service";
 import type { Guest } from "@/lib/guests/service";
+import { Snowfall } from "@/components/app/winter";
 import { EVENT_DATE_LABEL, EVENT_START, EVENT_TIME_LABEL, plural } from "@/lib/time";
 import { Group, Line, Loading, useAdmin, useData, type SectionId } from "../kit";
 
@@ -52,6 +53,7 @@ export function OverviewSection() {
       <section className="relative h-44 overflow-hidden rounded-[26px] sm:h-52">
         <Image src="/winter.webp" alt="" fill sizes="(min-width: 1024px) 500px, 100vw" unoptimized className="object-cover object-[50%_58%]" />
         <div className="absolute inset-0 bg-linear-to-t from-night/90 via-night/25 to-transparent" />
+        <Snowfall className="absolute inset-0 h-full w-full" />
         <div className="absolute inset-0 flex flex-col items-start justify-between p-4">
           <p className="order-2 font-display text-[22px] font-medium leading-tight">
             {EVENT_DATE_LABEL}, {EVENT_TIME_LABEL}

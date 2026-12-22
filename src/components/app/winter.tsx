@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import Image from "next/image";
 import BULBS from "./garland-bulbs.json";
 
-/** Мягкий снегопад на весь экран. Не рисуется, если вкладка скрыта или в системе включено «Уменьшение движения». */
+/** Снегопад с лёгким ветром. Не рисуется, если вкладка скрыта или в системе включено «Уменьшение движения». */
 export function Snowfall({ className = "" }: { className?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -23,7 +23,7 @@ export function Snowfall({ className = "" }: { className?: string }) {
     let w = 0;
     let h = 0;
     const resize = () => {
-      const dpr = Math.min(2, devicePixelRatio || 1);
+      const dpr = Math.min(1.5, devicePixelRatio || 1);
       w = canvas.clientWidth;
       h = canvas.clientHeight;
       canvas.width = w * dpr;
@@ -32,27 +32,29 @@ export function Snowfall({ className = "" }: { className?: string }) {
     };
     resize();
     // near: 0 — далеко и медленно, 1 — рядом, крупнее и быстрее
-    const flakes = Array.from({ length: Math.min(110, Math.round((w * h) / 4200)) }, () => {
-      const near = Math.random() ** 2.2;
-      return { x: Math.random(), y: Math.random() * h, near, r: 1.3 + near * 3.6, v: 14 + near * 34, sway: 5 + Math.random() * 14, phase: Math.random() * 6.28, speed: 0.25 + Math.random() * 0.5 };
+    const flakes = Array.from({ length: Math.min(240, Math.round((w * h) / 1900)) }, () => {
+      const near = Math.random() ** 2;
+      return { x: Math.random(), y: Math.random() * h, near, r: 1.6 + near * 4.6, v: 34 + near * 78, sway: 5 + Math.random() * 13, phase: Math.random() * 6.28, speed: 0.25 + Math.random() * 0.5 };
     });
 
     let frame = 0;
     let last = 0;
     const draw = (t: number) => {
       frame = requestAnimationFrame(draw);
-      if (t - last < 30) return; // около 30 кадров в секунду — снегу хватает, батарея цела
+      if (t - last < 14) return; // не чаще 60 кадров в секунду, даже на экранах 120 Гц
       const dt = Math.min(0.1, (t - last) / 1000);
       last = t;
+      const wind = 9 + 11 * Math.sin(t * 0.00023) + 6 * Math.sin(t * 0.00061); // порывы то сильнее, то тише
       ctx.clearRect(0, 0, w, h);
       for (const f of flakes) {
         f.y += f.v * dt;
+        f.x = (f.x + (wind * (0.4 + f.near) * dt) / w + 1) % 1;
         if (f.y > h + 8) {
           f.y = -8;
           f.x = Math.random();
         }
-        ctx.globalAlpha = 0.35 + f.near * 0.45;
-        ctx.drawImage(sprite, f.x * w + Math.sin(t * 0.001 * f.speed + f.phase) * f.sway - f.r, f.y - f.r, f.r * 2, f.r * 2);
+        ctx.globalAlpha = 0.5 + f.near * 0.45;
+        ctx.drawImage(sprite, f.x * (w + 40) - 20 + Math.sin(t * 0.001 * f.speed + f.phase) * f.sway - f.r, f.y - f.r, f.r * 2, f.r * 2);
       }
     };
     const toggle = () => {
