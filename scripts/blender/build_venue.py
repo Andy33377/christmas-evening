@@ -1394,7 +1394,9 @@ def bake_light(target):
     bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}, target=target)
 
 
-def bake_texture(o, size, light_only=False):
+def bake_texture(o, size, light_only=False, rays=1.0):
+    """rays — доля лучей: на крупной картинке соседних точек больше, шум убирает сглаживание."""
+    scene.cycles.samples = max(8, int(SAMPLES * rays))
     img = bpy.data.images.new(o.name + "_raw", size, size, float_buffer=True, alpha=False)
     img.colorspace_settings.name = "Linear Rec.709"
     for m in o.data.materials:
@@ -1424,13 +1426,14 @@ unwrap(ROOM, 0.002)
 unwrap(TBL, 0.002)
 unwrap(INNER, 0.003)
 unwrap(STG, 0.003)
-bake_texture(FLOOR, BIG // 2, True)
-bake_texture(STG, BIG * 3 // 4)
+bake_texture(FLOOR, BIG, True, 0.6)
+bake_texture(STG, BIG, rays=0.75)
 bake_texture(ROOM, BIG)
 bake_texture(INNER, BIG * 3 // 4)
 bake_texture(TBL, BIG)
 unwrap(TOP, 0.002)
-bake_texture(TOP, BIG // 2)
+bake_texture(TOP, BIG * 3 // 4, rays=0.75)
+scene.cycles.samples = SAMPLES
 
 
 
