@@ -3,12 +3,12 @@
 
 Расстановка (столы, стулья, сцена, колонны) — из assets/venue/venue-layout.json, то есть из src/lib/hall-layout.ts.
 Вид зала, сцены и оформления — по фотографии организатора (21.12.2026); размеры по ней оценены, не измерены.
-Боковые и ближняя стены зала на фото не видны — условные. Здание и двор — по фотографии с улицы (22.12.2026);
-как зал расположен внутри здания, неизвестно, поэтому окон в стенах зала нет. Уточнять в CONFIG.
+Боковые и ближняя стены зала на фото не видны — условные. Здание и двор — по фотографиям с улицы и со двора (22.12.2026);
+окрестности — по спутниковому снимку. Заставку (exterior.glb) печёт winter.py.
+Как зал расположен внутри здания, неизвестно, поэтому окон в стенах зала нет. Уточнять в CONFIG.
 
 Результат:
   public/models/venue.glb           запечённый зал + стул для расстановки в приложении (сжимается compress.mts)
-  public/models/exterior.glb        здание и двор для заставки
   public/hall.webp                  картинка для главного экрана
   assets/venue/venue-preview.webp   общий вид
   assets/venue/venue-facade.webp    здание снаружи
@@ -1000,7 +1000,7 @@ for o in bpy.data.objects:  # зал и его свет больше не нуж
     o.hide_render = True
 B = CONFIG["building"]
 bw, bl, bz, eav, rise = B["w"] / 2, B["l"], B["front"], B["eaves"], B["rise"]
-plaster, red, iron = mat("plaster", 0xefe8d6), mat("plinth_red", 0xb23a2c), mat("iron", 0x1a1b1c)
+plaster, red, iron = mat("plaster", 0xefe8d6), mat("plinth_red", 0xb23a2c), mat("iron", 0x2a201d)
 solid_ext, thin_ext = [], []
 # силуэт фронтона по фотографии: (доля полуширины от края, доля подъёма)
 def shoulder(t):
@@ -1105,28 +1105,101 @@ canopy_e = grid("DOORS", "awning", 14, 3, lambda u, v: P(bw + v * 1.35, 2.75 + 0
 thin_ext.append(canopy_e)
 for s in (-1, 1):
     thin_ext.append(tube("DOORS", "post", [P(bw + 1.3, 0, dz + s * 1.2), P(bw + 1.3, 2.7, dz + s * 1.2)], 0.035, 6, iron))
-# крест на фронтоне
-thin_ext += [box("EXTERIOR", "cross", 0.17, 3.7, 0.08, 0, 4.45, bz + 0.1, iron), box("EXTERIOR", "cross", 1.55, 0.17, 0.08, 0, 5.15, bz + 0.1, iron)]
-# табличка у входа (без текста: надпись на модели не читается)
-thin_ext += [box("EXTERIOR", "sign", 1.7, 1.1, 0.05, 3.6, 2.15, bz + 1.6, mat("sign", 0xf4efe4)), box("EXTERIOR", "sign_line", 1.4, 0.14, 0.06, 3.6, 2.48, bz + 1.6, red), tube("EXTERIOR", "sign_post", [P(3.6, 0, bz + 1.6), P(3.6, 1.65, bz + 1.6)], 0.04, 6, iron)]
+# крест от пристройки до самого верха фронтона (фото 22.12.2026)
+wood_x = mat("cross_wood", 0x3b2a26)
+thin_ext += [box("EXTERIOR", "cross", 0.24, 4.2, 0.12, 0, eav + rise - 1.95, bz + 0.12, wood_x), box("EXTERIOR", "cross", 1.75, 0.22, 0.12, 0, eav + rise - 1.35, bz + 0.13, wood_x)]
+
+# пристройка перед фронтоном: белые стены, кирпичный цоколь, бордовая вальмовая крыша; одно окно со скошенным низом
+AX0, AX1, AD, AH = -7.6, 2.7, 2.3, 2.75
+tile_m, brick_m = mat("roof_annex", 0x5e2a30, 0.8), mat("brick", 0x6b2f28)
+nt = brick_m.node_tree
+br, tc = nt.nodes.new("ShaderNodeTexBrick"), nt.nodes.new("ShaderNodeTexCoord")
+br.inputs["Scale"].default_value, br.inputs["Brick Width"].default_value, br.inputs["Row Height"].default_value, br.inputs["Mortar Size"].default_value = 1, 0.26, 0.08, 0.008
+for k, h_ in (("Color1", 0x74342b), ("Color2", 0x5b2722), ("Mortar", 0x3a1f1c)):
+    br.inputs[k].default_value = lin(h_)
+rot = nt.nodes.new("ShaderNodeMapping")
+rot.inputs["Rotation"].default_value = (math.pi / 2, 0, 0)  # ряды кирпича идут по высоте
+nt.links.new(tc.outputs["Object"], rot.inputs[0])
+nt.links.new(rot.outputs[0], br.inputs["Vector"])
+nt.links.new(br.outputs[0], nt.nodes["Principled BSDF"].inputs["Base Color"])
+acx, aw_ = (AX0 + AX1) / 2, AX1 - AX0
+solid_ext.append(box("WALLS", "annex", aw_, AH, AD, acx, AH / 2, bz + AD / 2, plaster))
+solid_ext.append(box("WALLS", "annex_plinth", aw_ + 0.08, 0.6, AD + 0.04, acx, 0.3, bz + AD / 2 + 0.02, brick_m))
+OV, RT = 0.35, 1.35  # свес и подъём крыши
+xa, xb, zf = AX0 - OV, AX1 + OV, bz + AD + OV
+rv = [P(xa, AH, bz), P(xa, AH, zf), P(xb, AH, zf), P(xb, AH, bz), P(xa + 2.1, AH + RT, bz + 0.05), P(xb - 2.1, AH + RT, bz + 0.05)]
+solid_ext.append(recalc(add("ROOF", "annex_roof", rv, [(0, 1, 4), (1, 2, 5, 4), (2, 3, 5), (0, 3, 2, 1), (0, 4, 5, 3)], tile_m)))
+for p0, p1 in ((rv[1], rv[4]), (rv[2], rv[5]), (rv[4], rv[5])):
+    thin_ext.append(tube("ROOF", "annex_ridge", [p0, p1], 0.07, 6, tile_m))
+for k in range(1, 7):  # ступени черепицы
+    t = k / 7
+    thin_ext.append(tube("ROOF", "annex_step", [rv[1].lerp(rv[4], t), rv[2].lerp(rv[5], t)], 0.022, 4, tile_m))
+thin_ext.append(tube("ROOF", "annex_gutter", [P(xa, AH - 0.03, zf + 0.03), P(xb, AH - 0.03, zf + 0.03)], 0.055, 6, plaster))
+zw = bz + AD + 0.012
+annex_glass = mat("window_annex", 0xffc27c, emit=0.6)
+panes = [[(-6.9, 0.95), (-5.2, 0.95), (-5.2, 2.35), (-6.9, 2.35)], [(-4.5, 0.95), (-2.8, 0.95), (-2.8, 2.35), (-4.5, 2.35)], [(-2.0, 0.95), (-1.5, 0.95), (0.6, 1.75), (0.6, 2.35), (-2.0, 2.35)]]
+for q in panes:
+    thin_ext.append(add("WINDOWS", "annex_window", [P(x, y, zw) for x, y in q], [tuple(range(len(q)))], annex_glass))
+    thin_ext.append(tube("WINDOWS", "annex_frame", [P(x, y, zw + 0.02) for x, y in q], 0.045, 4, frame_e, closed=True))
+    mid = (q[0][0] + q[1][0]) / 2 if len(q) == 4 else -0.7
+    thin_ext.append(tube("WINDOWS", "annex_bar", [P(mid, 0.95 if len(q) == 4 else 1.27, zw + 0.02), P(mid, 2.35, zw + 0.02)], 0.025, 4, frame_e))
+
+# деревянная вывеска на двух белых столбах; надписи — с самой вывески
+SX, SZ = 3.1, bz + 3.0
+plank, letter = mat("sign_wood", 0x3a2a22, 0.8), mat("sign_text", 0xe9e2d2, emit=0.25)
+for s in (-1.22, 1.22):
+    thin_ext.append(tube("EXTERIOR", "sign_post", [P(SX + s, 0, SZ), P(SX + s, 2.95, SZ)], 0.075, 8, plaster))
+top_board = [(-1.16, 2.05), (1.16, 2.05), (1.16, 2.72), (0, 2.92), (-1.16, 2.72)]
+n5 = len(top_board)
+thin_ext.append(recalc(add("EXTERIOR", "sign_board", [P(SX + x, y, SZ + d) for d in (0.04, -0.04) for x, y in top_board], [tuple(range(n5)), tuple(range(2 * n5 - 1, n5 - 1, -1))] + [(i, n5 + i, n5 + (i + 1) % n5, (i + 1) % n5) for i in range(n5)], plank)))
+for y, h_ in ((1.84, 0.27), (1.5, 0.3), (1.17, 0.25)):
+    thin_ext.append(box("EXTERIOR", "sign_board", 2.32, h_, 0.07, SX, y, SZ, plank))
+FONT = next((f for f in ("/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf", "/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf", "/Library/Fonts/Georgia Bold.ttf") if os.path.exists(f)), None)
+if FONT:
+    font_ = bpy.data.fonts.load(FONT)
+    for txt, y, size_ in (("христианская миссия", 2.66, 0.115), ("«СПАСЕНИЕ»", 2.51, 0.135), ("ДОМ МОЛИТВЫ", 2.2, 0.255), ("ПЯТНИЦА 18:00", 1.8, 0.135), ("СУББОТА 17:00", 1.52, 0.125), ("(молодежное)", 1.4, 0.095), ("ВОСКРЕСЕНИЕ 10:00", 1.13, 0.135)):
+        cu = bpy.data.curves.new("sign_text", "FONT")
+        cu.body, cu.font, cu.size, cu.align_x, cu.resolution_u = txt, font_, size_, "CENTER", 2
+        ob = bpy.data.objects.new("sign_text", cu)
+        scene.collection.objects.link(ob)
+        bpy.context.view_layer.update()
+        me = bpy.data.meshes.new_from_object(ob)
+        bpy.data.objects.remove(ob)
+        me.transform(Matrix.Translation(P(SX, y, SZ + 0.052)) @ Matrix.Rotation(math.pi / 2, 4, "X"))
+        me.materials.clear()
+        me.materials.append(letter)
+        ob = bpy.data.objects.new("sign_text", me)
+        COL["EXTERIOR"].objects.link(ob)
+        thin_ext.append(ob)
 
 # ограда и ворота
 FZ = bz + 3.6
 GX0, GX1 = 7.6, 12.6
 
 
-def rail(x0, z0, x1, z1, base=0.55, top_=1.35):
+def rail(x0, z0, x1, z1, base=0.55, top_=1.5, arches=True):
     a, b = Vector((x0, z0)), Vector((x1, z1))
     ln, yaw = (b - a).length, -math.atan2(z1 - z0, x1 - x0)
     c = (a + b) / 2
     solid_ext.append(box("EXTERIOR", "fence_base", ln, base, 0.26, c.x, base / 2, c.y, plaster, yaw=yaw))
-    solid_ext.append(box("EXTERIOR", "fence_foot", ln, 0.2, 0.32, c.x, 0.1, c.y, red, yaw=yaw))
+    if arches:
+        solid_ext.append(box("EXTERIOR", "fence_foot", ln, 0.2, 0.32, c.x, 0.1, c.y, red, yaw=yaw))
     for y in (base + 0.1, top_ - 0.14):
         thin_ext.append(tube("EXTERIOR", "rail", [P(a.x, y, a.y), P(b.x, y, b.y)], 0.018, 4, iron))
     n = max(2, round(ln / 0.17))
     for i in range(n + 1):
         q = a.lerp(b, i / n)
-        thin_ext.append(tube("EXTERIOR", "picket", [P(q.x, base, q.y), P(q.x, top_ + (0.07 if i % 2 else 0), q.y)], 0.011, 4, iron))
+        if not arches:
+            thin_ext.append(tube("EXTERIOR", "picket", [P(q.x, base, q.y), P(q.x, top_ - 0.14, q.y)], 0.011, 4, iron))
+            continue
+        # рисунок ограды: дуга на два прута, затем три прута с навершиями, средний выше
+        k = i % 5
+        thin_ext.append(tube("EXTERIOR", "picket", [P(q.x, base, q.y), P(q.x, top_ + (0, 0, 0.02, 0.12, 0.02)[k], q.y)], 0.012, 4, iron))
+        if k == 0 and i < n:
+            w = a.lerp(b, (i + 1) / n) - q
+            thin_ext.append(tube("EXTERIOR", "loop", [P(q.x + w.x * (0.5 - 0.5 * math.cos(t)), top_ + 0.09 * math.sin(t), q.y + w.y * (0.5 - 0.5 * math.cos(t))) for t in (math.pi * m / 6 for m in range(7))], 0.012, 4, iron))
+        elif k > 1:
+            thin_ext.append(box("EXTERIOR", "finial", 0.045, 0.035, 0.045, q.x, top_ + (0.03, 0.13, 0.03)[k - 2], q.y, iron))
 
 
 rail(-10.5, FZ, 5.9, FZ)
@@ -1154,7 +1227,7 @@ for k, h_ in (("Color1", 0xc9ab95), ("Color2", 0xb07f6c), ("Mortar", 0x7d6a5e)):
 nt.links.new(tc.outputs["Object"], br.inputs["Vector"])
 nt.links.new(br.outputs[0], nt.nodes["Principled BSDF"].inputs["Base Color"])
 flat = lambda name, x0, z0, x1, z1, y, m: plane("EXTERIOR", name, [P(x0, y, z1), P(x1, y, z1), P(x1, y, z0), P(x0, y, z0)], m)
-ground = [flat("yard", bw, bz - bl, 21, FZ, 0.02, pav), flat("walk", -10.5, bz, bw, FZ, 0.02, pav), flat("street", -14, FZ, 14.5, FZ + 5, 0.015, pav), flat("lawn", -30, -32, 34, 30, 0, mat("grass", 0x4a5f38))]
+ground = [flat("yard", bw, bz - bl, 21, FZ, 0.02, pav), flat("walk", -10.5, bz, bw, FZ, 0.02, pav), flat("street", -22, FZ, 14.5, FZ + 5.9, 0.015, pav), flat("lawn", -30, -32, 40, 42, 0, mat("grass", 0x4a5f38))]
 gm = MATS["grass"].node_tree
 gn, gr = gm.nodes.new("ShaderNodeTexNoise"), gm.nodes.new("ShaderNodeValToRGB")
 gn.inputs["Scale"].default_value, gn.inputs["Detail"].default_value = 90, 6
@@ -1180,9 +1253,44 @@ for x, z, h_ in ((-15, 4, 7), (-16, -6, 9), (14, -21, 11), (19.5, -20, 12.5), (6
     thin_ext.append(o)
     thin_ext.append(tube("EXTERIOR", "trunk_ext", [P(x, 0, z), P(x, h_ * 0.7, z)], 0.14, 6, wood))
 
+# окрестности — по спутниковому снимку Google Карт (22.12.2026): слева большой мощёный двор, справа
+# соседский дом с красной крышей, позади сад с оградой и деревья. Место и размеры сняты на глаз, высоты условные.
+# позади — площадка, белый бордюр, низкая ограда из прямых прутьев и сад (фото 22.12.2026)
+rail(-20, bz - bl - 5, 21, bz - bl - 5, 0.2, 1.05, arches=False)
+rail(21, bz - bl + 2, 21, bz - bl - 5, 0.2, 1.05, arches=False)
+ground.append(flat("yard_back", -bw, bz - bl - 5, 21, bz - bl, 0.018, pav))
+rail(-22, FZ, -10.5, FZ)
+wall_out = [("yard_wall", 0.24, 1.9, 30, -22, -2.8), ("yard_wall", 2, 1.9, 0.24, -21, -17.8)]
+for nm, w, h, d, x, z in wall_out:
+    solid_ext.append(box("EXTERIOR", nm, w, h, d, x, h / 2, z, plaster))
+ground.append(flat("yard_left", -22, bz - bl - 5, -bw, FZ, 0.02, pav))
+# дорога перед церковью и тротуар с бордюром
+asphalt = mat("asphalt", 0x4a4b4f)
+ground.append(flat("road", -60, FZ + 6, 60, FZ + 12.5, 0.012, asphalt))
+for z in (FZ + 5.9, FZ + 12.6):
+    solid_ext.append(box("EXTERIOR", "curb", 120, 0.14, 0.16, 0, 0.07, z, mat("curb", 0xb9b6ae)))
+roof_old = mat("roof_old", 0x8e2f2a)
+
+
+def hut(x, z, w, d, h, rise_, windows):
+    """Дом с вальмовой крышей."""
+    solid_ext.append(box("EXTERIOR", "hut", w, h, d, x, h / 2, z, plaster))
+    e, rg = 0.45, max(0.3, (max(w, d) - min(w, d)) / 2)
+    X, Z = w / 2 + e, d / 2 + e
+    ridge = [(-rg, 0), (rg, 0)] if w >= d else [(0, -rg), (0, rg)]
+    v = [P(x + a, h, z + b) for a, b in ((-X, -Z), (X, -Z), (X, Z), (-X, Z))] + [P(x + a, h + rise_, z + b) for a, b in ridge]
+    f = [(0, 1, 5, 4), (1, 2, 5), (2, 3, 4, 5), (3, 0, 4)] if w >= d else [(0, 1, 4), (1, 2, 5, 4), (2, 3, 5), (3, 0, 4, 5)]
+    solid_ext.append(recalc(add("ROOF", "hut_roof", v, f + [(0, 3, 2, 1)], roof_old)))
+    for wx, wz, along in windows:
+        thin_ext.append(box("WINDOWS", "hut_window", 1.1 if along else 0.06, 1.2, 0.06 if along else 1.1, x + wx, 1.7, z + wz, glass))
+
+
+hut(31, -5, 9.5, 11, 3.1, 2.5, [(-4.76, -2.4, False), (-4.76, 2.2, False), (-2, 5.51, True), (2, 5.51, True)])
+solid_ext.append(box("EXTERIOR", "chimney", 0.6, 1.7, 0.6, 32.4, 5.4, -6, plaster))
+
 # вечер: холодное небо, тёплые окна и подсветка
 light("SUN", "dusk", P(0, 30, 30), 1.1, 0xb9cbe6, P(-9, 0, -4), angle=0.35)
-light("SPOT", "gable_light", P(1.5, 0.4, bz + 2.6), 420, 0xffdcae, P(0, 4.4, bz), spot_size=2.2, spot_blend=1, shadow_soft_size=0.3)
+light("SPOT", "gable_light", P(1.8, 5.0, bz + 5.5), 420, 0xffdcae, P(0, 5.4, bz), spot_size=2.2, spot_blend=1, shadow_soft_size=0.3)
 light("POINT", "gate_lamp", P(gc, 3.6, FZ + 2.2), 170, 0xffcf96, shadow_soft_size=0.25)
 light("POINT", "door_lamp", P(bw + 0.9, 2.55, dz), 90, 0xffc98a, shadow_soft_size=0.2)
 bg = scene.world.node_tree.nodes["Background"]
@@ -1198,24 +1306,6 @@ wn.links.new(sky_r.outputs[0], bg.inputs[0])
 bg.inputs[1].default_value = 0.85
 EXT, ROOF, IRON = join(solid_ext + ground, "BUILDING"), join([roof], "ROOF"), join(thin_ext, "DETAILS")
 render(camera("facade", P(20.5, 3.0, 27), P(6.2, 3.0, 0), 34), os.path.join(OUT, "venue-facade.webp"), 1200, 900, 96)
-unwrap_keep = ROOF.data.uv_layers["tiles"]
-
-
-def unwrap_roof():
-    lay = ROOF.data.uv_layers.new(name="bake")
-    ROOF.data.uv_layers.active = lay
-    for lp_ in ROOF.data.loops:
-        i, j = divmod(lp_.vertex_index, 5)
-        lay.data[lp_.index].uv = (i / NU, j / 4)
-
-
-unwrap_roof()
-unwrap(EXT, 0.002)
-bake_texture(EXT, TEX)
-bake_texture(ROOF, TEX)
-a2 = IRON.data.color_attributes.new("bake", "FLOAT_COLOR", "CORNER")
-IRON.data.color_attributes.active_color = a2
-bake_vertices(IRON)
 
 # ---------- выгрузка ----------
 bpy.data.objects.remove(bulbs)
@@ -1229,7 +1319,6 @@ for name, m in final.items():
     o.data.materials.clear()
     o.data.materials.append(m)
     o.data.polygons.foreach_set("material_index", [0] * len(o.data.polygons))
-ROOF.data.uv_layers.remove(ROOF.data.uv_layers["tiles"])
 FLOOR["layout"] = L["hash"]
 os.makedirs(os.path.join(ROOT, "public", "models"), exist_ok=True)
 
@@ -1246,4 +1335,3 @@ def export(name, objs):
 
 
 export("venue.glb", (FLOOR, ROOM, INNER, TBL, DEC, TOP, chair, lights_obj, canopy_lights))
-export("exterior.glb", (EXT, ROOF, IRON))

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Send } from "lucide-react";
 import { Notice, StatusBadge, type Tone } from "@/components/ui";
 import type { CommsState } from "@/lib/comms/service";
 import { renderTemplate, TEMPLATE_KEYS, TEMPLATES, unknownVars, type TemplateKey } from "@/lib/comms/templates";
@@ -6,7 +7,7 @@ import type { Guest } from "@/lib/guests/service";
 import { formatEventTime } from "@/lib/time";
 import { confirmAction } from "@/lib/telegram/webapp-client";
 import { api } from "../api";
-import { Btn, Card, Empty, Field, Input, Loading, Segmented, Select, Textarea, useAdmin, useData } from "../kit";
+import { Btn, Card, Empty, Field, Input, Line, Loading, Segmented, Select, Switch, Textarea, useAdmin, useData } from "../kit";
 import { matches } from "./guests";
 
 type Channel = "BOT" | "USERBOT";
@@ -25,6 +26,26 @@ const AUDIENCES: { id: string; label: string; test: (g: Guest) => boolean }[] = 
   { id: "pending", label: "Регистрация ожидает", test: (g) => g.registration === "PENDING" },
   { id: "friend", label: "Участники Тайного друга", test: (g) => g.registration === "CONFIRMED" && g.game === "PARTICIPATING" },
 ];
+
+/** Очередь UserBot. В рабочем режиме включение спрашивает подтверждение: сообщения уйдут настоящим людям. */
+export function QueueLine({ data, refresh }: { data: CommsState; refresh: () => void }) {
+  const { run } = useAdmin();
+  const queued = data.counts.filter((c) => c.channel === "USERBOT" && ["QUEUED", "SENDING"].includes(c.status)).reduce((a, c) => a + c.count, 0);
+  const live = data.userbot.mode === "live";
+  return (
+    <Line Icon={Send} title="Очередь рассылки" text={`${data.paused ? "Остановлена" : "Работает"}, ждёт отправки: ${queued}${live ? "" : ". Тестовый режим: людям ничего не уходит"}`}>
+      <Switch
+        label="Очередь рассылки"
+        on={!data.paused}
+        onChange={async (on) => {
+          if (on && live && !(await confirmAction(`Запустить отправку? Сообщений в очереди: ${queued}. Они уйдут настоящим людям.`))) return;
+          await run(() => api("comms", "POST", { action: on ? "resume" : "pause" }), on ? "Очередь запущена" : "Очередь остановлена");
+          refresh();
+        }}
+      />
+    </Line>
+  );
+}
 
 export function CommsSection() {
   const { run } = useAdmin();
@@ -76,8 +97,8 @@ export function CommsSection() {
         label="Канал"
         value={channel}
         options={[
-          { id: "USERBOT", label: "Личные сообщения (UserBot)" },
-          { id: "BOT", label: "Основной бот" },
+          { id: "USERBOT", label: "От организатора" },
+          { id: "BOT", label: "От бота" },
         ]}
         onChange={(c) => {
           setChannel(c);
@@ -95,23 +116,8 @@ export function CommsSection() {
           hint="Пишет от имени аккаунта организатора. Подходит для первого приглашения: бот не может написать человеку первым."
         >
           {data.userbot.error && <Notice tone="error">{data.userbot.error}</Notice>}
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            {data.paused ? (
-              <Btn
-                kind="main"
-                onClick={async () => {
-                  const live = data.userbot.mode === "live";
-                  if (!live || (await confirmAction(`Запустить отправку? Сообщений в очереди: ${queued}. Они уйдут настоящим людям.`))) act({ action: "resume" }, "Очередь запущена");
-                }}
-              >
-                Запустить очередь
-              </Btn>
-            ) : (
-              <Btn kind="danger" onClick={() => act({ action: "pause" }, "Очередь остановлена")}>
-                Остановить очередь
-              </Btn>
-            )}
-            <p className="text-[14px] text-soft">{data.paused ? "Очередь остановлена." : "Очередь работает."} {data.userbot.mode !== "live" && "В тестовом режиме сообщения людям не отправляются."}</p>
+          <div className="-mx-4 -mb-2.5 sm:-mx-5">
+            <QueueLine data={data} refresh={refresh} />
           </div>
         </Card>
       ) : (

@@ -1,10 +1,10 @@
 import { useMemo, useState } from "react";
-import { Upload, UserPlus } from "lucide-react";
+import { ChevronRight, Upload, UserPlus } from "lucide-react";
 import { StatusBadge, type Tone } from "@/components/ui";
 import type { Guest, ImportRow } from "@/lib/guests/service";
 import { confirmAction } from "@/lib/telegram/webapp-client";
 import { api } from "../api";
-import { Btn, Card, Empty, Field, Input, Loading, Select, Textarea, useAdmin, useData } from "../kit";
+import { Btn, Card, Empty, Field, Input, Loading, Select, Sheet, Textarea, useAdmin, useData } from "../kit";
 
 export const REG: Record<Guest["registration"], [string, Tone]> = { CONFIRMED: ["Подтверждён", "good"], PENDING: ["Ожидает", "gold"], CANCELLED: ["Отменён", "bad"] };
 const GAME: Record<Guest["game"], string> = { PARTICIPATING: "Участвует", PENDING: "Ожидает", DECLINED: "Не участвует" };
@@ -46,28 +46,31 @@ export function GuestsSection() {
   };
   const matching = data.filter((g) => g.link === "VERIFICATION_REQUIRED" && !g.reviewReason && g.username && g.username === g.telegramUsername).length;
 
+  const opened = data.find((g) => g.id === openId);
+
   return (
     <>
-      <div className="flex flex-wrap gap-2">
-        <Btn kind={data.length ? "plain" : "main"} onClick={() => setPanel(panel === "import" ? null : "import")}>
+      <div className="flex gap-2 sm:max-w-md">
+        <Btn kind={data.length ? "plain" : "main"} className="flex-1 whitespace-nowrap px-3" onClick={() => setPanel("import")}>
           <Upload size={17} aria-hidden /> Импорт списка
         </Btn>
-        <Btn onClick={() => setPanel(panel === "new" ? null : "new")}>
+        <Btn className="flex-1" onClick={() => setPanel("new")}>
           <UserPlus size={17} aria-hidden /> Добавить
         </Btn>
       </div>
 
       {panel === "import" && <ImportPanel act={act} close={() => setPanel(null)} />}
       {panel === "new" && (
-        <Card title="Новый участник">
+        <Sheet title="Новый участник" onClose={() => setPanel(null)}>
           <GuestForm
             submit="Добавить"
             onSubmit={async (v) => {
               if (await act(() => api("guests", "POST", v), "Участник добавлен")) setPanel(null);
             }}
           />
-        </Card>
+        </Sheet>
       )}
+      {opened && <GuestSheet key={opened.id} g={opened} act={act} close={() => setOpenId(null)} />}
 
       {matching > 0 && (
         <Card title={`Аккаунты совпали со списком: ${matching}`} hint="Эти люди вошли с тем же username, что указан в вашем списке. После подтверждения они увидят свой результат Тайного друга.">
@@ -77,9 +80,9 @@ export function GuestsSection() {
         </Card>
       )}
 
-      <Card title="Участники" action={<span className="text-[13px] tabular-nums text-soft">{shown.length} из {data.length}</span>}>
+      <Card title="Список" action={<span className="text-[13px] tabular-nums text-soft">{shown.length} из {data.length}</span>}>
         <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Поиск: имя, username, телефон" aria-label="Поиск участников" />
-        <div className="my-3 flex gap-1.5 overflow-x-auto [scrollbar-width:none]">
+        <div className="-mx-4 my-3 flex gap-1.5 overflow-x-auto px-4 sm:-mx-5 sm:px-5 [scrollbar-width:none]">
           {FILTERS.map((f) => {
             const n = data.filter(f.test).length;
             return (
@@ -88,7 +91,7 @@ export function GuestsSection() {
                 type="button"
                 aria-pressed={filter === f.id}
                 onClick={() => setFilter(f.id)}
-                className={`h-8 shrink-0 rounded-full px-3 text-[13px] ${filter === f.id ? "bg-ivory/16 text-ivory" : "bg-night-2 text-soft"}`}
+                className={`h-9 shrink-0 rounded-full px-3 text-[13px] ${filter === f.id ? "bg-gold/90 font-medium text-night" : "bg-ivory/7 text-soft"}`}
               >
                 {f.label} <span className="tabular-nums opacity-70">{n}</span>
               </button>
@@ -99,18 +102,17 @@ export function GuestsSection() {
         <ul className="divide-y divide-line">
           {shown.map((g) => (
             <li key={g.id}>
-              <button type="button" aria-expanded={openId === g.id} onClick={() => setOpenId(openId === g.id ? null : g.id)} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 py-3 text-left">
+              <button type="button" aria-haspopup="dialog" onClick={() => setOpenId(g.id)} className="flex w-full items-center gap-3 py-2.5 text-left">
+                <Avatar name={g.fullName} />
                 <span className="mr-auto min-w-0">
-                  <span className="block text-[15px] font-medium">{g.fullName}</span>
-                  <span className="block text-[13px] text-soft">
+                  <span className="block truncate text-[16px] font-medium">{g.fullName}</span>
+                  <span className="block truncate text-[13px] text-soft">
                     {[g.username && `@${g.username}`, g.phone && `+${g.phone}`, g.seat && `стол ${g.seat.tableNumber}, место ${g.seat.seatNumber}`].filter(Boolean).join(" · ") || "нет контакта"}
                   </span>
                 </span>
-                {g.reviewReason && <StatusBadge tone="bad">Проверить контакт</StatusBadge>}
-                <StatusBadge tone={REG[g.registration][1]}>{REG[g.registration][0]}</StatusBadge>
-                <StatusBadge tone={LINK[g.link][1]}>{LINK[g.link][0]}</StatusBadge>
+                <MainBadge g={g} />
+                <ChevronRight size={17} aria-hidden className="shrink-0 text-muted" />
               </button>
-              {openId === g.id && <GuestDetails g={g} act={act} close={() => setOpenId(null)} />}
             </li>
           ))}
         </ul>
@@ -121,11 +123,29 @@ export function GuestsSection() {
 
 type Act = (fn: () => Promise<unknown>, ok: string | ((r: never) => string)) => Promise<boolean>;
 
-function GuestDetails({ g, act, close }: { g: Guest; act: Act; close: () => void }) {
+const Avatar = ({ name }: { name: string }) => (
+  <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald text-[14px] font-semibold text-gold-light">
+    {name.split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase()}
+  </span>
+);
+
+/** Одна метка — самая важная; остальное видно внутри карточки. */
+function MainBadge({ g }: { g: Guest }) {
+  const [label, tone]: [string, Tone] = g.reviewReason ? ["Проверить", "bad"] : g.registration !== "CONFIRMED" ? REG[g.registration] : g.link === "VERIFICATION_REQUIRED" ? ["Аккаунт?", "gold"] : LINK[g.link];
+  return <StatusBadge tone={tone}>{label}</StatusBadge>;
+}
+
+function GuestSheet({ g, act, close }: { g: Guest; act: Act; close: () => void }) {
   const [invite, setInvite] = useState<string | null>(null);
   const path = `guests/${g.id}`;
   return (
-    <div className="fade mb-3 space-y-4 rounded-2xl bg-night-2 p-4">
+    <Sheet title={g.fullName} onClose={close}>
+      <div className="flex flex-wrap gap-1.5">
+        <StatusBadge tone={REG[g.registration][1]}>{REG[g.registration][0]}</StatusBadge>
+        <StatusBadge tone={LINK[g.link][1]}>{LINK[g.link][0]}</StatusBadge>
+        {g.seat && <StatusBadge tone="gold">{`Стол ${g.seat.tableNumber}, место ${g.seat.seatNumber}`}</StatusBadge>}
+        {g.optedOut && <StatusBadge>Не писать</StatusBadge>}
+      </div>
       {g.reviewReason && (
         <div className="flex flex-wrap items-center gap-3 text-[14px]">
           <p className="mr-auto text-gold-light">{g.reviewReason}</p>
@@ -180,7 +200,7 @@ function GuestDetails({ g, act, close }: { g: Guest; act: Act; close: () => void
           <Btn onClick={() => act(() => navigator.clipboard.writeText(invite), "Ссылка скопирована")}>Копировать</Btn>
         </div>
       )}
-    </div>
+    </Sheet>
   );
 }
 
@@ -241,7 +261,8 @@ function ImportPanel({ act, close }: { act: Act; close: () => void }) {
   const [rows, setRows] = useState<ImportRow[] | null>(null);
   const fresh = rows?.filter((r) => !r.duplicate) ?? [];
   return (
-    <Card title="Импорт списка" hint="Одна строка — один человек: имя, @username или телефон. Пометка (м) или (ж) нужна для правила Тайного друга, её можно поставить и позже. Значок ⛔️ означает, что регистрация ещё не подтверждена. Повторный импорт не создаёт дублей.">
+    <Sheet title="Импорт списка" onClose={close}>
+      <p className="text-pretty text-[14px] leading-relaxed text-soft">Одна строка — один человек: имя, @username или телефон. Пометка (м) или (ж) нужна для правила Тайного друга, её можно поставить и позже. Значок ⛔️ означает, что регистрация ещё не подтверждена. Повторный импорт не создаёт дублей.</p>
       <Textarea
         rows={8}
         value={text}
@@ -252,8 +273,8 @@ function ImportPanel({ act, close }: { act: Act; close: () => void }) {
           setRows(null);
         }}
       />
-      <div className="mt-3 flex flex-wrap gap-2">
-        <label className="press inline-flex h-10 cursor-pointer items-center rounded-xl bg-ivory/8 px-4 text-[14px] font-medium">
+      <div className="flex flex-wrap gap-2">
+        <label className="press inline-flex h-11 cursor-pointer items-center rounded-full bg-ivory/9 px-5 text-[15px] font-medium">
           Из файла CSV или Excel
           <input
             type="file"
@@ -305,6 +326,6 @@ function ImportPanel({ act, close }: { act: Act; close: () => void }) {
           </ul>
         </>
       )}
-    </Card>
+    </Sheet>
   );
 }

@@ -8,6 +8,7 @@
 - `npm run check` — lint, типы, тесты, сборка. Нужен Postgres с базой `christmas_test`.
 - `npm run build && npm run test:e2e -- --trace off` — Playwright, база `christmas_e2e`. Собирать с `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME=TestBot`: имя бота вшивается при сборке.
 - `npm run venue:build` — 3D-модель. Нужен Python с пакетом `bpy` (`BLENDER_PYTHON=/путь/python`). Быстрая проверка: `build_venue.py --quick`.
+- `npm run winter:build` — картинка главной, гирлянда и 3D-заставка `exterior.glb`. После правок здания в `build_venue.py` запускать обязательно.
 - `npm run brand:build` — баннеры, билет, стикеры.
 - `npm run userbot` — процесс UserBot, по умолчанию тестовый режим.
 

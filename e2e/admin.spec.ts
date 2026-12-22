@@ -11,7 +11,7 @@ async function book(page: Page, userId: number, seatId: string, firstName: strin
 async function login(page: Page, section = "Рассадка") {
   expect(await adminLogin(page.request)).toEqual({ status: "approved" });
   await page.goto("/admin");
-  await expect(page.getByRole("heading", { name: "Управление вечером" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible();
   await openTab(page, section);
 }
 
@@ -34,7 +34,7 @@ test("вход по QR-коду: подтверждение в боте пуск
   expect((await botUpdate(request, { message: { chat: { id: E2E.adminId, type: "private" }, from, text: `/start login_${nonce}` } })).ok()).toBe(true);
   await botUpdate(request, { callback_query: { id: "1", from, data: `login:${nonce}`, message: { chat: { id: E2E.adminId }, message_id: 1 } } });
 
-  await expect(page.getByRole("heading", { name: "Управление вечером" })).toBeVisible({ timeout: 8000 });
+  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible({ timeout: 8000 });
   await expect(page.getByText("Что сделать")).toBeVisible();
 });
 
@@ -179,14 +179,14 @@ test("парни не дарят парням: отметки ставятся �
   await expect(page.getByText("Парней 2, девушек 1")).toBeVisible();
   await page.getByRole("button", { name: "Провести жеребьёвку" }).click();
   await expect(page.getByText("Парней больше, чем девушек")).toBeVisible();
-  await page.getByRole("button", { name: "Выключено" }).click();
+  await page.getByRole("switch", { name: "Парни не дарят парням" }).click();
   await page.getByRole("button", { name: "Провести жеребьёвку" }).click();
   await expect(page.getByText("Готово, пар: 3")).toBeVisible();
 });
 
 test("рассылка: подготовка, подтверждение и очередь, без отправки", async ({ page }) => {
   await sql(`INSERT INTO "Participant"("fullName","username","registration","game","updatedAt") VALUES ('Аня','anya_test','CONFIRMED','PARTICIPATING',now()),('Боря',NULL,'CONFIRMED','PARTICIPATING',now())`);
-  await login(page, "Коммуникация");
+  await login(page, "Сообщения");
   await expect(page.getByText("Не запущен")).toBeVisible();
   await page.getByRole("button", { name: "Подготовить сообщения" }).click();
   await expect(page.getByText("Подготовлено сообщений: 1")).toBeVisible();
@@ -207,7 +207,23 @@ test("объявление публикуется и удаляется, име�
   await expect(page.getByText("Объявлений пока нет")).toBeVisible();
 
   await openTab(page, "Настройки");
-  await page.getByRole("button", { name: "Показаны" }).click();
+  await page.getByRole("switch", { name: "Имена на местах" }).click();
   await expect(page.getByText("Имена видны участникам")).toBeVisible();
   expect(await sql(`SELECT "showNames" FROM "EventSettings"`)).toEqual([{ showNames: true }]);
+});
+
+test("меню: общие показатели, все разделы, закрывается крестиком и Escape", async ({ page }) => {
+  await book(page, 401, "T02-S04", "Иван", "Петров");
+  await login(page, "Обзор");
+  const menu = page.getByRole("dialog", { name: "Меню" });
+  await page.getByRole("button", { name: "Меню" }).click();
+  await expect(menu.getByText(/1 из \d+ мест занято/)).toBeVisible();
+  await expect(menu.getByRole("button", { name: "Выйти" })).toBeVisible();
+  await menu.getByRole("button", { name: "Закрыть меню" }).click();
+  await expect(menu).toHaveCount(0);
+  await page.getByRole("button", { name: "Меню" }).click();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await openTab(page, "Настройки");
+  await expect(page.getByRole("heading", { name: "Настройки", level: 1 })).toBeVisible();
 });

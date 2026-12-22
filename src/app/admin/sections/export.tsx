@@ -1,6 +1,6 @@
 import type { ExportKind } from "@/lib/validation";
 import { api, inTelegram } from "../api";
-import { Btn, btnClass, Card, useAdmin } from "../kit";
+import { Btn, btnClass, Group, useAdmin } from "../kit";
 
 const FILES: { title: string; text: string; files: { kind: ExportKind; label: string }[] }[] = [
   { title: "Регистрация на входе", text: "Все по алфавиту с местом и клеткой для отметки", files: [{ kind: "entrance_pdf", label: "PDF" }] },
@@ -13,12 +13,11 @@ const FILES: { title: string; text: string; files: { kind: ExportKind; label: st
 export function ExportSection() {
   const { run } = useAdmin();
   return (
-    <Card title="Экспорт" hint={inTelegram() ? "Файл придёт вам в чат с ботом." : "Пары Тайного друга сюда не входят: они выгружаются отдельно в своём разделе."}>
-      <ul className="divide-y divide-line">
+    <Group hint={inTelegram() ? "Файл придёт вам в чат с ботом." : "Пары Тайного друга сюда не входят: они выгружаются отдельно в своём разделе."}>
         {FILES.map((f) => (
-          <li key={f.title} className="flex items-center gap-2 py-3">
+          <div key={f.title} className="flex items-center gap-2 px-4 py-3">
             <div className="min-w-0 flex-1">
-              <p className="text-[15px] font-medium">{f.title}</p>
+              <p className="text-[16px]">{f.title}</p>
               <p className="text-[13px] text-soft">{f.text}</p>
             </div>
             {f.files.map(({ kind, label }) =>
@@ -32,9 +31,8 @@ export function ExportSection() {
                 </a>
               ),
             )}
-          </li>
+          </div>
         ))}
-      </ul>
-    </Card>
+    </Group>
   );
 }

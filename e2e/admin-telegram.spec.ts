@@ -10,8 +10,10 @@ test.beforeEach(async ({ page }) => {
 test("администратор открывает админку внутри Telegram без отдельного входа", async ({ page }) => {
   await openMiniApp(page, E2E.adminId, { startParam: "admin" });
   await expect(page).toHaveURL(/\/admin/);
-  await expect(page.getByRole("heading", { name: "Управление вечером" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible();
   await expect(page.getByText("Вход для администраторов")).toHaveCount(0);
+  await page.getByRole("button", { name: "Меню" }).click();
+  await expect(page.getByRole("dialog", { name: "Меню" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Выйти" })).toHaveCount(0);
 });
 

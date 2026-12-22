@@ -6,38 +6,45 @@ import { EVENT_DATE_LABEL, EVENT_START, EVENT_TIME_LABEL, plural } from "@/lib/t
 import { haptic } from "@/lib/telegram/webapp-client";
 import type { Tab } from "./glass-tab-bar";
 import type { Me } from "./types";
+import { Garland, Snowfall } from "./winter";
 
 const MAP_URL = "https://maps.app.goo.gl/gN1rXZqWVoKm4YvK8";
 
 export function Home({ me, seats, onOpen, onShowSeat }: { me: Me; seats: PublicSeatMap | null; onOpen: (t: Tab) => void; onShowSeat: () => void }) {
   const booking = seats?.myBooking;
   return (
-    <div className="mx-auto max-w-xl px-4 pb-[calc(var(--tabbar)+24px)] pt-[calc(var(--safe-top)+12px)]">
-      <section className="rise relative overflow-hidden rounded-[28px] bg-surface">
-        <Image src="/hall.webp" alt="Зал рождественского вечера, 3D-модель" width={1080} height={1080} priority unoptimized className="aspect-[5/6] w-full origin-bottom scale-[1.13] object-cover sm:aspect-[4/3]" />
-        <div className="absolute inset-0 bg-linear-to-t from-night via-night/55 to-transparent" />
-        <div className="absolute inset-x-0 bottom-0 p-5">
-          <p className="text-[13px] text-gold">Церковь «Спасение», Бендеры</p>
-          <h1 className="mt-1 font-display text-[30px] font-medium leading-[1.12] tracking-[-0.01em]">Рождественский вечер</h1>
-          <p className="mt-1.5 text-[15px] text-ivory/80">
-            {EVENT_DATE_LABEL}, {EVENT_TIME_LABEL}
-          </p>
-          <Countdown />
-        </div>
+    <div className="relative mx-auto flow-root max-w-xl px-4 pb-[calc(var(--tabbar)+24px)]">
+      <div className="absolute inset-x-0 top-0 flow-root overflow-hidden sm:[mask-image:linear-gradient(90deg,transparent,#000_14%,#000_86%,transparent)]">
+        <Image src="/winter.webp" alt="Церковь «Спасение» зимним вечером, 3D-модель" width={1080} height={1296} priority unoptimized className="fade absolute inset-0 h-full w-full object-cover object-[60%_100%]" />
+        <div aria-hidden className="mt-[calc(var(--safe-top)*0.5)] aspect-[5/6]" />
+        <div className="absolute inset-0 bg-linear-to-t from-night from-3% via-night/45 via-26% to-transparent to-42%" />
+      </div>
+      <Snowfall className="fixed inset-0 h-full w-full" />
+      <Garland className="absolute -inset-x-1 -top-1.5" />
+
+      <section className="rise relative px-2 pb-3">
+        {/* место под церковь на картинке: текст начинается ниже ворот */}
+        <div aria-hidden className="-mx-6 mb-3 mt-[calc(var(--safe-top)*0.5)] aspect-[100/76]" />
+        <p className="text-[13px] font-medium text-gold-light">Церковь «Спасение», Бендеры</p>
+        <h1 className="mt-1 font-display text-[clamp(32px,9.6vw,40px)] font-medium leading-[1.06] tracking-[-0.015em]">Рождественский вечер</h1>
+        <p className="mt-2 text-[16px] text-ivory/85">
+          {EVENT_DATE_LABEL}, {EVENT_TIME_LABEL}
+        </p>
+        <Countdown />
       </section>
 
       {booking && (
         <Ticket name={`${booking.firstName} ${booking.lastName}`} table={booking.tableNumber} seat={booking.seatNumber} onShow={onShowSeat} />
       )}
 
-      <div className="mt-3 divide-y divide-line overflow-hidden rounded-3xl bg-surface">
+      <div className="relative mt-3 divide-y divide-line overflow-hidden rounded-3xl bg-surface">
         {!booking && <Row Icon={Armchair} title="Рассадка" {...seatingText(me, seats)} onClick={() => onOpen("seating")} />}
         <Row Icon={Gift} title="Тайный друг" {...friendText(me)} onClick={() => onOpen("friend")} />
         <Row Icon={MapPin} title="Как добраться" text={"Бендеры, ул.\u00a0Клары\u00a0Цеткин,\u00a02"} href={MAP_URL} />
       </div>
 
       {me.announcements.length > 0 && (
-        <section className="mt-7">
+        <section className="relative mt-7">
           <h2 className="px-1 font-display text-[19px] font-medium">Объявления</h2>
           <ul className="mt-2.5 space-y-2.5">
             {me.announcements.map((a) => (
@@ -122,10 +129,10 @@ function Countdown() {
     [m, plural(m, ["минута", "минуты", "минут"])],
   ];
   return (
-    <p className="mt-4 flex gap-5" aria-label="До начала вечера">
+    <p className="mt-4 grid grid-cols-3 gap-2" aria-label="До начала вечера">
       {parts.map(([n, label]) => (
-        <span key={label}>
-          <span className="font-display text-[26px] font-medium tabular-nums text-gold-light">{n}</span> <span className="text-[13px] text-ivory/70">{label}</span>
+        <span key={label} className="glass flex flex-col items-center rounded-2xl py-2.5">
+          <span className="font-display text-[26px] font-medium leading-none tabular-nums text-gold-light">{n}</span> <span className="mt-1.5 text-[12px] leading-none text-ivory/75">{label}</span>
         </span>
       ))}
     </p>
@@ -135,7 +142,7 @@ function Countdown() {
 function Ticket({ name, table, seat, onShow }: { name: string; table: number; seat: number; onShow: () => void }) {
   const notch = "absolute top-1/2 h-5 w-5 -translate-y-1/2 rounded-full bg-night";
   return (
-    <section className="rise mt-3 rounded-3xl bg-linear-to-br from-[#e6d2ab] to-[#cbb07f] text-night [animation-delay:60ms]" aria-label="Ваш билет">
+    <section className="rise relative mt-3 rounded-3xl bg-linear-to-br from-[#e6d2ab] to-[#cbb07f] text-night [animation-delay:60ms]" aria-label="Ваш билет">
       <div className="px-5 pb-4 pt-5">
         <p className="text-[13px] text-night/70">Ваш билет</p>
         <p className="mt-0.5 font-display text-[22px] font-semibold leading-tight">{name}</p>

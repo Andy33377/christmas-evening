@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HALL, SEATS, TABLES } from "@/lib/hall-layout";
 import { seatById, STAGE_FOCUS, toWorld, VENUE } from "@/lib/venue";
+import { Snowfall } from "./app/winter";
 import { createHallScene, skyDome } from "./hall-scene";
 import type { SeatVisual } from "./seat-map";
 import { loadExterior, loadVenue, type Exterior } from "./venue-model";
@@ -38,7 +39,7 @@ const MODEL_TIMEOUT = 9000;
 const INTRO_KEY = "venueIntro";
 const INTRO_MS = 5200;
 const NIGHT = new THREE.Color(0x101713);
-const DUSK = new THREE.Color(0x8f7472);
+const DUSK = new THREE.Color(0x5f5f7a);
 
 const smooth = (from: number, to: number, x: number) => THREE.MathUtils.smoothstep(x, from, to);
 const introSeen = () => {
@@ -175,14 +176,14 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
     const startIntro = (ext: Exterior) => {
       const end = overview();
       const narrow = camera.aspect < 0.8;
-      const from = narrow ? new THREE.Vector3(-23, 2.6, -33) : new THREE.Vector3(-20.5, 2.6, -27);
+      const from = narrow ? new THREE.Vector3(-24, 2.6, -36) : new THREE.Vector3(-20.5, 2.6, -27);
       intro = {
         ext,
         sky: skyDome(),
         end,
         start: performance.now(),
         path: new THREE.CatmullRomCurve3([from, from.clone().add(new THREE.Vector3(2.5, 1.2, 5)), new THREE.Vector3(-21, 13, -6), new THREE.Vector3(-13, 21, 11), end.pos]),
-        look: new THREE.CatmullRomCurve3([new THREE.Vector3(-5.6, 3.2, 0), new THREE.Vector3(-4.6, 3, 0.5), new THREE.Vector3(-1.5, 1.2, 0), new THREE.Vector3(-0.5, 0.4, 0.2), end.target]),
+        look: new THREE.CatmullRomCurve3([new THREE.Vector3(-3.6, 4, 0), new THREE.Vector3(-3.6, 3.4, 0.5), new THREE.Vector3(-1.5, 1.2, 0), new THREE.Vector3(-0.5, 0.4, 0.2), end.target]),
       };
       controls.enabled = false;
       hall.scene.add(ext.root, intro.sky);
@@ -201,7 +202,7 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
       ext.roof.position.y = roofY(ext) + (1 - roof) * 2.4;
       for (const m of ext.materials) {
         const o = m === ext.roofMaterial ? roof : walls;
-        m.transparent = o < 1;
+        m.transparent = o < 1 || m instanceof THREE.PointsMaterial;
         m.opacity = o;
         m.visible = o > 0.004;
       }
@@ -213,8 +214,8 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
       (hall.scene.background as THREE.Color).lerpColors(DUSK, NIGHT, night);
       const fog = hall.scene.fog as THREE.Fog;
       fog.color.copy(hall.scene.background as THREE.Color);
-      fog.near = THREE.MathUtils.lerp(34, 60, night);
-      fog.far = THREE.MathUtils.lerp(62, 120, night);
+      fog.near = THREE.MathUtils.lerp(44, 60, night);
+      fog.far = THREE.MathUtils.lerp(95, 120, night);
       if (k >= 1) endIntro();
     };
     const roofBase = new WeakMap<THREE.Object3D, number>();
@@ -229,6 +230,11 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
       hall.scene.remove(ext.root, sky);
       sky.geometry.dispose();
       sky.material.dispose();
+      sky.traverse((o) => {
+        if (!(o instanceof THREE.Points)) return;
+        o.geometry.dispose();
+        o.material.dispose();
+      });
       ext.root.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
       for (const m of ext.materials) {
         m.map?.dispose();
@@ -454,6 +460,7 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
           Готовим зал…
         </div>
       )}
+      {phase === "intro" && <Snowfall className="absolute inset-0 h-full w-full" />}
       {phase === "intro" && <p className="pointer-events-none absolute inset-x-0 bottom-5 text-center text-[13px] text-ivory/80">Нажмите, чтобы пропустить</p>}
     </>
   );

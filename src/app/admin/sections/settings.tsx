@@ -1,30 +1,40 @@
+import { Box, Gift, ShieldCheck, UserRound } from "lucide-react";
+import type { CommsState } from "@/lib/comms/service";
+import type { FriendAdminState } from "@/lib/friend/service";
+import { SEATS, TABLES } from "@/lib/hall-layout";
 import { VENUE } from "@/lib/venue";
 import { api } from "../api";
-import { Btn, Card, Segmented, useAdmin } from "../kit";
+import { Group, Line, Loading, Switch, useAdmin, useData } from "../kit";
+import { QueueLine } from "./comms";
+import { RuleLine } from "./friend";
 import { StateSwitch } from "./seating";
 
 export function SettingsSection() {
   const { overview, run, go } = useAdmin();
+  const friend = useData<FriendAdminState>("friend");
+  const comms = useData<CommsState>("comms");
+  if (!friend.data || !comms.data) return <Loading offline={friend.offline} />;
   return (
-    <>
-      <Card title="Рассадка" hint="Ожидание: зал можно посмотреть, бронировать нельзя. Открыто: участники выбирают места. Закрыто: брони сохраняются, новые не принимаются.">
-        <StateSwitch />
-      </Card>
-      <Card title="Имена на занятых местах" hint="Когда имена скрыты, участники видят только, что место занято. Включайте, если гости согласны, что их имя увидят остальные.">
-        <Segmented
-          label="Имена на занятых местах"
-          value={overview.showNames ? "on" : "off"}
-          options={[
-            { id: "off", label: "Скрыты" },
-            { id: "on", label: "Показаны" },
-          ]}
-          onChange={(v) => run(() => api("state", "PATCH", { showNames: v === "on" }), v === "on" ? "Имена видны участникам" : "Имена скрыты")}
-        />
-      </Card>
-      <Card title="3D-зал" hint={VENUE.confirmed ? "Размеры зала подтверждены." : "Расстановка столов точная, а высота стен, сцены и оформление примерные. Уточнить их можно по фотографиям и замерам зала."} />
-      <Card title="Права" hint={overview.role === "SUPERADMIN" ? "Вы главный администратор: можете раскрыть пары Тайного друга." : "Вы администратор. Пары Тайного друга видит только главный администратор."}>
-        <Btn onClick={() => go("friend")}>Открыть «Тайный друг»</Btn>
-      </Card>
-    </>
+    <div className="grid items-start gap-6 lg:grid-cols-2">
+      <Group title="Рассадка" hint="Ожидание: зал можно посмотреть, занять место нельзя. Открыто: участники выбирают места. Закрыто: брони сохраняются, новые не принимаются.">
+        <div className="p-3">
+          <StateSwitch />
+        </div>
+        <Line Icon={UserRound} title="Имена на местах" text="Участники видят, кто где сидит">
+          <Switch label="Имена на местах" on={overview.showNames} onChange={(on) => run(() => api("state", "PATCH", { showNames: on }), on ? "Имена видны участникам" : "Имена скрыты")} />
+        </Line>
+      </Group>
+      <Group title="Тайный друг" hint="Парню всегда достаётся девушка. Девушкам может достаться кто угодно.">
+        <RuleLine data={friend.data} refresh={friend.refresh} />
+        <Line Icon={Gift} title="Жеребьёвка и запреты" chevron onClick={() => go("friend")} />
+      </Group>
+      <Group title="Рассылки" hint="Когда очередь выключена, ни одно сообщение от UserBot не уходит.">
+        <QueueLine data={comms.data} refresh={comms.refresh} />
+      </Group>
+      <Group title="О приложении" hint={VENUE.confirmed ? undefined : "Расстановка столов точная, а высота стен, сцены и двор вокруг церкви примерные."}>
+        <Line Icon={ShieldCheck} title="Ваша роль" text={overview.role === "SUPERADMIN" ? "Можете посмотреть пары Тайного друга" : "Пары видит только главный администратор"} value={overview.role === "SUPERADMIN" ? "Главный" : "Администратор"} />
+        <Line Icon={Box} title="Зал" value={`${TABLES.length} столов, ${SEATS.length} мест`} />
+      </Group>
+    </div>
   );
 }

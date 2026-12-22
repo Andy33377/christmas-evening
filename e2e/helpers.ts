@@ -71,7 +71,16 @@ export async function openSeating(page: Page, userId: number, opts?: Parameters<
   await openTab(page, "Рассадка");
 }
 
-export const openTab = (page: Page, name: string) => page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name }).click();
+/** Нажать раздел в нижней панели; если его там нет (админка), открыть через меню. */
+export async function openTab(page: Page, name: string) {
+  const dock = page.getByRole("navigation", { name: "Разделы" });
+  await dock.waitFor();
+  const button = dock.getByRole("button", { name });
+  if (await button.count()) return button.click();
+  await page.getByRole("button", { name: "Меню" }).click();
+  await page.getByRole("dialog", { name: "Меню" }).getByRole("button", { name }).click();
+  await page.getByRole("dialog", { name: "Меню" }).waitFor({ state: "detached" });
+}
 
 const MAP = "svg[aria-label='Схема зала']";
 

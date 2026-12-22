@@ -1,10 +1,11 @@
 import { useState } from "react";
+import { Users } from "lucide-react";
 import { StatusBadge } from "@/components/ui";
 import type { FriendAdminState } from "@/lib/friend/service";
 import { formatEventTime } from "@/lib/time";
 import { confirmAction } from "@/lib/telegram/webapp-client";
 import { api, ApiError, download, inTelegram } from "../api";
-import { Btn, Card, Empty, Loading, Segmented, Select, Stat, useAdmin, useData } from "../kit";
+import { Btn, Card, Empty, Line, Loading, Select, Stats, Switch, useAdmin, useData } from "../kit";
 
 const HISTORY: Record<string, string> = {
   friend_generate: "Проведена жеребьёвка",
@@ -17,6 +18,15 @@ const HISTORY: Record<string, string> = {
   friend_rule: "Изменено правило «парни не дарят парням»",
   friend_reveal: "Просмотрены пары",
 };
+
+export function RuleLine({ data, refresh }: { data: FriendAdminState; refresh: () => void }) {
+  const { run } = useAdmin();
+  return (
+    <Line Icon={Users} title="Парни не дарят парням">
+      <Switch label="Парни не дарят парням" on={data.noMalePairs} onChange={(on) => run(() => api("friend", "POST", { action: "rule", on }), on ? "Правило включено" : "Правило выключено").then(refresh)} />
+    </Line>
+  );
+}
 
 export function FriendSection() {
   const { run, overview } = useAdmin();
@@ -50,12 +60,20 @@ export function FriendSection() {
 
   return (
     <>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat label="Участвуют" value={f.counts.playing} sub={f.counts.unlinked ? `не входили: ${f.counts.unlinked}` : undefined} />
-        <Stat label="Ожидают" value={f.counts.pending} sub="в жеребьёвку не попадут" />
-        <Stat label="Пар составлено" value={f.counts.assigned} />
-        <Stat label="Открыли подарок" value={f.counts.viewed} />
-      </div>
+      <Stats
+        items={[
+          { label: "Участвуют", value: f.counts.playing },
+          { label: "Ожидают", value: f.counts.pending },
+          { label: "Пар", value: f.counts.assigned },
+          { label: "Открыли", value: f.counts.viewed },
+        ]}
+      />
+      {(f.counts.pending > 0 || f.counts.unlinked > 0) && (
+        <p className="px-4 text-[13px] leading-snug text-soft">
+          {f.counts.pending > 0 && "Ожидающие в жеребьёвку не попадут. "}
+          {f.counts.unlinked > 0 && `Ещё не входили в приложение: ${f.counts.unlinked}.`}
+        </p>
+      )}
 
       <Card
         title="Жеребьёвка"
@@ -102,16 +120,11 @@ export function FriendSection() {
         </div>
       </Card>
 
-      <Card title="Парни не дарят парням" hint="Парню всегда достаётся девушка. Девушкам может достаться кто угодно. Парней должно быть не больше, чем девушек.">
-        <Segmented
-          label="Парни не дарят парням"
-          value={f.noMalePairs ? "on" : "off"}
-          options={[
-            { id: "on", label: "Включено" },
-            { id: "off", label: "Выключено" },
-          ]}
-          onChange={(v) => act({ action: "rule", on: v === "on" }, v === "on" ? "Правило включено" : "Правило выключено")}
-        />
+      <Card>
+        <div className="-mx-4 -mt-2.5 sm:-mx-5">
+          <RuleLine data={f} refresh={refresh} />
+        </div>
+        <p className="max-w-prose text-[14px] leading-relaxed text-soft">Парню всегда достаётся девушка, девушкам — кто угодно. Парней должно быть не больше, чем девушек.</p>
         {f.noMalePairs && (
           <p className="mt-3 text-[14px] tabular-nums text-soft">
             Парней {males}, девушек {females}

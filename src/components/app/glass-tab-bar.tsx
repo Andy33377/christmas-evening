@@ -1,26 +1,33 @@
-import { Armchair, Gift, House } from "lucide-react";
+import { Armchair, Gift, House, type LucideIcon } from "lucide-react";
 import { haptic } from "@/lib/telegram/webapp-client";
 
 export type Tab = "home" | "seating" | "friend";
-const TABS = [
+const TABS: TabItem<Tab>[] = [
   { id: "home", label: "Главная", Icon: House },
   { id: "seating", label: "Рассадка", Icon: Armchair },
   { id: "friend", label: "Тайный друг", Icon: Gift },
-] as const;
+];
 
-export function GlassTabBar({ tab, onChange, dot }: { tab: Tab; onChange: (t: Tab) => void; dot?: Tab | null }) {
-  const index = TABS.findIndex((t) => t.id === tab);
+export type TabItem<T extends string> = { id: T; label: string; Icon: LucideIcon };
+
+/** Плавающая стеклянная капсула внизу экрана. tab может не входить в items: тогда ничего не подсвечено. */
+export function TabBar<T extends string>({ items, tab, onChange, dot }: { items: readonly TabItem<T>[]; tab: string; onChange: (t: T) => void; dot?: T | null }) {
+  const index = items.findIndex((t) => t.id === tab);
+  const wide = items.length > 3;
   return (
-    <nav aria-label="Разделы" className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-5 pb-(--safe-bottom)">
+    <nav aria-label="Разделы" className={`pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center pb-(--safe-bottom) ${wide ? "px-3" : "px-5"}`}>
       {/* содержимое мягко гаснет под капсулой и не спорит с подписями */}
       <span aria-hidden className="absolute inset-x-0 bottom-0 h-[calc(var(--tabbar)+4px)] bg-linear-to-t from-night via-night/80 to-transparent" />
-      <div className="glass pointer-events-auto relative grid w-full max-w-[380px] grid-cols-3 rounded-full p-1">
+      <div
+        className={`glass pointer-events-auto relative grid w-full rounded-full p-1 ${wide ? "max-w-[520px]" : "max-w-[380px]"}`}
+        style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
+      >
         <span
           aria-hidden
-          className="absolute inset-y-1 left-1 w-[calc((100%-8px)/3)] rounded-full bg-ivory/12 shadow-[inset_0_0.5px_0_rgb(255_255_255/0.25)] transition-transform duration-500 ease-spring"
-          style={{ transform: `translateX(${index * 100}%)` }}
+          className={`absolute inset-y-1 left-1 rounded-full bg-ivory/12 shadow-[inset_0_0.5px_0_rgb(255_255_255/0.25)] transition-[transform,opacity] duration-500 ease-spring ${index < 0 ? "opacity-0" : ""}`}
+          style={{ width: `calc((100% - 8px) / ${items.length})`, transform: `translateX(${Math.max(0, index) * 100}%)` }}
         />
-        {TABS.map(({ id, label, Icon }) => (
+        {items.map(({ id, label, Icon }) => (
           <button
             key={id}
             type="button"
@@ -36,10 +43,12 @@ export function GlassTabBar({ tab, onChange, dot }: { tab: Tab; onChange: (t: Ta
               <Icon size={21} strokeWidth={tab === id ? 2.1 : 1.8} aria-hidden />
               {dot === id && <span className="absolute -right-1.5 -top-0.5 h-2 w-2 rounded-full bg-gold" aria-label="Есть новое" />}
             </span>
-            <span className="text-[11px] font-medium">{label}</span>
+            <span className={`whitespace-nowrap font-medium ${wide ? "text-[10px] sm:text-[11px]" : "text-[11px]"}`}>{label}</span>
           </button>
         ))}
       </div>
     </nav>
   );
 }
+
+export const GlassTabBar = (p: { tab: Tab; onChange: (t: Tab) => void; dot?: Tab | null }) => <TabBar items={TABS} {...p} />;

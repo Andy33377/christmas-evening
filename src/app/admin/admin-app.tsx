@@ -1,13 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Armchair, Download, Gift, LayoutGrid, LogOut, Megaphone, MessageCircle, Settings, Users } from "lucide-react";
+import { Armchair, Download, Gift, LayoutGrid, LogOut, Megaphone, MessageCircle, Settings, Users, X } from "lucide-react";
 import QRCode from "qrcode";
+import { TabBar } from "@/components/app/glass-tab-bar";
 import { Centered, Notice, StateBadge } from "@/components/ui";
+import { EVENT_DATE_LABEL, EVENT_TIME_LABEL } from "@/lib/time";
 import { usePolling } from "@/lib/use-polling";
-import { getWebApp } from "@/lib/telegram/webapp-client";
+import { getWebApp, haptic, openFullscreen } from "@/lib/telegram/webapp-client";
 import { api, inTelegram, Unauthorized } from "./api";
-import { AdminContext, Loading, type Overview, type SectionId } from "./kit";
+import { AdminContext, IconTile, Loading, Overlay, useAdmin, type Overview, type SectionId } from "./kit";
 import { AnnouncementsSection } from "./sections/announcements";
 import { CommsSection } from "./sections/comms";
 import { ExportSection } from "./sections/export";
@@ -22,11 +24,14 @@ const SECTIONS: { id: SectionId; label: string; icon: typeof Users; view: () => 
   { id: "guests", label: "Участники", icon: Users, view: GuestsSection },
   { id: "seating", label: "Рассадка", icon: Armchair, view: SeatingSection },
   { id: "friend", label: "Тайный друг", icon: Gift, view: FriendSection },
-  { id: "comms", label: "Коммуникация", icon: MessageCircle, view: CommsSection },
+  { id: "comms", label: "Сообщения", icon: MessageCircle, view: CommsSection },
   { id: "announcements", label: "Объявления", icon: Megaphone, view: AnnouncementsSection },
   { id: "export", label: "Экспорт", icon: Download, view: ExportSection },
   { id: "settings", label: "Настройки", icon: Settings, view: SettingsSection },
 ];
+
+// Первые пять разделов — в нижней панели, остальные — в меню
+const DOCK = SECTIONS.slice(0, 5).map(({ id, label, icon: Icon }) => ({ id, label, Icon }));
 
 export function AdminApp() {
   const [authed, setAuthed] = useState<boolean | null>(null);
@@ -37,6 +42,7 @@ export function AdminApp() {
     const wa = getWebApp();
     wa?.ready();
     wa?.expand();
+    openFullscreen();
     api("overview").then(login, logout);
   }, [login, logout]);
 
@@ -128,6 +134,8 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
   const [section, setSection] = useState<SectionId>("overview");
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
   const load = useCallback(
     () =>
       api<Overview>("overview").catch((e) => {
@@ -138,6 +146,18 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
   );
   const { data, offline, refresh } = usePolling(load, 5000);
 
+  // Крупный заголовок уезжает вверх — его место занимает маленький в шапке
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 44);
+    addEventListener("scroll", onScroll, { passive: true });
+    return () => removeEventListener("scroll", onScroll);
+  }, []);
+  useEffect(() => {
+    if (!message) return;
+    const t = setTimeout(() => setMessage(null), message.ok ? 4500 : 9000);
+    return () => clearTimeout(t);
+  }, [message]);
+
   if (!data) return <Loading offline={offline} />;
 
   const run = async (fn: () => Promise<unknown>, ok: string | ((r: never) => string)) => {
@@ -146,11 +166,17 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
     try {
       const r = await fn();
       const text = typeof ok === "string" ? ok : ok(r as never);
-      if (text) setMessage({ ok: true, text });
+      if (text) {
+        setMessage({ ok: true, text });
+        haptic("success");
+      }
       return true;
     } catch (e) {
       if (e instanceof Unauthorized) onLogout();
-      else setMessage({ ok: false, text: e instanceof TypeError ? "Нет соединения. Проверьте интернет и повторите." : (e as Error).message });
+      else {
+        setMessage({ ok: false, text: e instanceof TypeError ? "Нет соединения. Проверьте интернет и повторите." : (e as Error).message });
+        haptic("error");
+      }
       return false;
     } finally {
       setBusy(false);
@@ -162,54 +188,103 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
     setSection(s);
     window.scrollTo(0, 0);
   };
-  const View = SECTIONS.find((s) => s.id === section)!.view;
+  const { label: title, view: View } = SECTIONS.find((s) => s.id === section)!;
 
   return (
     <AdminContext value={{ overview: data, run, busy, go, logout: onLogout, refresh }}>
-      <div className="mx-auto max-w-7xl lg:grid lg:grid-cols-[13.5rem_minmax(0,1fr)] lg:gap-6 lg:px-6">
-        <header className="sticky top-0 z-20 bg-night pt-(--safe-top) lg:h-dvh lg:py-6">
-          <div className="flex items-center gap-3 px-4 py-3 lg:px-3 lg:pb-5">
-            <h1 className="text-[17px] font-semibold tracking-tight">Управление вечером</h1>
-            <span className="lg:hidden">
-              <StateBadge state={data.state} />
-            </span>
+      <header className={`sticky top-0 z-20 pt-(--safe-top) transition-colors duration-300 ${scrolled ? "bg-night/75 shadow-[0_0.5px_0_rgb(255_255_255/0.12)] backdrop-blur-xl backdrop-saturate-150" : ""}`}>
+        <div className="mx-auto grid h-14 max-w-5xl grid-cols-[1fr_auto_1fr] items-center gap-3 px-4">
+          <button type="button" aria-label="Меню" aria-expanded={menu} onClick={() => setMenu(true)} className="glass press flex h-11 w-11 flex-col items-center justify-center gap-[5px] rounded-full">
+            <span aria-hidden className="h-[2px] w-[18px] rounded-full bg-ivory" />
+            <span aria-hidden className="mr-[6px] h-[2px] w-[12px] rounded-full bg-ivory" />
+          </button>
+          <span aria-hidden className={`text-[17px] font-semibold transition-opacity duration-200 ${scrolled ? "" : "opacity-0"}`}>
+            {title}
+          </span>
+          <span className="justify-self-end">
+            <StateBadge state={data.state} />
+          </span>
+        </div>
+      </header>
+      <main className="mx-auto max-w-5xl px-4 pb-[calc(var(--tabbar)+28px)]">
+        <h1 className="px-1 pb-4 pt-1 text-[34px] font-bold leading-tight tracking-[-0.025em]">{title}</h1>
+        {offline && <div className="mb-4"><Notice tone="warn">Нет соединения. Данные могут быть неактуальны.</Notice></div>}
+        <div key={section} className="fade space-y-4">
+          <View />
+        </div>
+      </main>
+      {message && (
+        <div className="pointer-events-none fixed inset-x-4 top-[calc(var(--safe-top)+10px)] z-60 flex justify-center" role="status">
+          <p className={`rise max-w-md text-pretty rounded-[22px] px-5 py-3 text-center text-[15px] font-medium shadow-xl shadow-black/40 ${message.ok ? "bg-[#3f6650] text-ivory" : "bg-[#5a3030] text-[#ffdcdc]"}`}>{message.text}</p>
+        </div>
+      )}
+      {menu && <Menu section={section} go={go} onClose={() => setMenu(false)} onLogout={onLogout} />}
+      <TabBar items={DOCK} tab={section} onChange={go} />
+    </AdminContext>
+  );
+}
+
+/** Боковое меню: общие показатели и все разделы. */
+function Menu({ section, go, onClose, onLogout }: { section: SectionId; go: (s: SectionId) => void; onClose: () => void; onLogout: () => void }) {
+  const { overview } = useAdmin();
+  const { taken, free, reserved, total } = overview.counts;
+  return (
+    <Overlay side="left" label="Меню" onClose={onClose}>
+      {(close) => (
+        <div className="flex h-full flex-col overflow-y-auto overscroll-contain px-3 pb-4 pt-[calc(var(--safe-top)+16px)]">
+          <div className="flex items-start gap-3 px-2">
+            <div className="mr-auto">
+              <p className="font-display text-[22px] font-medium leading-tight">Рождественский вечер</p>
+              <p className="mt-1 text-[13px] text-soft">
+                {EVENT_DATE_LABEL}, {EVENT_TIME_LABEL}
+              </p>
+            </div>
+            <button type="button" aria-label="Закрыть меню" onClick={close} className="press flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-ivory/10">
+              <X size={18} aria-hidden />
+            </button>
           </div>
-          <nav aria-label="Разделы" className="flex gap-1 overflow-x-auto px-3 pb-2 [scrollbar-width:none] lg:flex-col lg:px-0">
-            {SECTIONS.map(({ id, label, icon: Icon }) => (
+          <div className="mx-1 mt-4 rounded-[20px] bg-black/20 p-3.5">
+            <p className="flex items-baseline justify-between text-[13px] text-soft">
+              <span>
+                <b className="text-[20px] font-bold tabular-nums text-ivory">{taken}</b> из {total} мест занято
+              </span>
+            </p>
+            <span aria-hidden className="mt-2 flex h-1.5 gap-0.5 overflow-hidden rounded-full bg-ivory/12">
+              <span className="rounded-full bg-gold" style={{ width: `${(taken / total) * 100}%` }} />
+              <span className="rounded-full bg-[#5f9a77]" style={{ width: `${(reserved / total) * 100}%` }} />
+            </span>
+            <p className="mt-2 text-[12px] tabular-nums text-soft">
+              Свободно {free}, в резерве {reserved}
+            </p>
+          </div>
+          <nav aria-label="Все разделы" className="mt-3 space-y-0.5">
+            {SECTIONS.map(({ id, label, icon: Icon }, i) => (
               <button
                 key={id}
                 type="button"
                 aria-current={section === id ? "page" : undefined}
-                onClick={(e) => {
-                  e.currentTarget.scrollIntoView({ inline: "center", block: "nearest" });
+                onClick={() => {
+                  haptic("select");
                   go(id);
+                  close();
                 }}
-                className={`flex h-10 shrink-0 items-center gap-2.5 rounded-xl px-3 text-[14px] font-medium ${section === id ? "bg-raised text-gold-light" : "text-soft hover:text-ivory"}`}
+                className={`flex h-12 w-full items-center gap-3 rounded-2xl px-2.5 text-left text-[16px] font-medium transition-colors active:bg-ivory/10 ${i === DOCK.length ? "mt-3" : ""} ${section === id ? "bg-ivory/12 text-gold-light" : ""}`}
               >
-                <Icon size={18} aria-hidden /> {label}
+                <IconTile Icon={Icon} tone={section === id ? "gold" : "emerald"} /> {label}
               </button>
             ))}
-            {!inTelegram() && (
-              <button
-                type="button"
-                onClick={() => fetch("/api/admin/logout", { method: "POST" }).then(onLogout)}
-                className="flex h-10 shrink-0 items-center gap-2.5 rounded-xl px-3 text-[14px] text-soft hover:text-ivory lg:mt-4"
-              >
-                <LogOut size={18} aria-hidden /> Выйти
-              </button>
-            )}
           </nav>
-        </header>
-        <main className="min-w-0 space-y-4 px-4 pb-[calc(var(--safe-bottom)+24px)] pt-2 lg:px-0 lg:pt-6">
-          {offline && <Notice tone="warn">Нет соединения — данные могут быть неактуальны</Notice>}
-          {message && (
-            <div className="sticky top-28 z-10 lg:top-4" role="status">
-              <p className={`fade rounded-2xl px-4 py-3 text-[14px] shadow-lg shadow-black/30 ${message.ok ? "bg-emerald text-ivory" : "bg-[#4a2a2a] text-[#ffd0d0]"}`}>{message.text}</p>
-            </div>
+          {!inTelegram() && (
+            <button
+              type="button"
+              onClick={() => fetch("/api/admin/logout", { method: "POST" }).then(onLogout)}
+              className="mt-3 flex h-12 w-full shrink-0 items-center gap-3 rounded-2xl px-2.5 text-left text-[16px] font-medium text-[#f3b4b4] active:bg-ivory/10"
+            >
+              <IconTile Icon={LogOut} tone="danger" /> Выйти
+            </button>
           )}
-          <View key={section} />
-        </main>
-      </div>
-    </AdminContext>
+        </div>
+      )}
+    </Overlay>
   );
 }

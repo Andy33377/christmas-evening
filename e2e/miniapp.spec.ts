@@ -110,3 +110,24 @@ test("на главной есть ссылка на карту", async ({ page 
   await openMiniApp(page, 101);
   await expect(page.getByRole("link", { name: /Как добраться/ })).toHaveAttribute("href", /^https:\/\/maps\.app\.goo\.gl\//);
 });
+
+test("на телефоне приложение просит полный экран, на компьютере и в старом Telegram — нет", async ({ page }) => {
+  const asked = async (platform: string, version: number) => {
+    await page.unrouteAll();
+    await openMiniApp(page, 901);
+    await page.unrouteAll();
+    // подставной SDK: запоминаем вызов
+    await page.route("https://telegram.org/**", (r) =>
+      r.fulfill({
+        contentType: "text/javascript",
+        body: `window.Telegram={WebApp:{platform:${JSON.stringify(platform)},initData:"",initDataUnsafe:{},ready(){},expand(){},isVersionAtLeast:(v)=>${version}>=Number(v),requestFullscreen(){window.__full=true}}}`,
+      }),
+    );
+    await page.reload();
+    await expect(page.getByRole("navigation", { name: "Разделы" })).toBeVisible();
+    return page.evaluate(() => !!(window as unknown as { __full?: boolean }).__full);
+  };
+  expect(await asked("ios", 8)).toBe(true);
+  expect(await asked("tdesktop", 8)).toBe(false);
+  expect(await asked("android", 7.1)).toBe(false);
+});

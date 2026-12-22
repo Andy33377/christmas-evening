@@ -8,7 +8,7 @@ import { SEATS } from "@/lib/hall-layout";
 import { formatEventTime } from "@/lib/time";
 import { confirmAction } from "@/lib/telegram/webapp-client";
 import { api } from "../api";
-import { Btn, Card, Input, Segmented, Stat, useAdmin } from "../kit";
+import { Btn, Card, Input, Segmented, Stats, useAdmin } from "../kit";
 
 const Hall3D = dynamic(() => import("@/components/hall-3d"), { ssr: false });
 
@@ -75,20 +75,22 @@ export function SeatingSection() {
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-3">
-        <StateSwitch />
-        <Segmented label="Режим схемы" value={mode} options={[{ id: "2d", label: "2D" }, { id: "3d", label: "3D" }]} onChange={setMode} />
-      </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat label="Всего мест" value={data.counts.total} />
-        <Stat label="Забронировано" value={data.counts.taken} />
-        <Stat label="Свободно" value={data.counts.free} />
-        <Stat label="Резерв" value={data.counts.reserved} />
-      </div>
+      <Stats
+        items={[
+          { label: "Всего", value: data.counts.total },
+          { label: "Занято", value: data.counts.taken },
+          { label: "Свободно", value: data.counts.free },
+          { label: "Резерв", value: data.counts.reserved },
+        ]}
+      />
+      <StateSwitch />
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-        <div className="space-y-2 xl:sticky xl:top-4 xl:self-start">
-          <div className="h-[58vh] min-h-[380px] overflow-hidden rounded-3xl bg-night-2">
+        <div className="space-y-2 xl:sticky xl:top-20 xl:self-start">
+          <div className="relative h-[58vh] min-h-[380px] overflow-hidden rounded-[26px] bg-night-2">
+            <div className="absolute bottom-3 left-3 z-10 w-28 rounded-full bg-raised">
+              <Segmented label="Режим схемы" value={mode} options={[{ id: "2d", label: "2D" }, { id: "3d", label: "3D" }]} onChange={setMode} />
+            </div>
             {mode === "2d" ? (
               <SeatMap statuses={statuses} onSeatTap={onSeatTap} titles={titles} focusSeatId={selected} dock />
             ) : (

@@ -6,6 +6,10 @@ type WebApp = {
   ready: () => void;
   expand: () => void;
   disableVerticalSwipes?: () => void;
+  platform?: string;
+  isVersionAtLeast?: (v: string) => boolean;
+  isFullscreen?: boolean;
+  requestFullscreen?: () => void;
   setHeaderColor?: (color: string) => void;
   setBackgroundColor?: (color: string) => void;
   setBottomBarColor?: (color: string) => void;
@@ -25,6 +29,18 @@ declare global {
 
 export function getWebApp(): WebApp | null {
   return typeof window !== "undefined" ? (window.Telegram?.WebApp ?? null) : null;
+}
+
+/**
+ * Во весь экран — на телефонах с Telegram, где есть Bot API 8.0. На компьютере приложение осталось бы
+ * растянутым на монитор, поэтому там обычное окно. Отступы под кнопки Telegram дают --tg-content-safe-area-*.
+ */
+export function openFullscreen() {
+  const wa = getWebApp();
+  if (!wa?.isVersionAtLeast?.("8.0") || wa.isFullscreen || !["ios", "android", "android_x"].includes(wa.platform ?? "")) return;
+  try {
+    wa.requestFullscreen?.();
+  } catch {} // клиент отказал — остаёмся в развёрнутом окне
 }
 
 const STORAGE_KEY = "tgInitData";

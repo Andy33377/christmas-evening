@@ -7,9 +7,10 @@ import { GlassTabBar, type Tab } from "@/components/app/glass-tab-bar";
 import { Home } from "@/components/app/home";
 import { Seating } from "@/components/app/seating";
 import type { Me } from "@/components/app/types";
+import { Launch } from "@/components/app/winter";
 import { Centered, Notice } from "@/components/ui";
 import type { PublicSeatMap } from "@/lib/booking/service";
-import { getInitData, getStartParam, getWebApp, haptic, tmaFetch } from "@/lib/telegram/webapp-client";
+import { getInitData, getStartParam, getWebApp, haptic, openFullscreen, tmaFetch } from "@/lib/telegram/webapp-client";
 import { usePolling } from "@/lib/use-polling";
 
 type Access =
@@ -27,10 +28,14 @@ const INVITE_NOTICE: Record<string, string | null> = {
   already_linked: "Этот аккаунт уже привязан к другому участнику. Напишите организатору.",
 };
 
+/** Сколько самое меньшее видна заставка */
+const LAUNCH_MS = 1400;
+
 const errorScreen = (title: string, text: string): Access => ({ kind: "error", title, text });
 
 export function MiniApp() {
   const [access, setAccess] = useState<Access>({ kind: "loading" });
+  const [launched, setLaunched] = useState(false); // стартовый экран ушёл
   const router = useRouter();
 
   useEffect(() => {
@@ -38,6 +43,7 @@ export function MiniApp() {
     wa?.ready();
     wa?.expand();
     wa?.disableVerticalSwipes?.();
+    openFullscreen();
     try {
       wa?.setHeaderColor?.("#101713");
       wa?.setBackgroundColor?.("#101713");
@@ -85,10 +91,26 @@ export function MiniApp() {
     })();
   }, [router]);
 
-  if (access.kind === "loading") return <Centered title="Загрузка…" busy />;
-  if (access.kind === "checking") return <Centered title="Проверяем доступ…" text="Сейчас много желающих, это займёт несколько секунд." busy />;
+  const ready = access.kind === "ready";
+  useEffect(() => {
+    if (!ready) return;
+    const t = setTimeout(() => setLaunched(true), LAUNCH_MS + 550); // картинка успевает проявиться и гаснет за 0,55 с
+    return () => clearTimeout(t);
+  }, [ready]);
+  const [hold, setHold] = useState(true); // заставка не мелькает, даже если ответ пришёл сразу
+  useEffect(() => {
+    const t = setTimeout(() => setHold(false), LAUNCH_MS);
+    return () => clearTimeout(t);
+  }, []);
+
   if (access.kind === "error") return <Centered title={access.title} text={access.text} />;
-  return <Shell initial={access.me} notice={access.notice} />;
+  if (access.kind !== "ready" || hold) return <Launch status={access.kind === "checking" ? "Сейчас много желающих, ещё пара секунд" : ""} />;
+  return (
+    <>
+      <Shell initial={access.me} notice={access.notice} />
+      {!launched && <Launch status="" leaving />}
+    </>
+  );
 }
 
 function Shell({ initial, notice }: { initial: Me; notice: string | null }) {
