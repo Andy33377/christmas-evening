@@ -4,6 +4,7 @@
 
   public/models/wood.webp    доски, 1,2 × 2,4 м, повторяется без шва
   public/models/weave.webp   R — лён скатерти, G — обивка, B — ковролин; среднее каждого канала 0,5
+  public/models/grain.webp   дерево без стыков: крест, ясли, стол
   assets/venue/sprig.png     еловая ветка с прозрачностью: гирлянды на столах и ёлки (для сборки)
   public/models/sprig.webp   она же для приложения
 """
@@ -116,6 +117,17 @@ def sprig(w=512, h=1024, ss=3):
     done.resize((w // 2, h // 2), Image.LANCZOS).save(os.path.join(ROOT, "public", "models", "sprig.webp"), quality=82, exact=True, method=6)
 
 
+
+def grain(n=512):
+    """Дерево без стыков досок: крест, ясли, стол. Рисунок вытянут вдоль картинки, повторяется без шва."""
+    warp, fine, pores = noise(n, n, 90, 22), noise(n, n, 60, 1.1), noise(n, n, 14, 0.7)
+    x = np.mgrid[0:n, 0:n][1] / n
+    rings = np.sin((x * 9 + warp * 0.42) * 2 * math.pi)
+    t = 0.80 + 0.07 * rings + 0.055 * fine - 0.1 * np.clip(pores - 1.2, 0, 2)
+    Image.fromarray((np.clip(t, 0, 1) * 255).astype(np.uint8)).convert("RGB").save(os.path.join(ROOT, "public", "models", "grain.webp"), quality=80, method=6)
+
+
 wood()
 weave()
 sprig()
+grain()

@@ -41,12 +41,13 @@ export function SecondaryButton({ className = "", ...p }: BtnProps) {
   );
 }
 
+/** Кнопка поверх 3D. Без размытия фона: размывать живую картинку каждый кадр телефону слишком дорого. */
 export function GlassButton({ className = "", ...p }: BtnProps) {
   return (
     <button
       type="button"
       {...p}
-      className={`glass press inline-flex h-11 items-center justify-center gap-2 rounded-full px-4 text-[14px] font-medium text-ivory disabled:opacity-40 ${className}`}
+      className={`glass glass-live press inline-flex h-11 items-center justify-center gap-2 rounded-full px-4 text-[14px] font-medium text-ivory disabled:opacity-40 ${className}`}
     />
   );
 }

@@ -25,6 +25,8 @@ export const POST = adminRoute(async (req, adminId) => {
         return friend.setExclusion(adminId, a.a, a.b, a.mutual);
       case "unexclude":
         return friend.removeExclusion(adminId, a.id);
+      case "tag":
+        return friend.tagUnmarked(adminId, a.ids, a.gender);
       case "rule":
         return friend.setNoMalePairs(adminId, a.on);
     }

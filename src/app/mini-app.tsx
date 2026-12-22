@@ -120,6 +120,7 @@ function Shell({ initial, notice }: { initial: Me; notice: string | null }) {
   const [tab, setTab] = useState<Tab>("home");
   const [seatingOpened, setSeatingOpened] = useState(false);
   const [focusMine, setFocusMine] = useState(0);
+  const [immersed, setImmersed] = useState(false); // прогулка или вид с места: меню убирается
   const [friend, setFriend] = useState(initial.friend);
   const [shownNotice, setShownNotice] = useState(notice);
 
@@ -166,7 +167,7 @@ function Shell({ initial, notice }: { initial: Me; notice: string | null }) {
         {/* Зал остаётся в памяти, чтобы не строить 3D заново; невидимый он не рисуется */}
         {seatingOpened && (
           <div hidden={tab !== "seating"}>
-            <Seating me={me} data={seats.data} offline={seats.offline} refresh={seats.refresh} active={tab === "seating"} focusMine={focusMine} />
+            <Seating me={me} data={seats.data} offline={seats.offline} refresh={seats.refresh} active={tab === "seating"} focusMine={focusMine} onImmersed={setImmersed} />
           </div>
         )}
         {tab === "friend" && <Friend friend={friend} onChange={setFriend} />}
@@ -185,7 +186,7 @@ function Shell({ initial, notice }: { initial: Me; notice: string | null }) {
           </button>
         </div>
       )}
-      <GlassTabBar tab={tab} onChange={go} dot={friend.status === "ready" ? "friend" : null} />
+      <GlassTabBar tab={tab} onChange={go} dot={friend.status === "ready" ? "friend" : null} live={tab === "seating"} hidden={immersed} />
     </>
   );
 }

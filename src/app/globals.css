@@ -44,6 +44,11 @@ body {
       inset 0 0 0 0.5px rgb(255 255 255 / 0.1),
       0 12px 32px rgb(0 0 0 / 0.38);
   }
+  /* то же стекло поверх живого 3D: без размытия фона, зато без рывков */
+  .glass-live {
+    background: linear-gradient(180deg, rgb(52 68 59 / 0.88), rgb(24 33 28 / 0.93));
+    backdrop-filter: none;
+  }
   .press {
     transition: scale 0.25s var(--ease-spring), opacity 0.2s;
   }

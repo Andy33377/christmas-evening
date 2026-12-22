@@ -91,8 +91,8 @@ export function WalkPad({ onInput }: { onInput: (change: (input: WalkInput) => v
   };
 
   return (
-    <div role="application" aria-label="Прогулка по залу" className="absolute inset-0 touch-none select-none" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
-      <div ref={base} aria-hidden className="glass pointer-events-none absolute left-[76px] top-[calc(100%-124px)] h-24 w-24 -translate-x-1/2 -translate-y-1/2 rounded-full opacity-70 transition-opacity duration-300">
+    <div role="application" aria-label="Прогулка по залу" className="absolute inset-0 z-10 touch-none select-none" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+      <div ref={base} aria-hidden className="glass glass-live pointer-events-none absolute left-[84px] top-[calc(100%-84px-var(--safe-bottom))] h-24 w-24 -translate-x-1/2 -translate-y-1/2 rounded-full opacity-70 transition-opacity duration-300">
         <div ref={knob} className="absolute inset-0 m-auto h-11 w-11 rounded-full bg-ivory/70" />
       </div>
     </div>

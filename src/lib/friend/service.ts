@@ -173,6 +173,16 @@ export async function setNoMalePairs(adminId: number, on: boolean): Promise<{ ok
   });
 }
 
+/** Отметить сразу нескольких. Список присылает экран организатора: кого он не видел и кто уже отмечен, не трогаем. */
+export async function tagUnmarked(adminId: number, ids: number[], gender: "MALE" | "FEMALE") {
+  return prisma.$transaction(async (tx) => {
+    await lockFriend(tx);
+    const { count } = await tx.participant.updateMany({ where: { id: { in: ids }, gender: null }, data: { gender } });
+    await audit(tx, adminId, "friend_tag", { count });
+    return { ok: true, count } as const;
+  });
+}
+
 export type FriendAdminState = {
   /** правило «парень не дарит парню» */
   noMalePairs: boolean;

@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { Eye, Footprints, RotateCcw, X } from "lucide-react";
+import { Eye, Footprints, RotateCcw, UserRound, X } from "lucide-react";
 import { Legend, SeatMap, type SeatVisual } from "@/components/seat-map";
 import { GlassButton, Notice, PrimaryButton, StateBadge } from "@/components/ui";
 import type { PublicSeatMap } from "@/lib/booking/service";
@@ -8,6 +8,7 @@ import { SEATS } from "@/lib/hall-layout";
 import { haptic, tmaFetch } from "@/lib/telegram/webapp-client";
 import { formatEventTime } from "@/lib/time";
 import { VENUE } from "@/lib/venue";
+import { HEROES, type Hero } from "@/lib/walk";
 import type { Me } from "./types";
 
 // Three.js не попадает в основной бандл: грузится, только когда открыта рассадка
@@ -47,20 +48,26 @@ function initialMode(): { mode: Mode; forced: boolean } {
   return { mode: "3d", forced: saved === "3d" };
 }
 
-type Props = { me: Me; data: PublicSeatMap | null; offline: boolean; refresh: () => void; active: boolean; focusMine: number };
+type Props = { me: Me; data: PublicSeatMap | null; offline: boolean; refresh: () => void; active: boolean; focusMine: number; onImmersed: (on: boolean) => void };
 
-export function Seating({ me, data, offline, refresh, active, focusMine }: Props) {
+export function Seating({ me, data, offline, refresh, active, focusMine, onImmersed }: Props) {
   const [{ mode, forced }, setMode] = useState(initialMode);
   const [fallback, setFallback] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   const [walking, setWalking] = useState(false);
+  const [hero, setHero] = useState<Hero>("a");
+  const [ownEyes, setOwnEyes] = useState(false);
   const [resetKey, setResetKey] = useState(0);
   const [firstName, setFirstName] = useState(me.firstName);
   const [lastName, setLastName] = useState(me.lastName);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+
+  const frame = useRef<HTMLDivElement>(null);
+  const immersed = walking || !!viewing;
+  useEffect(() => onImmersed(immersed), [immersed, onImmersed]);
 
   // Выбранное место могли занять, пока человек вводил имя — тогда выбор сбрасывается сам.
   const selectedStatus = selected ? data?.seats.find((s) => s.id === selected)?.status : undefined;
@@ -155,8 +162,35 @@ export function Seating({ me, data, offline, refresh, active, focusMine }: Props
   );
 
   return (
-    <div className="flex h-dvh flex-col pb-[calc(var(--tabbar)+8px)]">
-      <header className="z-10 flex items-center justify-between gap-3 px-4 pb-2 pt-[calc(var(--safe-top)+10px)]">
+    <div className="group relative flex h-dvh flex-col overflow-hidden">
+      {/* Зал лежит под меню во весь экран и не меняет размер: панели открываются, а картинка не прыгает */}
+      {mode === "3d" && (
+        <Hall3D
+          frame={frame}
+          statuses={statuses}
+          onSeatTap={onSeatTap}
+          focusSeatId={focusMine ? booking?.seatId : null}
+          key={focusMine}
+          viewSeatId={viewing}
+          walking={walking}
+          hero={hero}
+          ownEyes={ownEyes}
+          resetKey={resetKey}
+          active={active}
+          forced={forced}
+          intro
+          onFail={(reason) => {
+            setViewing(null);
+            setWalking(false);
+            setMode({ mode: "2d", forced: false });
+            setFallback(reason === "slow" ? "Включили 2D-схему: на этом устройстве 3D работает медленно." : "3D недоступно на этом устройстве. Показываем 2D-схему.");
+          }}
+        />
+      )}
+      <header
+        inert={immersed}
+        className={`pointer-events-none z-10 flex items-center justify-between gap-3 px-4 pb-6 pt-[calc(var(--safe-top)+10px)] transition-[translate,opacity] duration-500 ease-ios ${mode === "3d" ? "bg-linear-to-b from-night from-55% to-transparent" : ""} ${immersed ? "-translate-y-full opacity-0" : ""}`}
+      >
         <div className="min-w-0">
           <h1 className="flex items-center gap-2.5 font-display text-[22px] font-medium tracking-[-0.01em]">
             Рассадка <StateBadge state={data.state} />
@@ -165,7 +199,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine }: Props
             Свободно {data.counts.free} · Занято {data.counts.taken + data.counts.reserved}
           </p>
         </div>
-        <div role="group" aria-label="Режим схемы" className="relative flex rounded-full bg-surface p-1">
+        <div role="group" aria-label="Режим схемы" className="pointer-events-auto relative flex rounded-full bg-surface p-1">
           <span
             aria-hidden
             className={`absolute inset-y-1 left-1 w-12 rounded-full bg-ivory/14 shadow-[inset_0_0.5px_0_rgb(255_255_255/0.25)] transition-transform duration-500 ease-spring ${mode === "2d" ? "translate-x-full" : ""}`}
@@ -184,42 +218,32 @@ export function Seating({ me, data, offline, refresh, active, focusMine }: Props
         </div>
       </header>
 
-      <div className="group relative min-h-0 flex-1">
+      <div ref={frame} className={`relative min-h-0 flex-1 ${mode === "3d" ? "pointer-events-none z-10" : "-mt-4"}`}>
         {mode === "3d" ? (
           <>
-            <Hall3D
-              statuses={statuses}
-              onSeatTap={onSeatTap}
-              focusSeatId={focusMine ? booking?.seatId : null}
-              key={focusMine}
-              viewSeatId={viewing}
-              walking={walking}
-              resetKey={resetKey}
-              active={active}
-              forced={forced}
-              intro
-              onFail={(reason) => {
-                setViewing(null);
-                setWalking(false);
-                setMode({ mode: "2d", forced: false });
-                setFallback(reason === "slow" ? "Включили 2D-схему: на этом устройстве 3D работает медленно." : "3D недоступно на этом устройстве. Показываем 2D-схему.");
-              }}
-            />
             {viewing ? (
-              <div className="pointer-events-none absolute inset-x-0 bottom-3 flex flex-col items-center gap-2">
+              <div className="fade fixed inset-x-0 bottom-[calc(var(--safe-bottom)+16px)] flex flex-col items-center gap-2">
                 {!VENUE.confirmed && <p className="rounded-full bg-night/70 px-3 py-1 text-[12px] text-ivory/80">Ориентировочный вид. Проведите, чтобы осмотреться</p>}
                 <GlassButton className="pointer-events-auto" onClick={() => setViewing(null)}>
                   <X size={17} aria-hidden /> Вернуться к залу
                 </GlassButton>
               </div>
             ) : walking ? (
-              <GlassButton className="absolute right-4 top-3" onClick={() => setWalking(false)}>
-                <X size={17} aria-hidden /> Выйти
-              </GlassButton>
+              <div className="fade fixed inset-x-4 top-[calc(var(--safe-top)+10px)] flex items-center gap-2">
+                <GlassButton aria-label="Сменить персонажа" className="pointer-events-auto w-11 px-0!" onClick={() => setHero(HEROES[(HEROES.indexOf(hero) + 1) % HEROES.length])}>
+                  <UserRound size={18} aria-hidden />
+                </GlassButton>
+                <GlassButton aria-label="Смотреть своими глазами" aria-pressed={ownEyes} className={`pointer-events-auto w-11 px-0! ${ownEyes ? "bg-ivory/20!" : ""}`} onClick={() => setOwnEyes(!ownEyes)}>
+                  <Eye size={18} aria-hidden />
+                </GlassButton>
+                <GlassButton className="pointer-events-auto ml-auto" onClick={() => setWalking(false)}>
+                  <X size={17} aria-hidden /> Выйти
+                </GlassButton>
+              </div>
             ) : (
               <>
               <GlassButton
-                className="absolute bottom-3 left-4 group-has-data-[phase=intro]:invisible group-has-data-[phase=loading]:invisible"
+                className="pointer-events-auto absolute bottom-3 left-4 group-has-data-[phase=intro]:invisible group-has-data-[phase=loading]:invisible"
                 onClick={() => {
                   haptic("tap");
                   setWalking(true);
@@ -227,7 +251,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine }: Props
               >
                 <Footprints size={17} aria-hidden /> Пройтись
               </GlassButton>
-              <GlassButton aria-label="Весь зал" className="absolute bottom-3 right-4 w-11 px-0! group-has-data-[phase=intro]:invisible group-has-data-[phase=loading]:invisible" onClick={() => setResetKey((k) => k + 1)}>
+              <GlassButton aria-label="Весь зал" className="pointer-events-auto absolute bottom-3 right-4 w-11 px-0! group-has-data-[phase=intro]:invisible group-has-data-[phase=loading]:invisible" onClick={() => setResetKey((k) => k + 1)}>
                 <RotateCcw size={18} aria-hidden />
               </GlassButton>
               </>
@@ -240,8 +264,9 @@ export function Seating({ me, data, offline, refresh, active, focusMine }: Props
         )}
       </div>
 
-      {!viewing && !walking && (
-        <div className="mx-auto w-full max-w-xl space-y-2 px-4 pt-2">
+      {!immersed && (
+        <div className={`z-10 w-full px-4 pb-[calc(var(--tabbar)+8px)] ${mode === "3d" ? "bg-linear-to-t from-night from-86% to-transparent pt-5" : "pt-2"}`}>
+        <div className="mx-auto max-w-xl space-y-2">
           <Legend />
           {offline && <Notice tone="warn">Нет соединения — статусы мест могут быть неактуальны</Notice>}
           {fallback && <Notice tone="warn">{fallback}</Notice>}
@@ -296,6 +321,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine }: Props
                     : "Нажмите на стол, затем выберите свободный стул."}
             </Notice>
           )}
+        </div>
         </div>
       )}
     </div>

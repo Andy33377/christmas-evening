@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { HALL, PILLARS, ROOMS, SEATS, SIZES, STAGE, TABLES } from "@/lib/hall-layout";
 import { chairYaw, toWorld, VENUE, settingPose } from "@/lib/venue";
+import type { Avatar, Guest } from "./people";
 import type { SeatVisual } from "./seat-map";
 import { glassMaterial, glowTexture, twinkle, type VenueModel } from "./venue-model";
 import { createGlazing, type Glazing } from "./venue-windows";
@@ -13,6 +14,9 @@ import { createGlazing, type Glazing } from "./venue-windows";
  */
 const W = HALL.width / 100;
 const D = HALL.height / 100;
+
+/** сколько гостей рядом с камерой рисуется подробно */
+const GUESTS_NEAR = 10;
 
 const SEAT_COLOR: Record<SeatVisual, number> = {
   free: 0x64957c,
@@ -370,6 +374,12 @@ export type HallScene = {
   seatHits: THREE.InstancedMesh;
   tableHits: THREE.InstancedMesh;
   setStatuses: (s: Record<string, SeatVisual>, hiddenSeatId?: string | null) => void;
+  /** подробные люди вместо простых фигур */
+  useGuests: (g: Guest[]) => void;
+  /** персонаж прогулки вместе с тенью; null — убрать */
+  setAvatar: (a: Avatar | null) => void;
+  /** где стоит персонаж и куда повёрнут; ground — высота пола под ним */
+  moveAvatar: (at: { x: number; z: number }, ground: number, yaw: number, visible: boolean) => void;
   dispose: () => void;
 };
 
@@ -430,19 +440,73 @@ export function createHallScene(): HallScene {
   pin.visible = false;
   scene.add(pin);
 
+  // --- гости: рядом с камерой подробные фигуры, дальше простые. Кто сидит на месте, решает его номер, а не данные гостя ---
+  let crowd: { near: THREE.InstancedMesh[]; far: THREE.InstancedMesh[] }[] = [];
+  const kind = SEATS.map((s, i) => (i * 7 + s.tableNumber * 5 + Math.floor(i / 6)) % 6);
+  const size = SEATS.map((_, i) => new THREE.Vector3().setScalar(0.975 + ((i * 37) % 11) * 0.0045));
+  let present: number[] = [];
+  const crowdFrom = new THREE.Vector3(Infinity, 0, 0);
+  const lastLook = new THREE.Vector3();
+  const seatCrowd = (eye: THREE.Vector3, look: THREE.Vector3) => {
+    if (!crowd.length) return;
+    crowdFrom.copy(eye);
+    lastLook.copy(look);
+    const at = eye.y > 2.6 ? look : eye;
+    const close = eye.distanceTo(look) < 14;
+    const order = present.map((i) => ({ i, d: Math.hypot(spots[i].x - at.x, spots[i].z - at.z) })).sort((a, b) => a.d - b.d);
+    const count = crowd.map(() => [0, 0]);
+    order.forEach(({ i, d }, n) => {
+      const c = crowd[kind[i]];
+      const detailed = close && n < GUESTS_NEAR && d < 6.5;
+      const k = count[kind[i]][detailed ? 0 : 1]++;
+      for (const o of detailed ? c.near : c.far) place(o, k, spots[i].x, 0, spots[i].z, spots[i].yaw, size[i]);
+    });
+    crowd.forEach((c, k) => {
+      c.near.forEach((o) => (o.count = count[k][0]));
+      c.far.forEach((o) => (o.count = count[k][1]));
+      for (const o of [...c.near, ...c.far]) o.instanceMatrix.needsUpdate = true;
+    });
+  };
+
+  // --- персонаж прогулки: настоящая тень от фигуры и мягкое пятно под ступнями ---
+  let avatar: Avatar | null = null;
+  const shade = new THREE.Group();
+  const cast = new THREE.Mesh(new THREE.PlaneGeometry(5, 5).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.42, color: 0x1a0f05 }));
+  cast.receiveShadow = true;
+  const contact = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 0.85).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false, opacity: 0.8 }));
+  contact.position.y = 0.002;
+  shade.add(cast, contact);
+  for (const o of [cast, contact]) {
+    const m = o.material as THREE.Material;
+    m.depthWrite = false;
+    m.polygonOffset = true;
+    m.polygonOffsetFactor = -2;
+  }
+  // свет для тени идёт сверху со стороны сцены; сам зал освещён запечённо и её не получает
+  const key = new THREE.DirectionalLight(0xffe2b8, 0.9);
+  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.radius = 5;
+  key.shadow.bias = -0.0006;
+  Object.assign(key.shadow.camera, { left: -1.7, right: 1.7, top: 1.9, bottom: -1.9, near: 0.5, far: 9 });
+  shade.add(key, key.target);
+
   const zero = new THREE.Vector3(0, 0, 0);
   const color = new THREE.Color();
   const setStatuses: HallScene["setStatuses"] = (statuses, hidden) => {
     let target: (typeof spots)[number] | undefined;
+    present = [];
     spots.forEach((s, i) => {
       const st = statuses[s.id] ?? "free";
       chairs.setColorAt(i, color.setHex(SEAT_COLOR[st]));
-      place(people, i, s.x, 0, s.z, s.yaw, st === "taken" && s.id !== hidden ? one : zero);
+      const here = st === "taken" && s.id !== hidden;
+      if (here) present.push(i);
+      place(people, i, s.x, 0, s.z, s.yaw, here ? one : zero);
       place(cards, i, s.x, 0, s.z, s.yaw, st === "reserved" ? one : zero);
       if (st === "selected" || (st === "mine" && !target)) target = s;
     });
     chairs.instanceColor!.needsUpdate = true;
     people.instanceMatrix.needsUpdate = true;
+    seatCrowd(crowdFrom, lastLook);
     cards.instanceMatrix.needsUpdate = true;
     pin.visible = !!target && target.id !== hidden;
     if (target) pin.position.set(target.x, 1.15, target.z);
@@ -501,6 +565,7 @@ export function createHallScene(): HallScene {
       scene.add(buildSimpleHall());
     },
     follow(eye, look) {
+      if (eye.distanceToSquared(crowdFrom) > 0.16) seatCrowd(eye, look);
       // точка внимания: у близкой камеры — стол перед ней, у далёкой — ничего подробного
       if (!laid || eye.distanceToSquared(laidFrom) < 0.16) return;
       laidFrom.copy(eye);
@@ -527,6 +592,40 @@ export function createHallScene(): HallScene {
       halo.visible = !inside;
       labels.visible = !inside; // с места номер на столе только мешает
     },
+    useGuests(guests) {
+      crowd = guests.map((g) => {
+        const make = (parts: Guest["near"], n: number) =>
+          parts.map(({ geometry, material }) => {
+            const o = new THREE.InstancedMesh(geometry, material, n);
+            o.count = 0;
+            o.frustumCulled = false;
+            if (material.transparent) o.renderOrder = 1; // брови ложатся поверх кожи
+            scene.add(o);
+            return o;
+          });
+        return { near: make(g.near, GUESTS_NEAR), far: make(g.far, SEATS.length) };
+      });
+      people.visible = false;
+      seatCrowd(crowdFrom, lastLook);
+    },
+    setAvatar(next) {
+      if (avatar) {
+        scene.remove(avatar.root, shade);
+        avatar.dispose();
+      }
+      avatar = next;
+      key.castShadow = !!next;
+      if (next) scene.add(next.root, shade);
+    },
+    moveAvatar(at, ground, yaw, visible) {
+      if (!avatar) return;
+      avatar.root.visible = shade.visible = visible;
+      avatar.root.position.set(at.x, ground, at.z);
+      avatar.root.rotation.y = yaw;
+      shade.position.set(at.x, ground + 0.004, at.z);
+      key.target.position.set(0, 0.8, 0);
+      key.position.set(1.5, 4.6, -1.9);
+    },
     seatHits,
     tableHits,
     setStatuses,
@@ -537,6 +636,8 @@ export function createHallScene(): HallScene {
         hit.dispose();
       }
       glazing?.dispose();
+      avatar?.dispose();
+      key.dispose();
       disposeTree(scene);
     },
   };

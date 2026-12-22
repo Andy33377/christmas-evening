@@ -260,9 +260,11 @@ function ImportPanel({ act, close }: { act: Act; close: () => void }) {
   const [text, setText] = useState("");
   const [rows, setRows] = useState<ImportRow[] | null>(null);
   const fresh = rows?.filter((r) => !r.duplicate) ?? [];
+  const changed = rows?.filter((r) => r.change) ?? [];
+  const confirmed = changed.filter((r) => r.change === "confirm").length;
   return (
     <Sheet title="Импорт списка" onClose={close}>
-      <p className="text-pretty text-[14px] leading-relaxed text-soft">Одна строка — один человек: имя, @username или телефон. Пометка (м) или (ж) нужна для правила Тайного друга, её можно поставить и позже. Значок ⛔️ означает, что регистрация ещё не подтверждена. Повторный импорт не создаёт дублей.</p>
+      <p className="text-pretty text-[14px] leading-relaxed text-soft">Одна строка — один человек: имя, @username или телефон. Пометка (м) или (ж) нужна для правила Тайного друга, её можно поставить и позже. Значок ⛔️ означает, что регистрация ещё не подтверждена. Если человек ждал, а в новом списке он уже без ⛔️, импорт его подтвердит. Повторный импорт не создаёт дублей.</p>
       <Textarea
         rows={8}
         value={text}
@@ -299,27 +301,27 @@ function ImportPanel({ act, close }: { act: Act; close: () => void }) {
         {rows && (
           <Btn
             kind="main"
-            disabled={!fresh.length}
+            disabled={!fresh.length && !changed.length}
             onClick={async () => {
-              if (await act(() => api("guests/import", "POST", { text, commit: true }), (r: { created: number; duplicates: number }) => `Добавлено: ${r.created}, пропущено дублей: ${r.duplicates}`)) close();
+              if (await act(() => api("guests/import", "POST", { text, commit: true }), (r: { created: number; confirmed: number; filled: number; duplicates: number }) => `Добавлено: ${r.created}, подтверждено: ${r.confirmed}, дополнено: ${r.filled}, без изменений: ${r.duplicates}`)) close();
             }}
           >
-            Импортировать: {fresh.length}
+            Импортировать: {fresh.length + changed.length}
           </Btn>
         )}
       </div>
       {rows && (
         <>
           <p className="mt-4 text-[14px] text-soft">
-            Новых {fresh.length}, из них ожидают {fresh.filter((r) => r.pending).length}, проверить {fresh.filter((r) => r.reviewReason).length}. Дублей {rows.length - fresh.length}.
+            Новых {fresh.length}, из них ожидают {fresh.filter((r) => r.pending).length}, проверить {fresh.filter((r) => r.reviewReason).length}. Уже в базе {rows.length - fresh.length}: подтвердим {confirmed}, дополним {changed.length - confirmed}.
           </p>
           <ul className="mt-2 max-h-80 divide-y divide-line overflow-auto text-[14px]">
             {rows.map((r, i) => (
-              <li key={i} className={`flex flex-wrap items-center gap-2 py-2 ${r.duplicate ? "opacity-50" : ""}`}>
+              <li key={i} className={`flex flex-wrap items-center gap-2 py-2 ${r.duplicate && !r.change ? "opacity-50" : ""}`}>
                 <span className="mr-auto">
                   {r.fullName} <span className="text-soft">{r.username ? `@${r.username}` : r.phone ? `+${r.phone}` : ""}</span>
                 </span>
-                {r.duplicate ? <StatusBadge>Уже есть</StatusBadge> : <StatusBadge tone={r.pending ? "gold" : "good"}>{r.pending ? "Ожидает" : "Подтверждён"}</StatusBadge>}
+                {r.change ? <StatusBadge tone="good">{r.change === "confirm" ? "Ждал, подтвердим" : "Дополним"}</StatusBadge> : r.duplicate ? <StatusBadge>Уже есть</StatusBadge> : <StatusBadge tone={r.pending ? "gold" : "good"}>{r.pending ? "Ожидает" : "Подтверждён"}</StatusBadge>}
                 {r.reviewReason && <StatusBadge tone="bad">{r.reviewReason}</StatusBadge>}
               </li>
             ))}

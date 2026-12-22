@@ -117,6 +117,13 @@ test("по залу можно пройтись и вернуться", async ({
   await page.keyboard.up("KeyD");
   // на программной графике снимок может ждать кадр несколько секунд
   await expect.poll(async () => (await canvas.screenshot()).equals(before), { timeout: 25_000 }).toBe(false);
+  // персонажа можно сменить, а можно смотреть своими глазами
+  const other = page.waitForResponse((r) => r.url().includes("/models/person_b.glb") && r.ok());
+  await page.getByRole("button", { name: "Сменить персонажа" }).click();
+  await other;
+  const eyes = page.getByRole("button", { name: "Смотреть своими глазами" });
+  await eyes.click();
+  await expect(eyes).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Выйти" }).click();
   await expect(page.getByRole("application", { name: "Прогулка по залу" })).toHaveCount(0);
   await expect(page.getByText("Нажмите на стол")).toBeVisible();

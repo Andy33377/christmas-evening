@@ -142,7 +142,7 @@ test("импорт списка, жеребьёвка, публикация", as
   await expect(page.getByText("Новых 4, из них ожидают 1")).toBeVisible();
   expect(await sql(`SELECT count(*)::int AS n FROM "Participant"`)).toEqual([{ n: 0 }]); // проверка ничего не пишет
   await page.getByRole("button", { name: "Импортировать: 4" }).click();
-  await expect(page.getByText("Добавлено: 4, пропущено дублей: 0")).toBeVisible();
+  await expect(page.getByText("Добавлено: 4, подтверждено: 0")).toBeVisible();
 
   await page.getByLabel("Поиск участников").fill("@gosha");
   await expect(page.getByText("1 из 4")).toBeVisible();
@@ -179,6 +179,12 @@ test("парни не дарят парням: отметки ставятся �
   await expect(page.getByText("Парней 2, девушек 1")).toBeVisible();
   await page.getByRole("button", { name: "Провести жеребьёвку" }).click();
   await expect(page.getByText("Парней больше, чем девушек")).toBeVisible();
+  await sql(`UPDATE "Participant" SET gender=NULL WHERE "fullName"<>'Боря'`);
+  await page.reload();
+  await openTab(page, "Тайный друг");
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Остальные — девушки" }).click();
+  await expect(page.getByText("Парней 1, девушек 2")).toBeVisible();
   await page.getByRole("switch", { name: "Парни не дарят парням" }).click();
   await page.getByRole("button", { name: "Провести жеребьёвку" }).click();
   await expect(page.getByText("Готово, пар: 3")).toBeVisible();

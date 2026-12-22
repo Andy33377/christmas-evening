@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SEATS, TABLES } from "@/lib/hall-layout";
 import { toWorld } from "@/lib/venue";
-import { floorAt, free, move, WALK_START, type Spot } from "@/lib/walk";
+import { clearance, floorAt, free, move, WALK_START, type Spot } from "@/lib/walk";
 
 const STEP = 0.1;
 /** Все точки, куда можно дойти от начала прогулки */
@@ -23,6 +23,12 @@ function reachable() {
 
 describe("прогулка по залу", () => {
   it("начинается на свободном месте", () => expect(free(WALK_START)).toBe(true));
+
+  it("камера за спиной не уходит за стену, но над столами ей ничто не мешает", () => {
+    expect(clearance(WALK_START, 0, 1, 2.5)).toBeGreaterThan(2);
+    const corner = reachable().reduce((a, b) => (b.z > a.z ? b : a));
+    expect(clearance(corner, 0, 1, 2.5)).toBeLessThan(0.5);
+  });
 
   it("сквозь столы, стулья и стены не пройти", () => {
     for (const t of TABLES) expect(free(toWorld(t.x, t.y))).toBe(false);

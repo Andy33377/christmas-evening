@@ -31,7 +31,9 @@ export type VenueModel = {
 const HASH = layoutHash();
 /** Карта света пола хранит свет с запасом сверху, приложение возвращает яркость. */
 const FLOOR_GAIN = 1.5;
-const load = async (name: string, v = HASH) => (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`/models/${name}.glb?v=${v}`)).scene;
+/** Адрес файла из public/models с отпечатком содержимого (next.config.ts) */
+export const modelUrl = (file: string) => `/models/${file}?v=${process.env.NEXT_PUBLIC_MODELS}`;
+const load = async (name: string) => (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(modelUrl(`${name}.glb`))).scene;
 
 export function glowTexture() {
   const c = document.createElement("canvas");
@@ -50,17 +52,17 @@ export function glowTexture() {
 export const twinkle = { value: 0 };
 
 /** Листья, ткань, балдахин — тонкие поверхности: их видно с обеих сторон. Стены — только изнутри. */
-const THIN = /^(DECOR|TOP|DETAILS|FOLIAGE)/;
+const THIN = /^(DECOR|TOP|DETAILS|FOLIAGE|CLOTH|SNOW)/;
 
-type Tiles = { wood: THREE.Texture; weave: THREE.Texture; sprig: THREE.Texture };
+type Tiles = { wood: THREE.Texture; weave: THREE.Texture; sprig: THREE.Texture; grain: THREE.Texture };
 
 async function loadTiles(): Promise<Tiles> {
   const loader = new THREE.TextureLoader();
-  const [wood, weave, sprig] = await Promise.all(["wood", "weave", "sprig"].map((n) => loader.loadAsync(`/models/${n}.webp?v=${HASH}`)));
-  for (const t of [wood, weave]) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  for (const t of [wood, weave, sprig]) t.anisotropy = 8;
+  const [wood, weave, sprig, grain] = await Promise.all(["wood", "weave", "sprig", "grain"].map((n) => loader.loadAsync(modelUrl(`${n}.webp`))));
+  for (const t of [wood, weave, grain]) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  for (const t of [wood, weave, sprig, grain]) t.anisotropy = 8;
   wood.colorSpace = sprig.colorSpace = THREE.SRGBColorSpace;
-  return { wood, weave, sprig };
+  return { wood, weave, sprig, grain };
 }
 
 /** Дописать материалу фактуру по мировым координатам. body меняет diffuseColor; wp — точка, wn — нормаль грани. */
@@ -94,6 +96,18 @@ diffuseColor.rgb += vec3(1., .74, .42) * lit * fres * step(r.z, 0.) * (.55 + pla
 
 const weaveBody = (channel: "r" | "g" | "b", size: number, k: number) => `diffuseColor.rgb *= 1. + (texture2D(tile, flatUv / ${f(size)}).${channel} - .5) * ${f(k)};`;
 
+/** Снег: мелкие искры и бугорки, иначе вблизи он гладкий, как пластик */
+const SNOW_BODY = `
+float n1 = texture2D(tile, wp.xz / .21).b - .5, n2 = texture2D(tile, wp.zx / .067 + wp.y).b - .5;
+diffuseColor.rgb *= 1. + n1 * .5 + n2 * .35;
+diffuseColor.rgb += vec3(1., .95, .85) * smoothstep(.3, .42, n1 + n2 * .6) * .35;`;
+/** Золото: полосы света и тени по направлению поверхности, как на полированном металле */
+const GOLD_BODY = `
+vec3 gn = normalize(cross(dFdx(wp), dFdy(wp)));
+vec3 gr = reflect(normalize(wp - cameraPosition), gn);
+float band = smoothstep(-.2, .9, gr.y) * .75 + pow(max(gr.y, 0.), 8.) * .9 + pow(max(gr.z, 0.), 6.) * .5;
+diffuseColor.rgb = diffuseColor.rgb * (.5 + band) + vec3(1., .86, .55) * pow(max(gr.y, 0.), 24.) * .6;`;
+
 /** Заменить материалы экспорта на «цвет как есть»; точки превратить в огоньки. */
 function flatten(root: THREE.Object3D, tiles: Tiles): THREE.MeshBasicMaterial[] {
   const made: THREE.MeshBasicMaterial[] = [];
@@ -119,6 +133,10 @@ function flatten(root: THREE.Object3D, tiles: Tiles): THREE.MeshBasicMaterial[] 
       else if (/TABLES/.test(name)) detail(m, "cloth", tiles.weave, `if (wp.y < ${f(VENUE.tableHeight + 0.032)}) { ${weaveBody("r", 0.32, 0.5)} }`); // свечи и шарики выше скатерти, плетения на них нет
       else if (/STAGE/.test(name)) detail(m, "carpet", tiles.weave, weaveBody("b", 0.7, 0.9));
       else if (/ROOM/.test(name)) detail(m, "plaster", tiles.weave, weaveBody("b", 1.1, 0.14));
+      else if (/CLOTH/.test(name)) detail(m, "linen", tiles.weave, weaveBody("r", 0.3, 0.42));
+      else if (/SNOW/.test(name)) detail(m, "snow", tiles.weave, SNOW_BODY);
+      else if (/GOLD/.test(name)) detail(m, "gold", tiles.weave, GOLD_BODY);
+      else if (/WOOD/.test(name)) m.map = tiles.grain;
       else if (/FOLIAGE/.test(name)) {
         m.map = tiles.sprig;
         m.alphaTest = 0.4;
@@ -185,7 +203,7 @@ void main() {
 
 /** null — модель запечена под другую расстановку столов: показывать её нельзя. */
 export async function loadVenue(): Promise<VenueModel | null> {
-  const [root, tiles, yard] = await Promise.all([load("venue"), loadTiles(), new THREE.TextureLoader().loadAsync(`/models/yard.webp?v=${HASH}`).catch(() => null)]);
+  const [root, tiles, yard] = await Promise.all([load("venue"), loadTiles(), new THREE.TextureLoader().loadAsync(modelUrl("yard.webp")).catch(() => null)]);
   root.updateMatrixWorld(true);
   const chair = sample(root, "chair", 0.9);
   if (root.getObjectByName("FLOOR")?.userData.layout !== HASH || !chair) return null;

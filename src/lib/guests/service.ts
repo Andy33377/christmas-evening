@@ -3,38 +3,69 @@ import { prisma } from "@/lib/db";
 import { audit, type Tx } from "@/lib/booking/common";
 import { normalizeName, normalizeUsername, parseGuestList, type ParsedGuest, normalizePhone } from "./parse";
 
-export type ImportRow = ParsedGuest & { duplicate: boolean };
+/** confirm — человек был в ожидании, а в новом списке он без ⛔; fill — дополнятся пустые поля; null — менять нечего */
+export type ImportRow = ParsedGuest & { duplicate: boolean; change: "confirm" | "fill" | null };
+
+type Known = Pick<Participant, "id" | "fullName" | "username" | "phone" | "gender" | "registration" | "game" | "reviewReason" | "optedOut">;
+type Patch = Partial<Pick<Known, "fullName" | "username" | "phone" | "gender" | "registration" | "game" | "reviewReason">>;
+
+/** Что добавит строка списка к уже известному человеку. Заполненное организатором не переписываем. */
+function patchFor(old: Known, g: ParsedGuest): Patch {
+  const patch: Patch = {};
+  if (!old.username && g.username) patch.username = g.username;
+  if (!old.phone && g.phone) patch.phone = g.phone;
+  if (!old.gender && g.gender) patch.gender = g.gender;
+  if (old.fullName.startsWith("@") && !g.fullName.startsWith("@")) patch.fullName = g.fullName;
+  if (old.reviewReason === "Нет контакта" && (patch.username || patch.phone)) patch.reviewReason = null;
+  if (!g.pending && old.registration === "PENDING" && old.game === "PENDING" && !old.optedOut) Object.assign(patch, { registration: "CONFIRMED", game: "PARTICIPATING" });
+  return patch;
+}
 
 /** Разбор без записи. Дубль — совпал username, телефон или (если контактов нет) ФИО. */
-export async function previewImport(text: string, db: Tx | typeof prisma = prisma): Promise<ImportRow[]> {
-  const existing = await db.participant.findMany({ select: { fullName: true, username: true, phone: true } });
-  const contacts = new Set<string>();
-  const names = new Map<string, boolean>(); // имя → есть ли у него контакт
-  const remember = (p: { fullName: string; username: string | null; phone: string | null }) => {
-    if (p.username) contacts.add(`u:${p.username}`);
-    if (p.phone) contacts.add(`p:${p.phone}`);
-    names.set(normalizeName(p.fullName), !!(p.username || p.phone));
+async function planImport(text: string, db: Tx | typeof prisma): Promise<{ row: ImportRow; id: number | null; patch: Patch }[]> {
+  const existing = await db.participant.findMany({
+    select: { id: true, fullName: true, username: true, phone: true, gender: true, registration: true, game: true, reviewReason: true, optedOut: true },
+  });
+  const contacts = new Map<string, Known | null>(); // null — человек из этого же списка
+  const names = new Map<string, { contact: boolean; who: (Known | null)[] }>();
+  const remember = (p: { fullName: string; username: string | null; phone: string | null }, who: Known | null) => {
+    if (p.username) contacts.set(`u:${p.username}`, who);
+    if (p.phone) contacts.set(`p:${p.phone}`, who);
+    const name = normalizeName(p.fullName);
+    names.set(name, { contact: !!(p.username || p.phone), who: [...(names.get(name)?.who ?? []), who] });
   };
-  existing.forEach(remember);
+  existing.forEach((p) => remember(p, p));
+  const used = new Set<number>();
 
   return parseGuestList(text).map((g) => {
-    const sameContact = (!!g.username && contacts.has(`u:${g.username}`)) || (!!g.phone && contacts.has(`p:${g.phone}`));
-    const name = normalizeName(g.fullName);
-    const sameName = names.has(name);
-    const duplicate = sameContact || (sameName && (!(g.username || g.phone) || !names.get(name)));
+    const byContact = [g.username && `u:${g.username}`, g.phone && `p:${g.phone}`].filter((k): k is string => !!k && contacts.has(k)).map((k) => contacts.get(k)!);
+    const same = names.get(normalizeName(g.fullName));
+    const duplicate = byContact.length > 0 || (!!same && (!(g.username || g.phone) || !same.contact));
     // Тёзка с другим контактом — возможно, другой человек: добавляем, но просим проверить
-    if (sameName && !duplicate) g = { ...g, reviewReason: [g.reviewReason, "Такое имя уже есть с другим контактом"].filter(Boolean).join("; ") };
-    if (!duplicate) remember(g);
-    return { ...g, duplicate };
+    if (same && !duplicate) g = { ...g, reviewReason: [g.reviewReason, "Такое имя уже есть с другим контактом"].filter(Boolean).join("; ") };
+    if (!duplicate) {
+      remember(g, null);
+      return { row: { ...g, duplicate, change: null }, id: null, patch: {} };
+    }
+    // Меняем человека, только если строка однозначно про него одного
+    const who = new Set(byContact.length ? byContact : same!.who);
+    const [old] = who;
+    const patch = who.size === 1 && old && !used.has(old.id) ? patchFor(old, g) : {};
+    if (old) used.add(old.id);
+    const change = patch.registration ? "confirm" : Object.keys(patch).length ? "fill" : null;
+    return { row: { ...g, duplicate, change }, id: change ? old!.id : null, patch };
   });
 }
 
-/** Без ⛔ — регистрация подтверждена и участвует в игре; с ⛔ — ожидает. */
+export const previewImport = async (text: string, db: Tx | typeof prisma = prisma): Promise<ImportRow[]> => (await planImport(text, db)).map((p) => p.row);
+
+/** Без ⛔ — регистрация подтверждена и участвует в игре; с ⛔ — ожидает. Кто ждал и теперь в списке без ⛔ — подтверждается. */
 export async function importGuests(adminId: number, text: string) {
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(20261226, 1)`; // двойное нажатие «Импортировать»
-    const rows = await previewImport(text, tx);
-    const fresh = rows.filter((r) => !r.duplicate);
+    await lockFriend(tx); // подтверждение меняет состав игры
+    const plan = await planImport(text, tx);
+    const fresh = plan.filter((p) => !p.row.duplicate).map((p) => p.row);
     await tx.participant.createMany({
       data: fresh.map((r) => ({
         fullName: r.fullName,
@@ -46,8 +77,15 @@ export async function importGuests(adminId: number, text: string) {
         game: r.pending ? ("PENDING" as const) : ("PARTICIPATING" as const),
       })),
     });
-    await audit(tx, adminId, "import_guests", { created: fresh.length, duplicates: rows.length - fresh.length });
-    return { created: fresh.length, duplicates: rows.length - fresh.length };
+    for (const p of plan) if (p.id) await tx.participant.update({ where: { id: p.id }, data: p.patch });
+    const result = {
+      created: fresh.length,
+      confirmed: plan.filter((p) => p.row.change === "confirm").length,
+      filled: plan.filter((p) => p.row.change === "fill").length,
+      duplicates: plan.filter((p) => p.row.duplicate && !p.row.change).length,
+    };
+    await audit(tx, adminId, "import_guests", result);
+    return result;
   });
 }
 

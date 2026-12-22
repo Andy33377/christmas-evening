@@ -1,19 +1,22 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import Image from "next/image";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HALL, SEATS, TABLES } from "@/lib/hall-layout";
-import { floorAt, move, WALK, WALK_START, type Spot } from "@/lib/walk";
+import { clearance, floorAt, move, WALK, WALK_START, type Hero, type Spot } from "@/lib/walk";
 import { seatById, STAGE_FOCUS, toWorld, VENUE } from "@/lib/venue";
 import { Snowfall } from "./app/winter";
 import { createHallScene } from "./hall-scene";
 import type { SeatVisual } from "./seat-map";
 import { loadVenue } from "./venue-model";
+import { loadAvatar, loadGuests, type Avatar } from "./people";
 import { stillInput, WalkPad } from "./walk-pad";
 
 type Props = {
+  /** Свободная от меню часть экрана: зал встаёт по её центру. Сам холст всегда во весь экран и не меняет размер. */
+  frame?: RefObject<HTMLElement | null>;
   statuses: Record<string, SeatVisual>;
   onSeatTap: (id: string) => void;
   /** место, к которому подвести камеру */
@@ -22,6 +25,9 @@ type Props = {
   viewSeatId?: string | null;
   /** прогулка по залу от первого лица */
   walking?: boolean;
+  /** кем человек идёт по залу и видит ли он себя со спины */
+  hero?: Hero;
+  ownEyes?: boolean;
   /** увеличение числа возвращает исходный вид */
   resetKey: number;
   active: boolean;
@@ -34,7 +40,12 @@ type Props = {
 };
 
 type Pose = { pos: THREE.Vector3; target: THREE.Vector3; fov: number };
-type Api = { focusTable: (n: number, seatId?: string) => void; stageView: (id: string) => void; walk: () => void; leaveStageView: () => void; reset: () => void; invalidate: () => void; hall: ReturnType<typeof createHallScene> };
+/** Сколько метров от камеры до спины персонажа */
+const BOOM = 2.5;
+/** …и на сколько она сдвинута вправо на каждый метр: фигура не закрывает сцену */
+const SHOULDER = 0.15;
+
+type Api = { focusTable: (n: number, seatId?: string) => void; stageView: (id: string) => void; walk: () => void; setHero: (h: Hero) => void; leaveStageView: () => void; reset: () => void; invalidate: () => void; hall: ReturnType<typeof createHallScene> };
 
 const TAP_PX = 8;
 /** Дальше этого расстояния стулья мелкие: нажатие сначала приближает стол */
@@ -56,7 +67,7 @@ const introSeen = () => {
   }
 };
 
-export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, walking = false, resetKey, active, onFail, forced, intro: withIntro = false }: Props) {
+export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, viewSeatId, walking = false, hero = "a", ownEyes = false, resetKey, active, onFail, forced, intro: withIntro = false }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const api = useRef<Api | null>(null);
   const [phase, setPhase] = useState<"loading" | "intro" | "ready">("loading");
@@ -64,9 +75,9 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, w
   const [church] = useState(() => withIntro && !introSeen() && !matchMedia("(prefers-reduced-motion: reduce)").matches);
   const skip = useRef<() => void>(() => {});
   const walkInput = useRef(stillInput());
-  const cb = useRef({ onSeatTap, onFail, forced, active, withIntro });
+  const cb = useRef({ onSeatTap, onFail, forced, active, withIntro, ownEyes });
   useEffect(() => {
-    cb.current = { onSeatTap, onFail, forced, active, withIntro };
+    cb.current = { onSeatTap, onFail, forced, active, withIntro, ownEyes };
   });
 
   useEffect(() => {
@@ -83,13 +94,12 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, w
     canvas.className = "block h-full w-full touch-none";
     el.appendChild(canvas);
     renderer.localClippingEnabled = true;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
-    /** Чёткость: в покое всегда полная, в движении снижается ступенями, только если телефон не успевает */
-    const full = Math.min(window.devicePixelRatio || 1, 2);
-    let moving = full;
-    let dpr = full;
-    let sharpTimer: ReturnType<typeof setTimeout> | undefined;
+    /** Чёткость одна и та же в покое и в движении: иначе картинка «мылится» при каждом шаге */
+    let dpr = Math.min(window.devicePixelRatio || 1, 2.5);
 
     const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 140);
     const controls = new OrbitControls(camera, canvas);
@@ -99,12 +109,19 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, w
     controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+    /** Окно для зала внутри холста, px: сверху и по высоте. Меню открылось — окно плавно подвинулось */
+    const size = { w: 0, h: 0 };
+    const win = { top: 0, h: 0 };
+    const goal = { top: 0, h: 0 };
+    /** откуда человек ушёл в прогулку или на своё место; пока это задано, зал во весь экран, без меню */
+    let before: Pose | null = null;
+
     /** Обзор: подбираем расстояние, чтобы зал поместился по ширине узкого экрана */
     const overview = (): Pose => {
       // на высоком экране смотрим круче сверху, чтобы зал занимал больше места
-      const dir = new THREE.Vector3(0, THREE.MathUtils.clamp(2.2 / camera.aspect, 1.15, 2.7), 0.95).normalize();
+      const dir = new THREE.Vector3(0, THREE.MathUtils.clamp((2.2 * goal.h) / (size.w || 1), 1.15, 2.7), 0.95).normalize();
       const target = new THREE.Vector3(0, 0, 0.35);
-      const probe = new THREE.PerspectiveCamera(34, camera.aspect, 0.1, 200);
+      const probe = new THREE.PerspectiveCamera(34, size.w / goal.h || 1, 0.1, 200);
       const corner = new THREE.Vector3();
       const fits = (dist: number) => {
         probe.position.copy(target).addScaledVector(dir, dist);
@@ -127,7 +144,6 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, w
     };
 
     let seated: string | null = null;
-    let before: Pose | null = null;
     const applyLimits = () => {
       const s = !!seated;
       controls.minDistance = s ? 0 : 3.2;
@@ -186,17 +202,7 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, w
       hall.setInside(inside);
       const alive = hall.tick(reduced ? 0 : (now / 1000) % 3600) && inside && !reduced;
       hall.follow(camera.position, controls.target);
-      if (more) {
-        clearTimeout(sharpTimer);
-        sharpTimer = undefined;
-        setDpr(moving);
-      } else if (dpr < full && !sharpTimer) {
-        sharpTimer = setTimeout(() => {
-          sharpTimer = undefined;
-          setDpr(full);
-          invalidate();
-        }, 180);
-      }
+      if (glide(step)) more = true;
       renderer.render(hall.scene, camera);
       if (more) {
         if (last) measure(now - last);
@@ -214,7 +220,9 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, w
       }
     };
     /** прогулка: где человек стоит, куда смотрит и на какой высоте глаза */
-    let walker: { at: Spot; yaw: number; pitch: number; eye: number; pace: number; way: number } | null = null;
+    let walker: { at: Spot; yaw: number; pitch: number; eye: number; pace: number; way: number; body: number; boom: number } | null = null;
+    let avatar: Avatar | null = null;
+    let wanted: Hero | null = null;
     const heading = new THREE.Vector3();
     const stepWalk = (dt: number) => {
       const w = walker!;
@@ -235,11 +243,35 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, w
       }
       const ground = floorAt(w.at) + WALK.eye;
       w.eye = THREE.MathUtils.damp(w.eye, ground, 10, dt);
-      const bob = reduced ? 0 : Math.sin(w.way * 8.4) * 0.014 * Math.min(1, w.pace);
-      camera.position.set(w.at.x, w.eye + bob, w.at.z);
-      heading.set(-Math.sin(w.yaw) * Math.cos(w.pitch), Math.sin(w.pitch), -Math.cos(w.yaw) * Math.cos(w.pitch));
+      const cosP = Math.cos(w.pitch);
+      heading.set(-Math.sin(w.yaw) * cosP, Math.sin(w.pitch), -Math.cos(w.yaw) * cosP);
+      // персонаж поворачивается туда, куда идёт, камера остаётся за его спиной
+      if (push > 0.05) {
+        const to = w.yaw - Math.atan2(inp.side, inp.ahead);
+        w.body += Math.atan2(Math.sin(to - w.body), Math.cos(to - w.body)) * (1 - Math.exp(-dt * 9));
+        if (inp.ahead > 0.2 && !turned) w.yaw -= inp.side * 0.55 * dt; // камера плавно доворачивает за шагом
+      }
+      const behind = avatar && !cb.current.ownEyes;
+      // камера стоит сзади и чуть правее плеча; проверяем ровно этот отрезок, иначе она заходит за стену
+      const [rx, rz] = [Math.cos(w.yaw), -Math.sin(w.yaw)];
+      const [bx, bz] = [rx * SHOULDER - heading.x, rz * SHOULDER - heading.z];
+      const slant = Math.hypot(bx, bz) || 1;
+      const reach = behind ? Math.min(BOOM, clearance(w.at, bx / slant, bz / slant, BOOM * slant) / slant) : 0;
+      // к стене камера прижимается сразу, а отходит плавно
+      w.boom = reach < w.boom ? THREE.MathUtils.damp(w.boom, reach, 22, dt) : THREE.MathUtils.damp(w.boom, reach, 4, dt);
+      if (Math.abs(w.boom - reach) < 0.004) w.boom = reach;
+      const third = Math.min(1, w.boom / 0.75);
+      const bob = reduced ? 0 : Math.sin(w.way * 8.4) * 0.014 * Math.min(1, w.pace) * (1 - third);
+      const side = SHOULDER * w.boom;
+      camera.position.set(w.at.x + rx * side, w.eye + bob - 0.12 * third, w.at.z + rz * side).addScaledVector(heading, -w.boom);
+      const low = floorAt(w.at) + 0.35;
+      if (camera.position.y < low) camera.position.y = low;
+      if (camera.position.y > VENUE.wallHeight - 0.25) camera.position.y = VENUE.wallHeight - 0.25;
       controls.target.copy(camera.position).add(heading);
       camera.lookAt(controls.target);
+      hall.moveAvatar(w.at, w.eye - WALK.eye, w.body, w.boom > 0.55);
+      avatar?.pose(w.way, w.pace, reduced ? 0 : performance.now() / 1000);
+      if (Math.abs(w.boom - reach) > 0.004) return true;
       return push > 0 || turned || w.pace > 0.02 || Math.abs(ground - w.eye) > 0.003;
     };
     const setDpr = (next: number) => {
@@ -312,15 +344,30 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, w
       } catch {}
     };
 
-    /** Сначала снижаем чёткость в движении; если и так медленно — предлагаем 2D */
+    /**
+     * Сначала снижаем чёткость, если и так медленно — предлагаем 2D. В режиме энергосбережения iPhone рисует
+     * 30 кадров в секунду при любой чёткости, поэтому снижение, которое не помогло, отменяем.
+     */
+    let before30 = 0;
+    let best = dpr;
+    let settled = false;
     const measure = (ms: number) => {
       if (ms > 1000 || intro) return; // вкладка была в фоне; на вступлении чёткость не трогаем
       slow.push(ms);
-      if (slow.length < 24) return;
-      const median = [...slow].sort((a, b) => a - b)[12];
+      if (slow.length < 30) return;
+      const median = [...slow].sort((a, b) => a - b)[15];
       slow.length = 0;
-      if (median > 34 && moving > 1) moving = Math.max(1, moving > 1.5 ? 1.5 : moving - 0.25);
-      else if (median > 110 && !cb.current.forced) cb.current.onFail("slow");
+      if (before30 && !settled) {
+        if (median > before30 * 0.85) {
+          setDpr(best);
+          settled = true;
+        }
+        before30 = 0;
+      } else if (median > 42 && dpr > 1 && !settled) {
+        before30 = median;
+        best = dpr;
+        setDpr(Math.max(1, dpr - 0.5));
+      } else if (median > 110 && !cb.current.forced) cb.current.onFail("slow");
     };
 
     let moved = false;
@@ -333,13 +380,39 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, w
       invalidate();
     };
 
+    const aim = () => {
+      camera.aspect = size.w / win.h;
+      camera.setViewOffset(size.w, win.h, 0, -win.top, size.w, size.h);
+    };
+    const glide = (ms: number) => {
+      if (win.top === goal.top && win.h === goal.h) return false;
+      const near = Math.abs(win.top - goal.top) + Math.abs(win.h - goal.h) < 0.5;
+      for (const k of ["top", "h"] as const) win[k] = near || reduced ? goal[k] : THREE.MathUtils.damp(win[k], goal[k], 9, ms / 1000);
+      aim();
+      return true;
+    };
+    const measureFrame = () => {
+      const all = el.getBoundingClientRect();
+      const free = area?.current?.getBoundingClientRect();
+      const part = !before && free && free.height > 80;
+      goal.top = part ? free.top - all.top : 0;
+      goal.h = part ? free.height : all.height;
+    };
     const resize = () => {
       const { width, height } = el.getBoundingClientRect();
       if (!width || !height) return;
-      renderer.setPixelRatio(dpr);
-      renderer.setSize(width, height, false);
-      camera.aspect = width / height;
-      camera.updateProjectionMatrix();
+      const first = !size.w;
+      const changed = width !== size.w || height !== size.h;
+      Object.assign(size, { w: width, h: height });
+      measureFrame();
+      if (first) Object.assign(win, goal);
+      if (changed) {
+        renderer.setPixelRatio(dpr);
+        renderer.setSize(width, height, false);
+        aim();
+        // смена размера стирает холст: рисуем сразу, иначе экран мигнёт
+        if (cb.current.active && !first) renderer.render(hall.scene, camera);
+      }
       invalidate();
     };
 
@@ -361,7 +434,7 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, w
         const p = toWorld(s.x, s.y);
         target.lerp(new THREE.Vector3(p.x, 0, p.z), 0.35);
       }
-      const dist = THREE.MathUtils.clamp(6.1 / camera.aspect ** 0.8, 6.1, 10);
+      const dist = THREE.MathUtils.clamp(6.1 / (size.w / goal.h) ** 0.8, 6.1, 10);
       // сохраняем текущий разворот камеры, чтобы человек не терял ориентацию
       const yaw = Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z);
       const dir = new THREE.Vector3(Math.sin(yaw) * 0.62, 0.9, Math.cos(yaw) * 0.62).normalize();
@@ -381,7 +454,8 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, w
         const pos = new THREE.Vector3(p.x, VENUE.eyeHeight, p.z);
         const focus = new THREE.Vector3(STAGE_FOCUS.x, STAGE_FOCUS.y, STAGE_FOCUS.z);
         // узкому экрану нужен больший вертикальный угол, чтобы сцена поместилась
-        const fov = camera.aspect < 0.8 ? 74 : 56;
+        measureFrame();
+        const fov = size.w / size.h < 0.8 ? 74 : 56;
         flyTo({ pos, target: focus, fov }, 1300, () => {
           seated = id;
           // точка вращения вплотную к глазам: жест поворачивает голову
@@ -390,13 +464,29 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, w
           invalidate();
         });
       },
+      setHero(name) {
+        wanted = name;
+        loadAvatar(name).then(
+          (next) => {
+            if (disposed || wanted !== name || !before) return next.dispose();
+            avatar = next;
+            hall.setAvatar(next);
+            const at = walker?.at ?? WALK_START;
+            next.pose(0, 0, 0);
+            hall.moveAvatar(at, floorAt(at), walker?.body ?? 0, !!walker && !cb.current.ownEyes);
+            invalidate();
+          },
+          () => {}, // без персонажа прогулка остаётся от первого лица
+        );
+      },
       walk() {
         before ??= { pos: camera.position.clone(), target: controls.target.clone(), fov: camera.fov };
+        measureFrame();
         const eye = floorAt(WALK_START) + WALK.eye;
         const pos = new THREE.Vector3(WALK_START.x, eye, WALK_START.z);
-        flyTo({ pos, target: pos.clone().add(new THREE.Vector3(0, 0, -1)), fov: camera.aspect < 0.8 ? 72 : 58 }, 1300, () => {
+        flyTo({ pos, target: pos.clone().add(new THREE.Vector3(0, 0, -1)), fov: size.w / size.h < 0.8 ? 72 : 58 }, 1300, () => {
           controls.enabled = false;
-          walker = { at: { ...WALK_START }, yaw: 0, pitch: 0, eye, pace: 0, way: 0 };
+          walker = { at: { ...WALK_START }, yaw: 0, pitch: -0.08, eye, pace: 0, way: 0, body: 0, boom: 0 };
           invalidate();
         });
       },
@@ -404,8 +494,11 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, w
         if (!before) return;
         const back = before;
         before = null;
+        measureFrame();
         seated = null;
         walker = null;
+        avatar = wanted = null;
+        hall.setAvatar(null);
         applyLimits();
         controls.target.copy(camera.position).add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(4));
         flyTo(back, 1000);
@@ -441,6 +534,7 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, w
     controls.addEventListener("start", invalidate);
     const ro = new ResizeObserver(resize);
     ro.observe(el);
+    if (area?.current) ro.observe(area.current);
 
     // Потеря контекста: даём браузеру 3 с на восстановление, затем переходим на 2D
     let lostTimer: ReturnType<typeof setTimeout> | undefined;
@@ -462,6 +556,15 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, w
         hall.useModel(model);
         hall.reflect(renderer);
         hall.setInside(false);
+        // люди догружаются после зала: он открывается без ожидания
+        loadGuests().then(
+          (g) => {
+            if (disposed) return;
+            hall.useGuests(g);
+            invalidate();
+          },
+          () => {},
+        );
       } else hall.useSimple();
       if (model && church && !moved && cb.current.active) startIntro();
       else {
@@ -476,7 +579,6 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, w
       api.current = null;
       cancelAnimationFrame(frame);
       clearTimeout(lostTimer);
-      clearTimeout(sharpTimer);
       clearTimeout(liveTimer);
       ro.disconnect();
       controls.dispose();
@@ -486,7 +588,7 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, w
       renderer.forceContextLoss();
       canvas.remove();
     };
-  }, [church]);
+  }, [church, area]);
 
   useEffect(() => {
     api.current?.hall.setStatuses(statuses, viewSeatId);
@@ -511,12 +613,20 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, w
   }, [viewSeatId, walking]);
 
   useEffect(() => {
+    if (walking) api.current?.setHero(hero);
+  }, [walking, hero]);
+
+  useEffect(() => {
+    api.current?.invalidate();
+  }, [ownEyes]);
+
+  useEffect(() => {
     if (resetKey) api.current?.reset();
   }, [resetKey]);
 
   return (
     <>
-      <div ref={host} role="img" aria-label="3D-зал" data-phase={phase} className={`h-full w-full transition-opacity duration-500 ${phase === "loading" ? "opacity-0" : ""}`} />
+      <div ref={host} role="img" aria-label="3D-зал" data-phase={phase} className={`absolute inset-0 transition-opacity duration-500 ${phase === "loading" ? "opacity-0" : ""}`} />
       {walking && (
         <WalkPad
           onInput={(change) => {

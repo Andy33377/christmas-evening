@@ -10,7 +10,7 @@ import {
   openMyFriend,
   publishRound,
   setExclusion,
-  setNoMalePairs,
+  setNoMalePairs, tagUnmarked,
   withdrawPlayer,
 } from "@/lib/friend/service";
 import { updateGuest } from "@/lib/guests/service";
@@ -144,6 +144,14 @@ describe("жеребьёвка", () => {
       expect((await generateRound(ADMIN_ID)).ok).toBe(true);
       await setNoMalePairs(ADMIN_ID, true);
       expect(await publishRound(ADMIN_ID)).toEqual({ ok: false, error: "gender_missing" });
+    });
+
+    it("отметка списком не трогает уже отмеченных и тех, кого нет в списке", async () => {
+      await seed(4);
+      await prisma.participant.updateMany({ data: { gender: null } });
+      await updateGuest(ADMIN_ID, 1, { gender: "MALE" });
+      expect(await tagUnmarked(ADMIN_ID, [1, 2, 3], "FEMALE")).toEqual({ ok: true, count: 2 });
+      expect((await prisma.participant.findMany({ orderBy: { id: "asc" } })).map((p) => p.gender)).toEqual(["MALE", "FEMALE", "FEMALE", null]);
     });
 
     it("выход и позднее добавление тоже соблюдают правило", async () => {

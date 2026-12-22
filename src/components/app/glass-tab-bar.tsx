@@ -10,16 +10,23 @@ const TABS: TabItem<Tab>[] = [
 
 export type TabItem<T extends string> = { id: T; label: string; Icon: LucideIcon };
 
-/** Плавающая стеклянная капсула внизу экрана. tab может не входить в items: тогда ничего не подсвечено. */
-export function TabBar<T extends string>({ items, tab, onChange, dot }: { items: readonly TabItem<T>[]; tab: string; onChange: (t: T) => void; dot?: T | null }) {
+/**
+ * Плавающая стеклянная капсула внизу экрана. tab может не входить в items: тогда ничего не подсвечено.
+ * live — под капсулой живое 3D; hidden — капсула уехала вниз, экран целиком отдан залу.
+ */
+export function TabBar<T extends string>({ items, tab, onChange, dot, live, hidden }: { items: readonly TabItem<T>[]; tab: string; onChange: (t: T) => void; dot?: T | null; live?: boolean; hidden?: boolean }) {
   const index = items.findIndex((t) => t.id === tab);
   const wide = items.length > 3;
   return (
-    <nav aria-label="Разделы" className={`pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center pb-(--safe-bottom) ${wide ? "px-3" : "px-5"}`}>
+    <nav
+      aria-label="Разделы"
+      inert={hidden}
+      className={`pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center pb-(--safe-bottom) transition-[translate,opacity] duration-500 ease-ios ${wide ? "px-3" : "px-5"} ${hidden ? "translate-y-full opacity-0" : ""}`}
+    >
       {/* содержимое мягко гаснет под капсулой и не спорит с подписями */}
       <span aria-hidden className="absolute inset-x-0 bottom-0 h-[calc(var(--tabbar)+4px)] bg-linear-to-t from-night via-night/80 to-transparent" />
       <div
-        className={`glass pointer-events-auto relative grid w-full rounded-full p-1 ${wide ? "max-w-[520px]" : "max-w-[380px]"}`}
+        className={`glass ${live ? "glass-live" : ""} pointer-events-auto relative grid w-full rounded-full p-1 ${wide ? "max-w-[520px]" : "max-w-[380px]"}`}
         style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
       >
         <span
@@ -51,4 +58,4 @@ export function TabBar<T extends string>({ items, tab, onChange, dot }: { items:
   );
 }
 
-export const GlassTabBar = (p: { tab: Tab; onChange: (t: Tab) => void; dot?: Tab | null }) => <TabBar items={TABS} {...p} />;
+export const GlassTabBar = (p: { tab: Tab; onChange: (t: Tab) => void; dot?: Tab | null; live?: boolean; hidden?: boolean }) => <TabBar items={TABS} {...p} />;

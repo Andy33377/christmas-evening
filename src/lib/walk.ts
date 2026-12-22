@@ -8,6 +8,10 @@ import { toWorld, VENUE } from "./venue";
 type Block = { x: number; z: number; hw: number; hd: number; cos: number; sin: number };
 export type Spot = { x: number; z: number };
 
+/** Персонажи на выбор: человек решает сам, по данным гостя ничего не угадывается */
+export const HEROES = ["a", "b"] as const;
+export type Hero = (typeof HEROES)[number];
+
 export const WALK = { eye: 1.65, speed: 2.1, run: 3.6, radius: 0.2, climb: 0.25 };
 
 const W = HALL.width / 200;
@@ -71,5 +75,23 @@ export function move(from: Spot, dx: number, dz: number): Spot {
   return at;
 }
 
-/** Откуда начинается прогулка: свободный проход у задней стены, лицом к сцене */
-export const WALK_START: Spot = { x: 0.6, z: 4.9 };
+/** Высокие препятствия: сквозь них камера не смотрит. Столы и стулья ниже её, ими она не ограничена */
+const TALL: Block[] = [
+  ...PILLARS.map((p) => toWorld(p.x + p.size / 2, p.y + p.size / 2)).map((p) => block(p.x, p.z, 0.5, 0.5)),
+  ...ROOMS.map((r) => ({ r, p: toWorld(r.x + r.width / 2, r.y + r.height / 2) })).map(({ r, p }) => block(p.x, p.z, r.width / 100, r.height / 100)),
+  block(stage.x, back + upperD / 2, upperW, upperD),
+  block(stage.x - 3.85, stage.z + 0.65, 1.5, 2.3),
+];
+
+/** Сколько метров по направлению (dx, dz — единичный вектор) свободно для камеры за спиной, не больше max */
+export function clearance({ x, z }: Spot, dx: number, dz: number, max: number): number {
+  const gap = 0.16;
+  for (let d = 0.1; d <= max; d += 0.06) {
+    const [px, pz] = [x + dx * d, z + dz * d];
+    if (Math.abs(px) > W - gap || Math.abs(pz) > D - gap || TALL.some((b) => Math.abs(px - b.x) < b.hw + gap && Math.abs(pz - b.z) < b.hd + gap)) return Math.max(0, d - 0.06);
+  }
+  return max;
+}
+
+/** Откуда начинается прогулка: проход между столами, лицом к сцене; за спиной хватает места для камеры */
+export const WALK_START: Spot = { x: 1.6, z: 1.8 };

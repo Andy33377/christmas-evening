@@ -28,7 +28,7 @@ L = json.load(open(os.path.join(OUT, "venue-layout.json"), encoding="utf-8"))
 CONFIG = {
     "floor": 0xb48a5c, "wall_back": 0x55565e, "wall": 0xe4dfd4, "ceiling": 0xeeeae2, "pillar": 0xf0ede6, "room": 0xd8d2c6,
     "carpet": 0x8d8b88, "carpet_edge": 0x5f5e5f, "tulle": 0xfaf3e6,
-    "cloth": 0xf4efe3, "beam": (0.5, 0.3),  # ширина и высота балок над колоннами
+    "cloth": 0xf4efe3, "beam": (0.56, 0.3),  # ширина и высота балок над колоннами
     # x от центра сцены, расстояние от задней стены, высота (м)
     "trees": [(-2.05, 1.25, 1.65), (1.85, 1.2, 2.3), (2.95, 1.35, 1.25)],
     "building": {"w": 17.8, "l": 25.0, "front": 8.6, "eaves": 3.5, "rise": 4.1},
@@ -165,6 +165,20 @@ def join(objs, name):
     o = bpy.context.view_layer.objects.active
     o.name = o.data.name = name
     return o
+
+
+def ball(name, p, r, material, detail=1, to=None):
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=detail, radius=r)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    me.materials.append(material)
+    me.shade_smooth()
+    o = bpy.data.objects.new(name, me)
+    o.location = p
+    COL["DECOR" if to is None else "STAGE"].objects.link(o)
+    (decor if to is None else to).append(o)
 
 
 # ---------- помещение ----------
@@ -306,20 +320,48 @@ rb = lambda name, w, h, d, x, y, z, m, bev=0.0, yaw=0.0: room_props.append(box("
 def room_shell(r, window, door):
     """Стены комнаты до потолка: окно в зал (центр, ширина) и дверь (центр, ширина) на стороне к сцене."""
     x0, x1, z0, z1 = r["x"] - r["w"] / 2, r["x"] + r["w"] / 2, r["z"] - r["d"] / 2, r["z"] + r["d"] / 2
-    wall = lambda xa, xb, ya, yb: inner.append(box("WALLS", "room_wall", xb - xa, yb - ya, WT, (xa + xb) / 2, (ya + yb) / 2, z0 + WT / 2, room_m))
     (wc, ww), (dc, dw) = window, door
-    holes = sorted([(wc - ww / 2, wc + ww / 2, SILL, LINTEL), (dc - dw / 2, dc + dw / 2, 0, LINTEL)])
-    at_ = x0
-    for a, b, lo, hi in holes:
-        wall(at_, a, 0, H)
-        if lo > 0:
-            wall(a, b, 0, lo)
-        wall(a, b, hi, H)
-        at_ = b
-    wall(at_, x1, 0, H)
-    for x in (x0 + WT / 2, x1 - WT / 2):
-        if x < w2 - 0.1:
-            inner.append(box("WALLS", "room_wall", WT, H, r["d"], x, H / 2, r["z"], room_m))
+    holes = [(wc - ww / 2, wc + ww / 2, SILL, LINTEL), (dc - dw / 2, dc + dw / 2, 0, LINTEL)]
+    # Стены — одна цельная поверхность: у приставленных друг к другу коробок грани в углах совпадают и рябят
+    sides = [x0] + ([x1] if x1 < w2 - 0.05 else [])
+    xs = sorted({x0, x0 + WT, x1 - WT, x1} | {e for h_ in holes for e in h_[:2]})
+    ys, zs = [0, SILL, LINTEL, H], [z0, z0 + WT, z1]
+    mid = lambda q, i: (q[i] + q[i + 1]) / 2
+
+    def solid(i, j, k):
+        if not (0 <= i < len(xs) - 1 and 0 <= j < len(ys) - 1 and 0 <= k < len(zs) - 1):
+            return False
+        x, y, z = mid(xs, i), mid(ys, j), mid(zs, k)
+        if z < z0 + WT:
+            return not any(a < x < b and lo < y < hi for a, b, lo, hi in holes)
+        return any(abs(x - q) < WT for q in sides)
+
+    corner, vs, fs = {}, [], []
+    at_ = lambda i, j, k: corner.setdefault((i, j, k), len(corner))
+    for i in range(len(xs) - 1):
+        for j in range(len(ys) - 1):
+            for k in range(len(zs) - 1):
+                if not solid(i, j, k):
+                    continue
+                for ax, d_ in ((0, -1), (0, 1), (1, -1), (1, 1), (2, -1), (2, 1)):
+                    n_ = [i, j, k]
+                    n_[ax] += d_
+                    if solid(*n_) or (ax == 1 and n_[1] in (-1, len(ys) - 1)) or (ax == 2 and n_[2] == len(zs) - 1):
+                        continue
+                    base = [i, j, k]
+                    base[ax] += d_ > 0
+                    u, v = [q for q in range(3) if q != ax]
+                    ring = []
+                    for du, dv in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                        c = list(base)
+                        c[u] += du
+                        c[v] += dv
+                        ring.append(at_(*c))
+                    # обход грани: наружу от стены (ось Y приложения при переводе в Blender меняет знак поворота)
+                    fs.append(ring if (d_ > 0) == (ax != 1) else ring[::-1])
+    for (i, j, k), n_ in sorted(corner.items(), key=lambda q: q[1]):
+        vs.append(P(xs[i], ys[j], zs[k]))
+    inner.append(add("WALLS", "room_walls", vs, fs, room_m))
     # дверь, наличник и рама окна
     inner.append(box("WALLS", "room_door", dw - 0.04, LINTEL - 0.03, 0.05, dc, (LINTEL - 0.03) / 2, z0 + WT / 2, door_m, 0.008))
     inner.append(box("WALLS", "handle", 0.12, 0.025, 0.05, dc + dw / 2 - 0.13, 1.0, z0 - 0.01, sash_m))
@@ -360,7 +402,7 @@ for sx_ in (-0.35, 0.45):  # два рабочих кресла
     rb("op_back", 0.42, 0.42, 0.06, dx + sx_, 0.76, dz + 0.83, mat("pad_op", 0x3f4c47), 0.03)
     rb("op_leg", 0.05, 0.42, 0.05, dx + sx_, 0.22, dz + 0.62, dark_m)
     rb("op_foot", 0.44, 0.03, 0.05, dx + sx_, 0.03, dz + 0.62, dark_m, 0.01, 0.7)
-    rb("op_foot", 0.44, 0.03, 0.05, dx + sx_, 0.03, dz + 0.62, dark_m, 0.01, -0.7)
+    rb("op_foot", 0.44, 0.024, 0.05, dx + sx_, 0.03, dz + 0.62, dark_m, 0.01, -0.7)
 # --- комната матери и ребёнка: диван, кроватка, пеленальный комод, ковёр ---
 x0, x1, z0, z1 = room_shell(nursery, (nursery["x"] + 0.3, 1.7), (x_door := nursery["x"] - 1.0, 0.72))
 sofa_m, cream_m, birch, sage_m = mat("sofa", 0x8fa695), mat("cream", 0xf1e8d6), mat("birch", 0xd9b98c), mat("sage", 0x6e8f7d)
@@ -414,7 +456,7 @@ carpet, edge = mat("carpet", CONFIG["carpet"]), mat("carpet_edge", CONFIG["carpe
 stage = [
     box("STAGE", "platform", sw, low - 0.03, sd, sx, (low - 0.03) / 2, sz, edge),
     box("STAGE", "stage_floor", sw + 0.03, 0.03, sd + 0.02, sx, low - 0.015, sz + 0.01, carpet, 0.008),
-    box("STAGE", "step", 5.6, low / 2, 0.34, sx, low / 4, sz + sd / 2 + 0.17, edge, 0.01),
+    box("STAGE", "step", 5.57, low / 2, 0.33, sx, low / 4, sz + sd / 2 + 0.165, edge, 0.01),
     box("STAGE", "upper", UP["w"], UP["h"] - 0.03, UP["d"], sx, low + (UP["h"] - 0.03) / 2, back + UP["d"] / 2, edge),
     box("STAGE", "upper_floor", UP["w"] + 0.03, 0.03, UP["d"] + 0.02, sx, sh - 0.015, back + UP["d"] / 2, carpet, 0.008),
 ]
@@ -430,7 +472,7 @@ glow_points = []
 props = []
 # алюминиевый уголок по краю ступеней: видно, где заканчивается сцена
 nosing = mat("nosing", 0xb3aea2)
-for w_, x_, y_, z_ in ((sw + 0.04, sx, low, sz + sd / 2 + 0.02), (5.6, sx, low / 2, sz + sd / 2 + 0.335), (UP["w"] + 0.04, sx, sh, back + UP["d"] + 0.02)):
+for w_, x_, y_, z_ in ((sw + 0.04, sx, low, sz + sd / 2 + 0.02), (5.6, sx, low / 2, sz + sd / 2 + 0.3315), (UP["w"] + 0.04, sx, sh, back + UP["d"] + 0.02)):
     props.append(box("STAGE", "nosing", w_, 0.006, 0.035, x_, y_ + 0.002, z_ - 0.014, nosing))
     props.append(box("STAGE", "nosing", w_, 0.03, 0.006, x_, y_ - 0.012, z_ + 0.004, nosing))
 for x_ in (-3.6, 3.6):  # лючки с розетками в переднем крае
@@ -494,9 +536,37 @@ for x in (-4.3, -1.75, 1.75, 4.1):
     # решётка на наклонной стороне и ручка сбоку
     slope = lambda u, k_: P(sx + x + u * 0.26, low + 0.12 + 0.28 * k_ + 0.006, sz + sd / 2 - 0.42 + 0.2 - 0.32 * k_ + 0.008)
     props.append(recalc(add("STAGE", "monitor_grille", [slope(-1, 0.1), slope(1, 0.1), slope(1, 0.92), slope(-1, 0.92)], [(0, 1, 2, 3)], mat("grille_floor", 0x34373b))))
+    for s_ in (-1, 1):  # ручка-ниша, значок и ножки
+        props.append(box("STAGE", "monitor_grip", 0.012, 0.05, 0.13, sx + x + s_ * 0.303, low + 0.2, sz + sd / 2 - 0.5, mat("grille", 0x141517), 0.004))
+        props.append(box("STAGE", "monitor_foot", 0.04, 0.012, 0.3, sx + x + s_ * 0.24, low + 0.006, sz + sd / 2 - 0.42, mat("rubber", 0x0c0d0e)))
+    badge = slope(0.72, 0.17)
+    props.append(tube("STAGE", "monitor_badge", [badge, badge + P(0, 0.004, 0.004)], 0.016, 10, steel))
     props.append(tube("STAGE", "monitor_cone", [slope(-0.25, 0.5), slope(-0.25, 0.5) + P(0, 0.006, 0.006)], 0.115, 20, mat("cone", 0x222427)))
 
+# чугунная рама и струны под открытой крышкой, петля крышки, клап, пуговицы на банкетке
+iron = mat("piano_iron", 0xb8934e)
+ring = [piano_edge(i / n) * 0.9 for i in range(n)]
+props.append(recalc(add("STAGE", "piano_iron", [P(px + q.x, low + 0.984, pz + min(q.y, 0.5)) for q in ring], [tuple(range(n))], iron)))
+for k in range(16):
+    x_ = px - 0.58 + k * 0.066
+    far = -0.86 + max(0.0, k - 5) * 0.085
+    props.append(tube("STAGE", "piano_string", [P(x_, low + 0.992, pz + 0.42), P(x_ - 0.03, low + 0.992, pz + far)], 0.0022, 3, steel))
+for k in range(3):
+    props.append(tube("STAGE", "piano_rib", [P(px - 0.4 + k * 0.36, low + 0.995, pz + 0.44), P(px - 0.44 + k * 0.33, low + 0.995, pz - 0.78 + k * 0.3)], 0.014, 5, iron))
+for z_ in (-0.55, 0.0, 0.5):
+    props.append(box("STAGE", "piano_hinge", 0.012, 0.05, 0.09, px - 0.727, low + 0.99, pz + z_, mat("gold", 0xe0b65a), 0.003))
+props.append(box("STAGE", "piano_fall", 1.24, 0.1, 0.014, px, low + 0.84, pz + 0.822, black, 0.004))
+props.append(box("STAGE", "piano_name", 0.2, 0.018, 0.003, px, low + 0.85, pz + 0.8305, mat("gold", 0xe0b65a)))
+for x_ in (-0.21, 0.0, 0.21):
+    for z_ in (-0.09, 0.09):
+        ball("bench_button", P(px - 0.1 + x_, low + 0.516, pz + 1.45 + z_), 0.011, mat("bench_button", 0xcfcabd), 1, props)
+
 # ноты на пюпитре рояля
+props.append(box("STAGE", "sheet", 0.2, 0.2, 0.004, px - 0.103, low + 1.15, pz + 0.563, mat("paper", 0xf6f2e6)))
+props.append(box("STAGE", "sheet", 0.2, 0.2, 0.004, px + 0.103, low + 1.15, pz + 0.563, mat("paper", 0xf6f2e6)))
+for side_ in (-1, 1):
+    for k in range(5):
+        props.append(box("STAGE", "staff", 0.17, 0.009, 0.002, px + side_ * 0.103, low + 1.08 + k * 0.035, pz + 0.566, mat("ink", 0x6f6a62)))
 props.append(box("STAGE", "music", 0.42, 0.26, 0.012, px, low + 1.14, pz + 0.55, white, 0.003))
 chrome = mat("chrome", 0x6d7174)
 
@@ -508,6 +578,10 @@ def mic_stand(x, z, y0, h_, lean):
         props.append(tube("STAGE", "mic_foot", [P(x, y0 + 0.1, z), P(x + 0.26 * math.cos(a), y0 + 0.01, z + 0.26 * math.sin(a))], 0.008, 5, black))
     props.append(tube("STAGE", "mic_pole", [P(x, y0 + 0.05, z), P(x, y0 + h_, z)], 0.0095, 6, black))
     props.append(tube("STAGE", "mic_boom", [P(x - lean * 0.35, y0 + h_ - 0.05, z - 0.04), P(x + lean, y0 + h_ + 0.16, z + 0.1)], 0.0075, 5, black))
+    props.append(tube("STAGE", "mic_collar", [P(x, y0 + h_ * 0.52, z), P(x, y0 + h_ * 0.52 + 0.06, z)], 0.017, 8, black))
+    props.append(tube("STAGE", "mic_knob", [P(x - 0.03, y0 + h_ - 0.005, z), P(x + 0.03, y0 + h_ - 0.005, z)], 0.017, 8, black))
+    props.append(tube("STAGE", "mic_lead", [P(x + lean * 0.95, y0 + h_ + 0.14, z + 0.09), P(x + lean * 0.5, y0 + h_ + 0.02, z + 0.06), P(x + 0.014, y0 + h_ * 0.8, z + 0.012), P(x - 0.013, y0 + h_ * 0.45, z + 0.012), P(x + 0.014, y0 + 0.16, z + 0.012), P(x + 0.06, y0 + 0.01, z + 0.12)], 0.0045, 4, black))
+    ball("mic_head", P(x + lean * 1.29, y0 + h_ + 0.206, z + 0.134), 0.029, mat("mic_mesh", 0x8a8e91), 2, props)
     props.append(tube("STAGE", "mic", [P(x + lean, y0 + h_ + 0.16, z + 0.1), P(x + lean * 1.25, y0 + h_ + 0.2, z + 0.13)], lambda t: 0.013 + 0.014 * t, 8, chrome))
 
 
@@ -525,6 +599,7 @@ props.append(box("STAGE", "side_apron", 0.9, 0.08, 0.52, qx, low + 0.68, qz, oak
 for x in (-0.45, 0.45):
     for z in (-0.26, 0.26):
         props.append(box("STAGE", "side_leg", 0.06, 0.72, 0.06, qx + x, low + 0.36, qz + z, oak, 0.005))
+props.append(box("STAGE", "book_pages", 0.29, 0.024, 0.214, qx - 0.117, low + 0.7805, qz + 0.043, mat("paper", 0xf6f2e6), 0.0, 0.15))
 props.append(box("STAGE", "book", 0.3, 0.035, 0.22, qx - 0.12, low + 0.78, qz + 0.04, white, 0.006, 0.15))
 props.append(box("STAGE", "book", 0.25, 0.03, 0.19, qx + 0.24, low + 0.778, qz + 0.02, mat("book_red", 0x9c2738), 0.006, -0.2))
 # прозрачная кафедра: в приложении рисуется тем же стеклом, что и бокалы
@@ -534,6 +609,10 @@ for s_ in (-1, 1):
     acrylic.append(grid("STAGE", "lectern_side", 2, 12, lambda u, v, s_=s_: P(lx + s_ * (0.19 + 0.1 * (2 * v - 1) ** 2 + 0.05 * v), low + 0.02 + v * 1.0, lz + (u - 0.5) * (0.26 + 0.08 * v)), acr_m))
 acrylic.append(grid("STAGE", "lectern_front", 6, 12, lambda u, v: P(lx + (u - 0.5) * 2 * (0.19 + 0.1 * (2 * (0.45 + 0.55 * v) - 1) ** 2 + 0.05 * (0.45 + 0.55 * v)), low + 0.02 + (0.45 + 0.55 * v), lz + 0.15 + 0.03 * v), acr_m))
 acrylic.append(box("STAGE", "lectern_top", 0.66, 0.014, 0.42, lx, low + 1.06, lz, acr_m, 0.004))
+props.append(box("STAGE", "lectern_paper", 0.3, 0.003, 0.21, lx, low + 1.0695, lz + 0.02, mat("paper", 0xf6f2e6), 0.0, 0.04))
+for s_ in (-1, 1):
+    for z_ in (-0.13, 0.13):  # стальные крепления столешницы и основания
+        props.append(tube("STAGE", "lectern_bolt", [P(lx + s_ * 0.25, low + 1.067, lz + z_), P(lx + s_ * 0.25, low + 1.073, lz + z_)], 0.011, 10, steel))
 acrylic.append(box("STAGE", "lectern_base", 0.6, 0.02, 0.4, lx, low + 0.012, lz, acr_m, 0.004))
 
 
@@ -559,6 +638,10 @@ def par(x, y, z, aim=0.35):
     mid = a.lerp(b, 0.5)
     for s_ in (-1, 1):
         top.append(tube("LIGHTING", "yoke", [mid + Vector((s_ * 0.13, 0, 0)), P(x + s_ * 0.13, y + 0.02, z), P(x, y + 0.03, z)], 0.01, 5, black))
+    for k in range(5):  # рёбра охлаждения
+        c0 = a + d * (0.045 + k * 0.022)
+        top.append(tube("LIGHTING", "par_fin", [c0, c0 + d * 0.006], 0.108, 14, mat("speaker", 0x2b2d30)))
+    top.append(tube("LIGHTING", "par_lead", [a, a + Vector(P(0.05, 0.02, 0.06)), P(x + 0.1, y + 0.18, z + 0.1), P(x + 0.16, y + 0.27, z + 0.12)], 0.006, 4, black))
     top.append(tube("LIGHTING", "clamp", [P(x, y + 0.02, z), P(x, y + 0.28, z)], 0.016, 6, black))
 
 
@@ -572,7 +655,10 @@ for x in (-1.75, 0, 1.75):
 for s in (-1, 1):
     top.append(box("LIGHTING", "speaker", 0.85, 0.46, 0.42, sx + s * 1.2, H - 0.55, back + UP["d"] + 1.0, mat("speaker", 0x2b2d30), 0.02))
     top.append(box("LIGHTING", "grille", 0.77, 0.38, 0.02, sx + s * 1.2, H - 0.55, back + UP["d"] + 1.215, mat("grille", 0x141517)))
-    top.append(box("LIGHTING", "horn", 0.2, 0.3, 0.024, sx + s * 1.2 + 0.24, H - 0.55, back + UP["d"] + 1.217, mat("horn", 0x232527), 0.01))
+    for q_ in (-1, 1):  # подвес к ферме
+        top.append(box("LIGHTING", "speaker_arm", 0.03, 0.05, 0.3, sx + s * 1.2 + q_ * 0.3, H - 0.3, back + UP["d"] + 0.86, black))
+    top.append(box("LIGHTING", "speaker_badge", 0.07, 0.022, 0.004, sx + s * 1.2 - 0.3, H - 0.7, back + UP["d"] + 1.2265, steel))
+    top.append(box("LIGHTING", "horn", 0.2, 0.3, 0.034, sx + s * 1.2 + 0.24, H - 0.55, back + UP["d"] + 1.217, mat("horn", 0x232527), 0.01))
     truss(sx + s * 6.1 - 1.0, sx + s * 6.1 + 1.0, H - 0.34, front + 0.6)
 
 # ---------- рождественское оформление (по фотографии) ----------
@@ -605,6 +691,7 @@ for i in range(STRANDS):  # вертикальные нити огоньков
     u = (i + 0.5) / STRANDS
     if abs(u - 0.5) < 0.03:
         continue
+    decor.append(tube("DECOR", "strand", [P(cx + (u - 0.5) * dw * 0.94 + 0.012 * math.sin(k * 1.9 + i), sh + 0.1 + k * 0.33, back + 0.412) for k in range(9)], 0.0022, 3, mat("strand", 0xcdbb94)))
     for k in range(24):
         glow_points.append(P(cx + (u - 0.5) * dw * 0.94 + rng.uniform(-0.03, 0.03), sh + 0.18 + k * 0.105, back + 0.42))
 # балдахин: три провисающих полотна от фермы к задней стене
@@ -625,9 +712,9 @@ CANOPY_POINTS = 102
 glow_canopy, glow_points = glow_points[-CANOPY_POINTS:], glow_points[:-CANOPY_POINTS]
 
 arm = sh + 2.02
-decor += [box("DECOR", "cross_v", 0.16, 2.62, 0.13, cx, sh + 1.31, cz, wood, 0.01), box("DECOR", "cross_h", 1.62, 0.16, 0.13, cx, arm, cz, wood, 0.01)]
+decor += [box("DECOR", "cross_v", 0.16, 2.62, 0.13, cx, sh + 1.31, cz, wood, 0.01), box("DECOR", "cross_h", 1.62, 0.16, 0.138, cx, arm, cz, wood, 0.01)]
 # полотно: провис в середине и два длинных крыла до пола, расходящихся в стороны
-decor.append(grid("DECOR", "swag", 44, 14, lambda u, v: P(
+decor.append(grid("DECOR", "swag", 64, 24, lambda u, v: P(
     cx + (u - 0.5) * 1.1, arm + 0.1 - (1 - (2 * u - 1) ** 2) * (0.14 + 0.24 * v) - 0.02 * v, cz + 0.09 + 0.05 * math.sin(u * math.pi) + 0.02 * math.sin(v * math.pi * 6)), linen))
 for s in (-1, 1):
     def wing(u, v, s=s):
@@ -635,7 +722,7 @@ for s in (-1, 1):
         x = 0.55 + 0.75 * v ** 2.1 + (u - 0.5) * w
         lying = max(0.0, v - 0.9) / 0.1
         return P(cx + s * x, max(sh + 0.035, arm + 0.1 - (arm + 0.06 - sh) * min(1, v / 0.9)), cz + 0.1 + 0.35 * v ** 2 + 0.3 * lying + (0.018 + 0.035 * v) * math.sin(u * math.pi * 9))
-    decor.append(grid("DECOR", "wing", 30, 40, wing, linen))
+    decor.append(grid("DECOR", "wing", 54, 72, wing, linen))
     decor.append(grid("DECOR", "over", 12, 6, lambda u, v, s=s: P(cx + s * (0.55 + (u - 0.5) * 0.24), arm + 0.095 + 0.012 * math.sin(v * math.pi), cz + 0.1 - v * 0.2), linen))
 # терновый венец на пересечении
 hy = arm + 0.02
@@ -651,7 +738,7 @@ for i in range(30):
 mx, mz = cx, cz + 0.72
 for z in (-0.24, 0.24):
     for a in (-1, 1):
-        o = box("DECOR", "manger_x", 0.98, 0.1, 0.05, mx, sh + 0.28, mz + z, wood2, 0.006)
+        o = box("DECOR", "manger_x", 0.98, 0.1, 0.05, mx, sh + 0.28, mz + z + a * 0.027, wood2, 0.006)
         o.matrix_world = o.matrix_world @ Matrix.Rotation(a * 0.55, 4, "Y")
         decor.append(o)
 for s in (-1, 1):
@@ -681,32 +768,25 @@ def crown(u, v):
     return P(kx + (CR + 0.025 * v) * math.cos(a), cy + v * (0.06 + 0.13 * spike), kz + (CR + 0.025 * v) * math.sin(a))
 
 
-decor.append(grid("DECOR", "crown", 64, 4, crown, gold))
+decor.append(grid("DECOR", "crown", 128, 8, crown, gold))
 decor.append(tube("DECOR", "crown_ring", [P(kx + CR * math.cos(a), cy + 0.012, kz + CR * math.sin(a)) for a in (2 * math.pi * i / 32 for i in range(32))], 0.014, 6, gold, closed=True))
-
-
-def ball(name, p, r, material, detail=1):
-    bm = bmesh.new()
-    bmesh.ops.create_icosphere(bm, subdivisions=detail, radius=r)
-    me = bpy.data.meshes.new(name)
-    bm.to_mesh(me)
-    bm.free()
-    me.materials.append(material)
-    me.shade_smooth()
-    o = bpy.data.objects.new(name, me)
-    o.location = p
-    COL["DECOR"].objects.link(o)
-    decor.append(o)
 
 
 for i in range(8):
     a = 2 * math.pi * i / 8
-    ball("crown_ball", P(kx + (CR + 0.025) * math.cos(a), cy + 0.2, kz + (CR + 0.025) * math.sin(a)), 0.018, gold)
+    ball("crown_ball", P(kx + (CR + 0.025) * math.cos(a), cy + 0.2, kz + (CR + 0.025) * math.sin(a)), 0.018, gold, 2)
+
+for i in range(16):  # камни на ободе короны
+    a = 2 * math.pi * (i + 0.5) / 16
+    ball("gem", P(kx + (CR + 0.016) * math.cos(a), cy + 0.03, kz + (CR + 0.016) * math.sin(a)), 0.0085, mat("gem_red", 0xa8303c) if i % 2 else mat("gem_green", 0x2f7a57), 1)
+for q in (-1, 1):  # кант и кисти подушки
+    for k in (-1, 1):
+        ball("tassel", P(kx + q * 0.175, sh + 0.435, kz + k * 0.175), 0.016, gold, 2)
 
 # «снег» из белого меха вдоль верхней ступени
 hill = lambda u: 0.075 + 0.035 * math.sin(u * 31) + 0.025 * math.sin(u * 77 + 1)
-decor.append(grid("DECOR", "snow", 150, 12, lambda u, v: P(
-    cx + (u - 0.5) * (UP["w"] - 0.25), sh + 0.004 + hill(u) * math.sin(math.pi * v) ** 0.7 * (0.75 + 0.25 * math.sin(u * 190 + v * 23)), back + UP["d"] - 0.1 - v * (0.62 + 0.14 * math.sin(u * 23))), snow))
+decor.append(grid("DECOR", "snow", 300, 24, lambda u, v: P(
+    cx + (u - 0.5) * (UP["w"] - 0.25), sh + 0.004 + hill(u) * math.sin(math.pi * v) ** 0.7 * (0.86 + 0.14 * math.sin(u * 190 + v * 23)) + (0.006 * math.sin(u * 610 + v * 41) * math.sin(v * 57 + u * 90) if 0 < v < 1 else 0), back + UP["d"] - 0.1 - v * (0.62 + 0.14 * math.sin(u * 23))), snow))
 
 sprig_m, sprig_img = image_material("sprig", ("assets", "venue", "sprig.png"), 0x35694a)
 sprig_img.image.alpha_mode = "CHANNEL_PACKED"  # иначе на прозрачных краях цвет чёрный, и свет туда не запекается
@@ -758,7 +838,7 @@ def tree(x, z, total):
     k = total / 2.75
     height, base = 2.4 * k, 0.24 * k
     decor.append(tube("DECOR", "trunk", [P(x, sh, z), P(x, sh + base + height * 0.92, z)], lambda t: 0.05 * k * (1 - 0.8 * t), 8, wood))
-    core = grid("DECOR", "tree_core", 20, 6, lambda u, v: P(x + math.cos(2 * math.pi * u) * 0.4 * k * (1 - v), sh + base + height * 0.94 * v, z + math.sin(2 * math.pi * u) * 0.4 * k * (1 - v)), mat("tree_core", 0x4f8a5c))
+    core = grid("DECOR", "tree_core", 20, 6, lambda u, v: P(x + math.cos(2 * math.pi * u) * 0.4 * k * (1 - v), sh + base + height * 0.94 * v, z + math.sin(2 * math.pi * u) * 0.4 * k * (1 - v)), mat("tree_core", 0x35694a, emit=0.1))
     decor.append(core)
     tiers = max(14, round(24 * k ** 0.5))
     sp = Sprigs()
@@ -766,7 +846,7 @@ def tree(x, z, total):
         f = t / (tiers - 1)
         y = sh + base + height * (0.02 + 0.93 * f)
         reach = (0.86 * (1 - f) ** 0.9 + 0.09) * k
-        n = round(14 * (1 - f) + 9)
+        n = round(13 * (1 - f) + 12)
         for b in range(n):
             a = 2 * math.pi * (b + 0.5 * (t % 2)) / n + rng.uniform(-0.2, 0.2)
             r_ = reach * rng.uniform(0.82, 1.14)
@@ -795,12 +875,12 @@ for tx, tz, k in CONFIG["trees"]:
         w = 0.1 + 0.3 * v
         return P(x + s * (-0.16 * k + 0.62 * k * v) + (u - 0.5) * w * 0.5, max(sh + 0.05, sh + 0.62 * k * (1 - v) ** 1.25 + 0.05 * math.sin(v * 9)), z + 0.36 * k * (0.35 + 0.65 * v) + 0.12 + (u - 0.5) * w * 0.6 + 0.02 * math.sin(u * 22))
 
-    decor.append(grid("DECOR", "veil", 12, 24, veil, linen))
+    decor.append(grid("DECOR", "veil", 20, 40, veil, linen))
 
 # подарки под ёлками
 def gift(x, z, w, h, d, paper, ribbon, yaw):
     y = sh + 0.05
-    for a, b, c, m in ((w, h, d, paper), (w + 0.006, h + 0.004, 0.035, ribbon), (0.035, h + 0.004, d + 0.006, ribbon)):
+    for a, b, c, m in ((w, h, d, paper), (w + 0.006, h + 0.004, 0.035, ribbon), (0.035, h + 0.009, d + 0.009, ribbon)):
         decor.append(box("DECOR", "gift", a, b, c, x, y + h / 2, z, m, 0.006 if m is paper else 0, yaw))
     for k in range(4):  # бант
         a = yaw + math.pi / 4 + k * math.pi / 2
@@ -887,6 +967,24 @@ def outline(n, grow, corner=0.07):
     return res
 
 
+def cone(p, r_, h_, turn):
+    """Еловая шишка лежит на боку: чешуйки по спирали."""
+    axis, up = Vector((math.cos(turn), math.sin(turn), 0.12)).normalized(), Vector((0, 0, 1))
+    u = axis.cross(up).normalized()
+    v = u.cross(axis)
+    vs, fs = [], []
+    for k in range(46):
+        t, a = k / 45, k * 2.39996
+        rr = r_ * math.sin(math.pi * (0.16 + 0.8 * t)) ** 0.8
+        d = u * math.cos(a) + v * math.sin(a)
+        side = axis.cross(d)
+        c = p + axis * (h_ * (t - 0.5))
+        i0 = len(vs)
+        vs += [c + d * rr * 0.35 - side * rr * 0.3, c + d * rr * 0.35 + side * rr * 0.3, c + d * rr * 1.05 + side * rr * 0.26 + axis * h_ * 0.11, c + d * rr * 1.12 + axis * h_ * 0.15, c + d * rr * 1.05 - side * rr * 0.26 + axis * h_ * 0.11]
+        fs.append((i0, i0 + 1, i0 + 2, i0 + 3, i0 + 4))
+    decor.append(add("TABLES", "pine_cone", vs, fs, mat("pine_cone", 0x7a5236)))
+
+
 for zc in window_z:  # свечи на подоконниках
     for dz_, ch in ((-0.6, 0.17), (-0.47, 0.1), (0.55, 0.13)):
         c = P(-w2 - 0.05, 0.903, zc + dz_)
@@ -912,7 +1010,7 @@ for t in L["tables"]:
     at("foot", 0.6, 0.04, 0.6, 0, 0.02, 0, wood, 0.01)
     at("runner", TW - 0.62, 0.006, 0.3, 0, TH + 0.027, 0, runner_m)
     for k_ in (-1, 1):  # золотистая кромка дорожки
-        at("runner_edge", TW - 0.62, 0.007, 0.008, 0, TH + 0.0275, k_ * 0.142, gold)
+        at("runner_edge", TW - 0.616, 0.011, 0.008, 0, TH + 0.0275, k_ * 0.142, gold)
     for dx_, ch in ((-0.34, 0.12), (0.0, 0.19), (0.34, 0.14)):
         c = M @ Vector((dx_, 0, TH + 0.03))
         tables.append(tube("TABLES", "candle_plate", [c, c + Vector((0, 0, 0.008))], 0.052, 18, gold))
@@ -940,6 +1038,9 @@ for t in L["tables"]:
         along = -0.46 + 0.92 * (i + 0.5) / 9
         big = i % 3 == 1
         ball("bauble", M @ Vector((along, (-1) ** i * rng.uniform(0.035, 0.07), TH + (0.05 if big else 0.042))), 0.021 if big else 0.0095, (gold if i % 2 else mat("bauble_ivory", 0xf2e7cf)) if big else mat("bauble_red", 0x9c3234), 2 if big else 1)
+
+    for i in range(4):
+        cone(M @ Vector((-0.42 + 0.28 * i, (-1) ** i * 0.075, TH + 0.045)), 0.022, 0.05, rng.uniform(0, 6.28))
 
 # ---------- стул (образец + расстановка для теней) ----------
 # в приложении мягкая часть красится по статусу места, каркас остаётся тёмным
@@ -980,11 +1081,37 @@ def cushion(w, h, d, r, bend):
 
 
 bow = lambda x, z, k: max(0, 1 - (x / 0.24) ** 2) * k
+seat_at = lambda x, y, z: (x * (1 - 0.05 * (z + 0.23)), 0.45 + y + (0.018 * max(0, 1 - (x / 0.22) ** 2) * max(0, 1 - (z / 0.22) ** 2) if y > 0 else 0) - (0.012 * max(0, -z - 0.12) * 8 if y > 0 else 0), z - 0.01)
+# спинка охватывает сидящего и чуть отклонена назад, верхние углы скруглены
+back_at = lambda x, y, z: (x * (1 - 0.09 * max(0, (y - 0.08) / 0.13)), 0.745 + y - 0.028 * (x / 0.235) ** 4 * (1 if y > 0.1 else 0), 0.222 + z + 0.12 * y - 0.035 * (x / 0.235) ** 2)
+pipe_m, shell_m, foot_m = mat("piping", 0x27302c), mat("shell", 0x36423d), mat("chair_foot", 0x101112)
+
+
+def piping(at_, w, h, r, z, radius, per=4):
+    """Кант по шву подушки: труба по скруглённому контуру."""
+    pts = []
+    for sx_, sy_, a0 in ((1, 1, 0), (-1, 1, 90), (-1, -1, 180), (1, -1, 270)):
+        for k in range(per):
+            a_ = math.radians(a0 + 90 * k / (per - 1))
+            pts.append((sx_ * (w / 2 - r) + r * math.cos(a_), sy_ * (h / 2 - r) + r * math.sin(a_)))
+    return tube("SEATS", "c", [P(*at_(x_, y_, z)) for x_, y_ in pts], radius, 4, pipe_m, closed=True)
+
+
 cp = [
-    cushion(0.47, 0.085, 0.46, 0.038, lambda x, y, z: (x * (1 - 0.05 * (z + 0.23)), 0.45 + y + (0.018 * max(0, 1 - (x / 0.22) ** 2) * max(0, 1 - (z / 0.22) ** 2) if y > 0 else 0) - (0.012 * max(0, -z - 0.12) * 8 if y > 0 else 0), z - 0.01)),
-    # спинка охватывает сидящего и чуть отклонена назад, верхние углы скруглены
-    cushion(0.47, 0.42, 0.062, 0.03, lambda x, y, z: (x * (1 - 0.09 * max(0, (y - 0.08) / 0.13)), 0.745 + y - 0.028 * (x / 0.235) ** 4 * (1 if y > 0.1 else 0), 0.222 + z + 0.12 * y - 0.035 * (x / 0.235) ** 2)),
+    cushion(0.47, 0.085, 0.46, 0.038, seat_at),
+    cushion(0.47, 0.42, 0.062, 0.03, back_at),
+    # по фотографии: кант по краю спинки, гладкая панель сзади и карман для книги под ней
+    piping(back_at, 0.462, 0.412, 0.05, 0.024, 0.0055),
+    piping(back_at, 0.458, 0.408, 0.05, -0.024, 0.005),
+    piping(lambda x, z, y: seat_at(x, y, z), 0.462, 0.45, 0.05, 0.028, 0.0045),
+    grid("SEATS", "c", 6, 3, lambda u, v: P(*back_at((u - 0.5) * 0.37, 0.165 - v * 0.24, 0.0335)), shell_m),
+    grid("SEATS", "c", 6, 1, lambda u, v: P(*back_at((u - 0.5) * 0.37, -0.172 + v * 0.085, 0.034 + 0.012 * v)), shell_m),
+    tube("SEATS", "c", [P(*back_at((u / 4 - 0.5) * 0.37, -0.087, 0.046)) for u in range(5)], 0.0045, 4, pipe_m),
 ]
+for x in (-0.205, 0.205):  # подпятники и планка сцепки рядов
+    for z in (-0.2, 0.215):
+        cp.append(tube("SEATS", "c", [P(x, 0, z), P(x, 0.022, z)], 0.018, 7, foot_m))
+    cp.append(box("SEATS", "c", 0.022, 0.03, 0.07, x * 1.05, 0.33, -0.12, frame_m))
 for x in (-0.205, 0.205):
     cp.append(tube("SEATS", "c", [P(x, 0.42, -0.19), P(x, 0, -0.2)], 0.013, 6, frame_m))
     cp.append(tube("SEATS", "c", [P(x, 0.66, 0.2), P(x, 0.56, 0.196), P(x, 0.46, 0.188), P(x, 0.36, 0.188), P(x, 0, 0.215)], 0.013, 6, frame_m))
@@ -992,10 +1119,12 @@ for x in (-0.205, 0.205):
 for z in (-0.19, 0.19):  # рама под сиденьем
     cp.append(tube("SEATS", "c", [P(-0.205, 0.4, z), P(0.205, 0.4, z)], 0.011, 5, frame_m))
 chair = join(cp, "chair")
+SHADE = dict(frame=0.12, piping=0.5, shell=0.78, chair_foot=0.05)
 tint = chair.data.color_attributes.new("bake", "FLOAT_COLOR", "CORNER")
 for p in chair.data.polygons:
     for i in p.loop_indices:
-        tint.data[i].color = (1, 1, 1, 1) if p.material_index == 0 else (0.12, 0.12, 0.12, 1)
+        k = SHADE.get(chair.data.materials[p.material_index].name.split(".")[0], 1)
+        tint.data[i].color = (k, k, k, 1)
 seats = []
 
 
@@ -1010,12 +1139,12 @@ def lathe(name, profile, material, seg=20, at_=(0, 0)):
 plate_m, rim_m, napkin_m, brass = mat("plate", 0xfaf6ec), mat("plate_rim", 0xcda35c), mat("napkin", 0x5d7f6a), mat("brass", 0xc79a4e)
 bit = lambda w, h, d, x, y, z, m, bev=0.0: sp_.append(box("TABLES", "bit", w, h, d, x, y, z, m, bev))
 sp_ = [
-    lathe("plate", [(0.112, 0.013), (0.106, 0.0145), (0.074, 0.006), (0.0005, 0.005)], plate_m, 20),
-    lathe("plate_rim", [(0.1145, 0.0125), (0.1135, 0.0148), (0.109, 0.0152)], rim_m, 20),
-    lathe("plate2", [(0.076, 0.012), (0.08, 0.019), (0.074, 0.0205), (0.05, 0.0125), (0.0005, 0.0115)], plate_m, 16),
-    lathe("plate2_rim", [(0.0805, 0.0185), (0.0785, 0.0215), (0.0755, 0.021)], rim_m, 16),
+    lathe("plate", [(0.112, 0.013), (0.106, 0.0145), (0.074, 0.006), (0.0005, 0.005)], plate_m, 36),
+    lathe("plate_rim", [(0.1145, 0.0125), (0.1135, 0.0148), (0.109, 0.0152)], rim_m, 36),
+    lathe("plate2", [(0.076, 0.012), (0.08, 0.019), (0.074, 0.0205), (0.05, 0.0125), (0.0005, 0.0115)], plate_m, 30),
+    lathe("plate2_rim", [(0.0805, 0.0185), (0.0785, 0.0215), (0.0755, 0.021)], rim_m, 30),
 ]
-sp_.append(grid("TABLES", "napkin", 6, 5, lambda u, v: P((u - 0.5) * (0.034 + 0.05 * abs(2 * v - 1) ** 1.3), 0.026 + 0.007 * math.sin(math.pi * u) + 0.0025 * math.cos(u * math.pi * 6), (v - 0.5) * 0.165), napkin_m))
+sp_.append(grid("TABLES", "napkin", 12, 8, lambda u, v: P((u - 0.5) * (0.034 + 0.05 * abs(2 * v - 1) ** 1.3), 0.026 + 0.007 * math.sin(math.pi * u) + 0.0025 * math.cos(u * math.pi * 6), (v - 0.5) * 0.165), napkin_m))
 sp_.append(tube("TABLES", "ring", [P(0.021 * math.cos(a), 0.031 + 0.011 * math.sin(a), 0) for a in (2 * math.pi * k / 12 for k in range(12))], 0.0035, 5, brass, closed=True))
 fx = -0.138
 bit(0.008, 0.003, 0.11, fx, 0.003, 0.045, brass, 0.001)
@@ -1039,7 +1168,7 @@ for o in (setting, setting_far):
         for i in p.loop_indices:
             tint.data[i].color = c
 glass_m = mat("glass", 0xf4f6f2)
-goblet = lathe("glass", [(0.0005, 0.002), (0.031, 0.0015), (0.03, 0.004), (0.0045, 0.009), (0.0038, 0.075), (0.012, 0.083), (0.031, 0.108), (0.0345, 0.135), (0.0305, 0.178), (0.0292, 0.178), (0.033, 0.135), (0.0295, 0.11), (0.008, 0.087)], glass_m, 16, (0.112, -0.128))
+goblet = lathe("glass", [(0.0005, 0.002), (0.031, 0.0015), (0.03, 0.004), (0.0045, 0.009), (0.0038, 0.075), (0.012, 0.083), (0.031, 0.108), (0.0345, 0.135), (0.0305, 0.178), (0.0292, 0.178), (0.033, 0.135), (0.0295, 0.11), (0.008, 0.087)], glass_m, 26, (0.112, -0.128))
 goblet.name = goblet.data.name = "glass"
 laid = []
 for q in L["settings"]:
@@ -1111,9 +1240,71 @@ def light_cloud(name, points):
 
 lights_obj, canopy_lights = light_cloud("LIGHTS", glow_points), light_cloud("LIGHTS_TOP", glow_canopy + wall_lights)
 
+def clashes(objs):
+    """Грани разных предметов в одной плоскости рябят на экране. Проверяем те, что параллельны осям, и называем виновников."""
+    seen, bad = {}, {}
+    for o in objs:
+        mw = o.matrix_world
+        r3 = mw.to_3x3()
+        for f in o.data.polygons:
+            nrm = r3 @ f.normal
+            ax = max(range(3), key=lambda q: abs(nrm[q]))
+            if abs(nrm[ax]) < 0.9995 or f.area < 4e-4 or len(f.vertices) != 4:
+                continue
+            pts = [mw @ o.data.vertices[i].co for i in f.vertices]
+            u, v = [q for q in range(3) if q != ax]
+            rect = (min(p[u] for p in pts), max(p[u] for p in pts), min(p[v] for p in pts), max(p[v] for p in pts))
+            plane_ = round(pts[0][ax] / 0.0015)
+            for near in (plane_ - 1, plane_, plane_ + 1):
+                for other, q in seen.get((ax, nrm[ax] > 0, near), ()):
+                    w_, h_ = min(rect[1], q[1]) - max(rect[0], q[0]), min(rect[3], q[3]) - max(rect[2], q[2])
+                    if other is not o and w_ > 0.004 and h_ > 0.004:
+                        k = tuple(sorted((other.name.split(".")[0], o.name.split(".")[0])))
+                        bad[k] = max(bad.get(k, 0), w_ * h_)
+            seen.setdefault((ax, nrm[ax] > 0, plane_), []).append((o, rect))
+    for k, a in sorted(bad.items(), key=lambda q: -q[1]):
+        log(f"совпали плоскости: {k[0]} и {k[1]}, {a * 1e4:.0f} см²")
+
+
+clashes(room + stage + inner + tables + decor + props + room_props + top)
+if "--check" in sys.argv:
+    sys.exit()
+
 # ---------- запекание ----------
 for o in acrylic + [goblet]:
     o.hide_render = True  # стекло рисует приложение, в свете оно не участвует
+def pick(*names):
+    """Забрать из мелочей предметы по имени: у них в приложении свой материал."""
+    res = [o for o in decor + props if o.name.split(".")[0] in names]
+    for q in (decor, props):
+        q[:] = [o for o in q if o not in res]
+    return res
+
+
+def lengthwise(objs):
+    """Развёртка деревянных деталей в метрах: рисунок дерева идёт вдоль доски."""
+    for o in objs:
+        while o.data.uv_layers:
+            o.data.uv_layers.remove(o.data.uv_layers[0])
+        layer = o.data.uv_layers.new(name="grain")
+        size = [max(v.co[q] for v in o.data.vertices) - min(v.co[q] for v in o.data.vertices) for q in range(3)]
+        long = size.index(max(size))
+        off = rng.random(), rng.random()
+        for f in o.data.polygons:
+            ax = max(range(3), key=lambda q: abs(f.normal[q]))
+            cross = [q for q in range(3) if q != long and q != ax] or [q for q in range(3) if q != long]
+            for l in f.loop_indices:
+                c = o.data.vertices[o.data.loops[l].vertex_index].co
+                layer.data[l].uv = (c[cross[0]] / 0.5 + off[0], c[long] / 1.4 + off[1])
+    return objs
+
+
+SPECIAL = [
+    join(pick("curtain", "swag", "wing", "over", "veil"), "CLOTH"),
+    join(pick("snow"), "SNOW"),
+    join(lengthwise(pick("cross_v", "cross_h", "manger_x", "manger_slat", "manger_end", "side_table", "side_apron", "side_leg")), "WOOD"),
+    join(pick("crown", "crown_ring", "crown_ball", "tassel", "pedal"), "GOLD"),
+]
 ROOM, STG, INNER, TBL, DEC, TOP = join(room, "ROOM"), join(stage, "STAGE"), join(inner, "INNER"), join(tables, "TABLES"), join(decor + props + room_props, "DECOR"), join(top, "TOP")
 WALLFOL = wall_sprigs.build("LIGHTING", "FOLIAGE_TOP")
 foliage.remove(WALLFOL)
@@ -1171,7 +1362,7 @@ def baked_material(name, image=None):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     # стены видны только изнутри; листья, ткань и балдахин — тонкие, их видно с обеих сторон
-    m.use_backface_culling = not name.startswith(("DECOR", "TOP", "DETAILS", "FOLIAGE"))
+    m.use_backface_culling = not name.startswith(("DECOR", "TOP", "DETAILS", "FOLIAGE", "CLOTH", "SNOW", "WOOD", "GOLD"))
     b = m.node_tree.nodes["Principled BSDF"]
     b.inputs["Roughness"].default_value = 1
     if image:
@@ -1234,16 +1425,47 @@ unwrap(TBL, 0.002)
 unwrap(INNER, 0.003)
 unwrap(STG, 0.003)
 bake_texture(FLOOR, BIG // 2, True)
-bake_texture(STG, BIG // 2)
-bake_texture(ROOM, TEX)
-bake_texture(INNER, BIG // 2)
+bake_texture(STG, BIG * 3 // 4)
+bake_texture(ROOM, BIG)
+bake_texture(INNER, BIG * 3 // 4)
 bake_texture(TBL, BIG)
 unwrap(TOP, 0.002)
 bake_texture(TOP, BIG // 2)
 
 
 
-def bake_vertices(o, light_only=False):
+def calm(o, buf, passes):
+    """Цвет запекается для каждого угла грани отдельно, с зерном: ткань и снег выглядят лоскутными.
+    Углы одной точки на гладком месте приводим к общему цвету, затем passes раз сглаживаем с соседями."""
+    me = o.data
+    co = np.empty(len(me.vertices) * 3, np.float32)
+    me.vertices.foreach_get("co", co)
+    vert = np.empty(len(me.loops), np.int64)
+    me.loops.foreach_get("vertex_index", vert)
+    nrm = np.empty(len(me.polygons) * 3, np.float32)
+    me.polygons.foreach_get("normal", nrm)
+    count = np.empty(len(me.polygons), np.int64)
+    me.polygons.foreach_get("loop_total", count)
+    face = np.repeat(np.arange(len(me.polygons)), count)
+    n = nrm.reshape(-1, 3)[face]
+    # группа — точка пространства и направление грани с шагом около 50°
+    place_ = np.round(co.reshape(-1, 3)[vert] / 2e-4).astype(np.int64)
+    ax = np.abs(n).argmax(1)
+    side = ax * 2 + (n[np.arange(len(n)), ax] > 0)
+    keys = np.column_stack([place_, side if passes == 0 else np.zeros(len(n), np.int64)])
+    _, group = np.unique(keys, axis=0, return_inverse=True)
+    group = group.ravel()
+    size = np.bincount(group)
+    mean = lambda c: np.stack([np.bincount(group, c[:, q]) / size for q in range(3)], 1)[group]
+    c = mean(buf[:, :3])
+    start = np.concatenate([[0], np.cumsum(count)[:-1]])
+    for _ in range(passes):
+        avg = np.add.reduceat(c, start, axis=0) / count[:, None]
+        c = mean(avg[face])
+    buf[:, :3] = c
+
+
+def bake_vertices(o, light_only=False, passes=0):
     """Мелкие детали — цветом по вершинам, без текстуры."""
     at = o.data.color_attributes["bake"]
     scene.cycles.samples = SAMPLES if QUICK else 256  # вершин мало, а шум на них заметнее
@@ -1255,6 +1477,10 @@ def bake_vertices(o, light_only=False):
     buf = np.empty(len(at.data) * 4, np.float32)
     at.data.foreach_get("color", buf)
     buf = buf.reshape(-1, 4)
+    if light_only:
+        buf[:, :3] = np.maximum(buf[:, :3], np.array([0.3, 0.25, 0.19]))  # изнанка веток не проваливается в черноту
+    else:
+        calm(o, buf, passes)
     buf[:, :3], buf[:, 3] = tonemap(buf[:, :3]), 1
     at.data.foreach_set("color", buf.ravel())
     scene.cycles.samples = SAMPLES
@@ -1262,9 +1488,9 @@ def bake_vertices(o, light_only=False):
     log(f"{o.name}: запечено")
 
 
-for o, only in ((DEC, False), (FOL, True), (WALLFOL, True)):
-    o.data.color_attributes.active_color = o.data.color_attributes.new("bake", "FLOAT_COLOR", "CORNER" if o is DEC else "POINT")
-    bake_vertices(o, only)
+for o, only, passes in ((DEC, False, 0), *((q, False, {"CLOTH": 2, "SNOW": 3}.get(q.name, 0)) for q in SPECIAL), (FOL, True, 0), (WALLFOL, True, 0)):
+    o.data.color_attributes.active_color = o.data.color_attributes.new("bake", "FLOAT_COLOR", "POINT" if only else "CORNER")
+    bake_vertices(o, only, passes)
 
 # ---------- картинки ----------
 
@@ -1657,4 +1883,4 @@ def export(name, objs):
     log(f"{name}: {os.path.getsize(path) / 1e6:.2f} МБ до сжатия")
 
 
-export("venue.glb", (FLOOR, ROOM, STG, INNER, TBL, DEC, FOL, WALLFOL, TOP, ACR, chair, setting, setting_far, goblet, lights_obj, canopy_lights))
+export("venue.glb", (FLOOR, ROOM, STG, INNER, TBL, DEC, *SPECIAL, FOL, WALLFOL, TOP, ACR, chair, setting, setting_far, goblet, lights_obj, canopy_lights))

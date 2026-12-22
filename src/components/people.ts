@@ -1,0 +1,139 @@
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import type { Hero } from "@/lib/walk";
+import { modelUrl } from "./venue-model";
+
+/**
+ * Люди (scripts/blender/build_people.py): гости на занятых местах и персонаж прогулки.
+ * Фигуры собирательные: какая сидит на месте, зависит только от номера места, не от данных гостя.
+ */
+const GUESTS = ["a", "b", "c", "d", "e", "f"] as const;
+
+/** Часть фигуры: тело или мягкие волоски (брови, ресницы) */
+type Part = { geometry: THREE.BufferGeometry; material: THREE.Material };
+export type Guest = { near: Part[]; far: Part[] };
+
+const file = (name: string) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(modelUrl(`person_${name}.glb`));
+
+function dress(old: THREE.Material): THREE.Material {
+  const { map, transparent } = old as THREE.MeshStandardMaterial;
+  if (map) map.anisotropy = 4;
+  const m = new THREE.MeshStandardMaterial({ map, vertexColors: true, side: THREE.DoubleSide, roughness: 0.78, metalness: 0 });
+  if (transparent) Object.assign(m, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
+  else Object.assign(m, { alphaTest: 0.4, alphaToCoverage: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor }); // пряди волос с мягким краем
+  return m;
+}
+
+const meshesOf = (o: THREE.Object3D | undefined) => {
+  const res: THREE.Mesh[] = [];
+  o?.traverse((c) => c instanceof THREE.Mesh && res.push(c));
+  return res;
+};
+
+/** Координаты в файле сжаты целыми числами; для копий по залу переводим их в метры. */
+function parts(root: THREE.Object3D, name: string, made: Map<THREE.Material, THREE.Material>): Part[] {
+  return meshesOf(root.getObjectByName(name)).map((mesh) => {
+    const src = mesh.geometry;
+    const g = new THREE.BufferGeometry();
+    const normals = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
+    const v = new THREE.Vector3();
+    const n = src.attributes.position.count;
+    const [pos, nor] = [new Float32Array(n * 3), new Float32Array(n * 3)];
+    for (let i = 0; i < n; i++) {
+      v.fromBufferAttribute(src.attributes.position, i).applyMatrix4(mesh.matrixWorld).toArray(pos, i * 3);
+      v.fromBufferAttribute(src.attributes.normal, i).applyMatrix3(normals).normalize().toArray(nor, i * 3);
+    }
+    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    g.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
+    g.setAttribute("uv", src.attributes.uv);
+    g.setAttribute("color", src.attributes.color);
+    g.setIndex(src.index);
+    const old = mesh.material as THREE.Material;
+    if (!made.has(old)) made.set(old, dress(old));
+    return { geometry: g, material: made.get(old)! };
+  });
+}
+
+export async function loadGuests(): Promise<Guest[]> {
+  return Promise.all(
+    GUESTS.map(async (name) => {
+      const { scene } = await file(name);
+      scene.updateMatrixWorld(true);
+      const made = new Map<THREE.Material, THREE.Material>();
+      return { near: parts(scene, `sit_${name}`, made), far: parts(scene, `sit_${name}_far`, made) };
+    }),
+  );
+}
+
+export type Avatar = {
+  root: THREE.Group;
+  /** шаг анимации: way — пройдено метров, pace — скорость м/с, time — с */
+  pose(way: number, pace: number, time: number): void;
+  dispose(): void;
+};
+
+const JOINTS = ["root", "spine03", "spine01", "neck01", "head", ...["L", "R"].flatMap((s) => ["upperarm01", "lowerarm01", "wrist", "upperleg01", "lowerleg01", "foot", "toe1-1"].map((b) => b + s))];
+
+export async function loadAvatar(name: Hero): Promise<Avatar> {
+  const { scene } = await file(name);
+  const root = new THREE.Group();
+  const body = meshesOf(scene.getObjectByName(`walk_${name}`));
+  const bone = Object.fromEntries(JOINTS.map((j) => [j, scene.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(j))!]));
+  for (const m of [...scene.children]) if (m.name.startsWith("sit_")) m.removeFromParent();
+  for (const m of body) {
+    m.material = dress(m.material as THREE.Material);
+    m.castShadow = !(m.material as THREE.Material).transparent;
+    m.frustumCulled = false; // скелет выводит фигуру за рамки исходной позы
+  }
+  root.add(scene);
+  const rest = bone.root.position.clone();
+  const [hipY, kneeY] = [bone.lowerleg01L.position.length(), bone.footL.position.length()];
+
+  const pose: Avatar["pose"] = (way, pace, time) => {
+    const go = Math.min(1, pace / 1.1);
+    const run = THREE.MathUtils.smoothstep(pace, 2.3, 3.4);
+    const a = (way / (1.42 + run * 0.95)) * Math.PI * 2;
+    const swing = go * (0.4 + run * 0.28);
+    let longest = 0;
+    for (const [s, k] of [["L", 1], ["R", -1]] as const) {
+      const f = a + (k < 0 ? Math.PI : 0);
+      const hip = Math.sin(f) * swing + go * (0.05 + run * 0.16);
+      // колено сгибается, когда нога переносится вперёд
+      const lift = Math.max(0, Math.cos(f + 0.45));
+      const knee = go * (0.1 + run * 0.22 + lift * lift * (0.95 + run * 0.65));
+      bone[`upperleg01${s}`].rotation.set(hip, 0, 0);
+      bone[`lowerleg01${s}`].rotation.set(-knee, 0, 0);
+      const push = go * Math.max(0, -Math.sin(f - 0.35)) * (1 - lift) * 0.42;
+      bone[`foot${s}`].rotation.set((knee - hip) * 0.85 - push, 0, 0);
+      bone[`toe1-1${s}`].rotation.set(push * 1.1, 0, 0);
+      longest = Math.max(longest, hipY * Math.cos(hip) + kneeY * Math.cos(hip - knee));
+      const arm = -Math.sin(f - 0.15) * go * (0.36 + run * 0.4);
+      bone[`upperarm01${s}`].rotation.set(arm + run * 0.1, 0, -k * go * 0.03);
+      bone[`lowerarm01${s}`].rotation.set(go * (0.16 + run * 1.15) + Math.max(0, arm) * 0.5, 0, 0);
+      bone[`wrist${s}`].rotation.set(0, 0, 0);
+    }
+    const calm = 1 - go;
+    const breath = Math.sin(time * 1.7) * calm;
+    // таз опускается ровно настолько, чтобы опорная нога стояла на полу
+    bone.root.position.set(rest.x + Math.sin(a) * go * 0.018 + Math.sin(time * 0.55) * calm * 0.008, rest.y + longest - hipY - kneeY + run * Math.abs(Math.cos(a)) * 0.05, rest.z);
+    bone.root.rotation.set(0, Math.sin(a) * go * 0.09, Math.cos(a) * go * 0.022);
+    bone.spine03.rotation.set(-go * 0.035 - run * 0.13 + breath * 0.008, -Math.sin(a) * go * 0.1, -Math.cos(a) * go * 0.02);
+    bone.spine01.rotation.set(breath * 0.012, -Math.sin(a) * go * 0.08, 0);
+    bone.neck01.rotation.set(run * 0.06, Math.sin(a) * go * 0.05, 0);
+    bone.head.rotation.set(run * 0.06 - breath * 0.012, Math.sin(time * 0.31) * calm * 0.12, 0);
+  };
+  pose(0, 0, 0);
+  return {
+    root,
+    pose,
+    dispose() {
+      for (const m of body) {
+        m.geometry.dispose();
+        const mat = m.material as THREE.MeshStandardMaterial;
+        mat.map?.dispose();
+        mat.dispose();
+      }
+    },
+  };
+}

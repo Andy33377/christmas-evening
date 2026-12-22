@@ -51,6 +51,7 @@ export const friendActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("add_late"), participantId: id, force: z.boolean().default(false) }),
   z.object({ action: z.literal("exclude"), a: id, b: id, mutual: z.boolean().default(true) }),
   z.object({ action: z.literal("unexclude"), id }),
+  z.object({ action: z.literal("tag"), ids: z.array(id).min(1).max(500), gender: z.enum(["MALE", "FEMALE"]) }),
   z.object({ action: z.literal("rule"), on: z.boolean() }),
 ]);
 export const announcementSchema = z.object({ title: z.string().trim().min(1).max(100), body: z.string().trim().min(1).max(1000) });

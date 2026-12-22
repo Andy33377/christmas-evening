@@ -27,6 +27,12 @@ void main() {
 const fragmentShader = `varying vec3 wp; varying vec3 wn; varying vec2 pane;
 uniform sampler2D yard; uniform samplerCube hall; uniform float time; uniform vec3 probe; uniform vec3 room;
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+/** Гладкий шум: без клеток, видных вплотную */
+float smoothNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3. - 2. * f);
+  return mix(mix(hash(i), hash(i + vec2(1., 0.)), f.x), mix(hash(i + vec2(0., 1.)), hash(i + 1.), f.x), f.y);
+}
 /** Снег на плоскости в d метрах за стеклом */
 float flakes(vec3 eye, float d, float cell, float speed) {
   vec3 q = wp + eye * (d / max(-eye.x, .05));
@@ -43,12 +49,16 @@ void main() {
   // двор стоит в 16 м за стеной: при движении он смещается, как настоящий
   vec3 far = wp + eye * (16. / max(-eye.x, .05));
   vec2 uv = vec2(.5 - far.z / 28., .42 + (far.y - 1.4) / 15.75);
-  col = texture2D(yard, vec2(uv.x, clamp(uv.y, .04, .97))).rgb * 1.25;
+  col = texture2D(yard, vec2(uv.x, clamp(uv.y, .06, .97))).rgb * 1.25;
+  // ниже края картинки — ровный снег, иначе последняя строка тянется полосами
+  float below = smoothstep(.2, .07, uv.y);
+  vec3 ground = vec3(.2, .27, .42) * (.8 + .4 * smoothNoise(far.zy * vec2(.8, 2.)));
+  col = mix(col, ground, below);
   float snow = flakes(eye, .5, .3, .5) * .55 + flakes(eye, 2., .42, .62) * .7 + flakes(eye, 5., .7, .8) * .6;
   col = mix(col, vec3(.75, .82, .95), min(snow, .85) * smoothstep(.0, .35, -eye.x));
   // иней по краю стекла и снег на отливе
   float edge = pane.y > ${(HEIGHT - RADIUS).toFixed(2)} ? ${RADIUS.toFixed(2)} - length(vec2(pane.x, pane.y - ${(HEIGHT - RADIUS).toFixed(2)})) : min(${RADIUS.toFixed(2)} - abs(pane.x), pane.y);
-  float grain = hash(floor(pane * 70.)) * .5 + hash(floor(pane * 23.)) * .5;
+  float grain = smoothNoise(pane * 60.) * .35 + smoothNoise(pane * 24.) * .4 + smoothNoise(pane * 9.) * .25;
   float frost = 1. - smoothstep(0., .1 + .12 * grain, edge);
   col = mix(col, vec3(.5, .6, .78), frost * .4);
   float drift = .06 + .025 * sin(pane.x * 5.) + .012 * sin(pane.x * 17.);

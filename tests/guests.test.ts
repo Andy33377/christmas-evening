@@ -47,11 +47,31 @@ describe("импорт", () => {
 
   it("⛔ сохраняется как pending; дубли пропускаются; тёзка помечается", async () => {
     expect((await previewImport(list)).map((r) => r.duplicate)).toEqual([false, false, true, false]);
-    expect(await importGuests(ADMIN_ID, list)).toEqual({ created: 3, duplicates: 1 });
+    expect(await importGuests(ADMIN_ID, list)).toEqual({ created: 3, confirmed: 0, filled: 0, duplicates: 1 });
     const guests = await listGuests();
     expect(guests.find((g) => g.username === "anna_p")).toMatchObject({ registration: "PENDING", game: "PENDING" });
     expect(guests.find((g) => g.username === "ivan_iv")).toMatchObject({ registration: "CONFIRMED", game: "PARTICIPATING" });
     expect(guests.find((g) => g.username === "other_ivan")?.reviewReason).toContain("Такое имя уже есть");
+  });
+
+  it("ожидающий, который в новом списке без ⛔, подтверждается; остальных не трогаем", async () => {
+    await importGuests(ADMIN_ID, "Петрова Анна @anna_p ⛔️\nСидоров Пётр @petr_s ⛔️\nОрлов Олег\nКац Мария (ж) @maria_k");
+    const maria = (await listGuests()).find((g) => g.username === "maria_k")!;
+    await updateGuest(ADMIN_ID, maria.id, { game: "DECLINED" });
+    const next = "Петрова Анна @anna_p\nСидоров Пётр @petr_s ⛔️\nОрлов Олег 077712345\nКац Мария (м) @maria_k";
+    expect((await previewImport(next)).map((r) => r.change)).toEqual(["confirm", null, "fill", null]);
+    expect((await listGuests()).find((g) => g.username === "anna_p")?.game).toBe("PENDING"); // проверка ничего не пишет
+    expect(await importGuests(ADMIN_ID, next)).toEqual({ created: 0, confirmed: 1, filled: 1, duplicates: 2 });
+    const by = new Map((await listGuests()).map((g) => [g.fullName, g]));
+    expect(by.get("Петрова Анна")).toMatchObject({ registration: "CONFIRMED", game: "PARTICIPATING" });
+    expect(by.get("Сидоров Пётр")).toMatchObject({ registration: "PENDING", game: "PENDING" });
+    expect(by.get("Орлов Олег")).toMatchObject({ phone: "37377712345", reviewReason: null });
+    expect(by.get("Кац Мария")).toMatchObject({ gender: "FEMALE", game: "DECLINED" });
+  });
+
+  it("строка с контактами двух разных людей никого не подтверждает", async () => {
+    await importGuests(ADMIN_ID, "Петрова Анна @anna_p ⛔️\nОрлов Олег 077712345 ⛔️");
+    expect((await previewImport("Петрова Анна @anna_p 077712345"))[0]).toMatchObject({ duplicate: true, change: null });
   });
 
   it("повторный и одновременный импорт не создаёт копий", async () => {

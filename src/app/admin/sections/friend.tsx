@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Users } from "lucide-react";
+import { Check, Users } from "lucide-react";
 import { StatusBadge } from "@/components/ui";
 import type { FriendAdminState } from "@/lib/friend/service";
 import { formatEventTime } from "@/lib/time";
@@ -16,6 +16,7 @@ const HISTORY: Record<string, string> = {
   friend_exclude: "Добавлен запрет",
   friend_unexclude: "Запрет снят",
   friend_rule: "Изменено правило «парни не дарят парням»",
+  friend_tag: "Участники отмечены списком",
   friend_reveal: "Просмотрены пары",
 };
 
@@ -25,6 +26,41 @@ export function RuleLine({ data, refresh }: { data: FriendAdminState; refresh: (
     <Line Icon={Users} title="Парни не дарят парням">
       <Switch label="Парни не дарят парням" on={data.noMalePairs} onChange={(on) => run(() => api("friend", "POST", { action: "rule", on }), on ? "Правило включено" : "Правило выключено").then(refresh)} />
     </Line>
+  );
+}
+
+/** Что осталось сделать до запуска: организатор видит один следующий шаг */
+function Steps({ f, untagged }: { f: FriendAdminState; untagged: number }) {
+  const { go } = useAdmin();
+  const drawn = f.status !== "DRAFT" && f.valid;
+  const steps = [
+    { done: f.counts.playing > 1, title: "Собрать участников", text: f.counts.playing > 1 ? `Играют ${f.counts.playing}` : "Участники → Импорт списка" },
+    ...(f.noMalePairs ? [{ done: f.counts.playing > 1 && !untagged, title: "Отметить, кто парень, а кто девушка", text: untagged ? `Осталось ${untagged}` : "Все отмечены" }] : []),
+    { done: drawn, title: "Провести жеребьёвку", text: "Участники её ещё не увидят" },
+    { done: false, title: "Опубликовать", text: "Каждый увидит своего получателя" },
+  ];
+  const next = steps.findIndex((s) => !s.done);
+  return (
+    <Card title="Запуск игры">
+      <ol className="space-y-3">
+        {steps.map((s, i) => (
+          <li key={s.title} aria-current={i === next ? "step" : undefined} className={`flex items-start gap-3 ${i > next ? "opacity-50" : ""}`}>
+            <span aria-hidden className={`mt-px grid size-6 shrink-0 place-items-center rounded-full text-[13px] font-semibold tabular-nums ${s.done ? "bg-emerald text-ivory" : i === next ? "bg-ivory text-night" : "bg-ivory/9 text-soft"}`}>
+              {s.done ? <Check size={14} /> : i + 1}
+            </span>
+            <span className="text-[15px] leading-snug">
+              {s.title}
+              <span className="block text-[13px] text-soft">{s.text}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      {next === 0 && (
+        <Btn className="mt-4" onClick={() => go("guests")}>
+          К участникам
+        </Btn>
+      )}
+    </Card>
   );
 }
 
@@ -74,6 +110,8 @@ export function FriendSection() {
           {f.counts.unlinked > 0 && `Ещё не входили в приложение: ${f.counts.unlinked}.`}
         </p>
       )}
+
+      {!published && <Steps f={f} untagged={untagged.length} />}
 
       <Card
         title="Жеребьёвка"
@@ -145,6 +183,19 @@ export function FriendSection() {
               </li>
             ))}
           </ul>
+        )}
+        {f.noMalePairs && untagged.length > 1 && (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Btn
+              onClick={async () => {
+                if (await confirmAction(`Отметить девушками всех оставшихся (${untagged.length})? Сначала отметьте в списке каждого парня.`))
+                  act({ action: "tag", ids: untagged.map((p) => p.id), gender: "FEMALE" }, (r: { count: number }) => `Отмечено: ${r.count}`);
+              }}
+            >
+              Остальные — девушки
+            </Btn>
+            <span className="text-[13px] text-soft">Быстрее так: отметьте парней, потом нажмите сюда.</span>
+          </div>
         )}
       </Card>
 

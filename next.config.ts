@@ -1,6 +1,13 @@
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 import type { NextConfig } from "next";
 
+/** Отпечаток содержимого public/models: меняется файл — меняется адрес, и телефон не покажет старый зал с новым кодом. */
+const models = createHash("sha256");
+for (const name of readdirSync("public/models").sort()) models.update(name).update(readFileSync(`public/models/${name}`));
+
 const nextConfig: NextConfig = {
+  env: { NEXT_PUBLIC_MODELS: models.digest("hex").slice(0, 10) },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
@@ -27,8 +34,8 @@ const nextConfig: NextConfig = {
       { source: "/", headers: [...base, { key: "Content-Security-Policy", value: "frame-ancestors https://web.telegram.org https://*.telegram.org" }] },
       { source: "/admin", headers: [...base, { key: "Content-Security-Policy", value: "frame-ancestors 'none'" }] },
       { source: "/api/:path*", headers: base },
-      // модели зала тяжёлые и меняются редко
-      { source: "/models/:path*", headers: [...base, { key: "Cache-Control", value: "public, max-age=3600, stale-while-revalidate=604800" }] },
+      // адрес модели содержит отпечаток содержимого, поэтому хранить её можно сколько угодно
+      { source: "/models/:path*", headers: [...base, { key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
     ];
   },
 };
