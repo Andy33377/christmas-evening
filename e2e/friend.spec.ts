@@ -122,13 +122,25 @@ test("по залу можно пройтись и вернуться", async ({
   await page.keyboard.up("KeyD");
   // на программной графике снимок может ждать кадр несколько секунд
   await expect.poll(async () => (await canvas.screenshot()).equals(before), { timeout: 25_000 }).toBe(false);
-  // персонажа можно сменить, а можно смотреть своими глазами
+  // у свободного стула можно сесть и встать; место этим не занимается
+  const sit = page.getByRole("button", { name: "Сесть на стул" });
+  await page.keyboard.down("KeyA");
+  await expect(sit).toBeVisible({ timeout: 20_000 });
+  await page.keyboard.up("KeyA");
+  await sit.click();
+  await expect(page.getByRole("button", { name: "Встать" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("Место этим не занято")).toBeVisible();
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("button", { name: "Встать" })).toHaveCount(0, { timeout: 10_000 });
+  expect(await sql(`SELECT 1 FROM "Booking"`)).toHaveLength(0);
+  // сразу вид от первого лица, но можно посмотреть на своего персонажа и сменить его
+  const eyes = page.getByRole("button", { name: "Смотреть своими глазами" });
+  await expect(eyes).toHaveAttribute("aria-pressed", "true");
+  await eyes.click();
+  await expect(eyes).toHaveAttribute("aria-pressed", "false");
   const other = page.waitForResponse((r) => r.url().includes("/models/person_b.glb") && r.ok());
   await page.getByRole("button", { name: "Сменить персонажа" }).click();
   await other;
-  const eyes = page.getByRole("button", { name: "Смотреть своими глазами" });
-  await eyes.click();
-  await expect(eyes).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Выйти" }).click();
   await expect(page.getByRole("application", { name: "Прогулка по залу" })).toHaveCount(0);
   await expect(page.getByText("Нажмите на стол")).toBeVisible();

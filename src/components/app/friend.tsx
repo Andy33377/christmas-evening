@@ -50,11 +50,11 @@ export function Friend({ friend, onChange }: { friend: MyFriend; onChange: (f: M
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-xl flex-col px-6 pb-[calc(var(--tabbar)+20px)] pt-[calc(var(--safe-top)+20px)]">
-      <h1 className="font-display text-[26px] font-medium tracking-[-0.01em]">Тайный друг</h1>
+      <h1 className="font-display text-[28px] font-medium">Тайный друг</h1>
       <div className="flex flex-1 flex-col items-center justify-center py-2 text-center">
         <GiftBox open={!!recipient} dimmed={!playable && friend.status !== "waiting"} name={recipient} />
         <div className="mt-5 min-h-24" aria-live="polite">
-          {title && <h2 className="font-display text-[23px] font-medium">{title}</h2>}
+          {title && <h2 className="font-display text-[24px] font-medium leading-7">{title}</h2>}
           <p className="mx-auto mt-2 max-w-[19rem] text-balance text-[15px] leading-relaxed text-soft">{text}</p>
         </div>
       </div>
@@ -71,13 +71,12 @@ export function Friend({ friend, onChange }: { friend: MyFriend; onChange: (f: M
 
 /** Коробка: крышка поднимается, изнутри выходит карточка с именем. */
 function GiftBox({ open, dimmed, name }: { open: boolean; dimmed: boolean; name: string | null }) {
-  const move = "transition-all duration-700 ease-ios";
+  const move = "transition-[opacity,translate,scale,transform] duration-700 ease-ios";
   return (
     <div className={`relative h-72 w-72 [@media(max-height:700px)]:-my-3 [@media(max-height:700px)]:scale-90 ${dimmed ? "opacity-45 saturate-50" : ""}`}>
-      <div aria-hidden className={`absolute inset-x-0 top-10 mx-auto h-56 w-56 rounded-full bg-gold/25 blur-3xl ${move} ${open ? "opacity-100" : "opacity-40"}`} />
       <div
-        className={`absolute inset-x-3 z-10 flex h-36 flex-col items-center justify-center rounded-2xl bg-[#f6efdf] px-4 text-night shadow-xl ${move} ${
-          open ? "top-0 opacity-100 delay-300" : "top-32 scale-75 opacity-0"
+        className={`absolute inset-x-3 top-0 z-10 flex h-36 flex-col items-center justify-center rounded-2xl bg-[#f6efdf] px-4 text-night shadow-xl ${move} ${
+          open ? "opacity-100 delay-300" : "translate-y-32 scale-75 opacity-0"
         }`}
       >
         {name && (

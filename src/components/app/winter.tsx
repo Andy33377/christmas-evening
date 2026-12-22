@@ -34,7 +34,7 @@ export function Snowfall({ className = "", fade }: { className?: string; /** с�
     // near: 0 — далеко и медленно, 1 — рядом, крупнее и быстрее
     const flakes = Array.from({ length: Math.min(240, Math.round((w * h) / 1900)) }, () => {
       const near = Math.random() ** 2;
-      return { x: Math.random(), y: Math.random() * h, near, r: 1.6 + near * 4.6, v: 34 + near * 78, sway: 5 + Math.random() * 13, phase: Math.random() * 6.28, speed: 0.25 + Math.random() * 0.5 };
+      return { x: Math.random(), y: Math.random() * h, near, r: 1.1 + near * 3.3, v: 34 + near * 78, sway: 5 + Math.random() * 13, phase: Math.random() * 6.28, speed: 0.25 + Math.random() * 0.5 };
     });
 
     let frame = 0;

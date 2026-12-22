@@ -107,7 +107,7 @@ export function Switch({ label, on, onChange }: { label: string; on: boolean; on
       onClick={() => onChange(!on)}
       className={`relative h-[31px] w-[51px] shrink-0 rounded-full transition-colors duration-300 ${on ? "bg-[#5f9a77]" : "bg-ivory/16"}`}
     >
-      <span aria-hidden className={`absolute left-0.5 top-0.5 h-[27px] w-[27px] rounded-full bg-white shadow-[0_2px_6px_rgb(0_0_0/0.35)] transition-transform duration-300 ease-spring ${on ? "translate-x-5" : ""}`} />
+      <span aria-hidden className={`absolute left-0.5 top-0.5 h-[27px] w-[27px] rounded-full bg-white shadow-[0_2px_6px_rgb(0_0_0/0.35)] transition-transform duration-300 ease-ios ${on ? "translate-x-5" : ""}`} />
     </button>
   );
 }

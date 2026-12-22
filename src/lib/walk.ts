@@ -1,5 +1,5 @@
 import { HALL, PILLARS, ROOMS, SEATS, SIZES, STAGE, TABLES } from "./hall-layout";
-import { CORRIDOR, toWorld, VENUE } from "./venue";
+import { chairYaw, CORRIDOR, toWorld, VENUE } from "./venue";
 
 /**
  * Прогулка по залу и коридору от первого лица: где можно пройти и на какой высоте пол.
@@ -12,7 +12,8 @@ export type Spot = { x: number; z: number };
 export const HEROES = ["a", "b"] as const;
 export type Hero = (typeof HEROES)[number];
 
-export const WALK = { eye: 1.65, speed: 2.1, run: 3.6, radius: 0.2, climb: 0.25 };
+/** Рост глаз стоя, пригнувшись и сидя; скорости, м/с; climb — ступенька без прыжка; прыжок около 60 см */
+export const WALK = { eye: 1.65, low: 1.15, seated: 1.2, speed: 2.1, run: 3.6, sneak: 1, radius: 0.2, climb: 0.25, jump: 3.6, gravity: 11 };
 
 const W = HALL.width / 200;
 const D = HALL.height / 200;
@@ -103,21 +104,71 @@ export function free({ x, z }: Spot): boolean {
   });
 }
 
-const passable = (from: Spot, to: Spot) => free(to) && Math.abs(floorAt(to) - floorAt(from)) <= WALK.climb;
-
-/** Шаг с обходом: если прямо не пройти, человек скользит вдоль препятствия. */
-export function move(from: Spot, dx: number, dz: number): Spot {
+/**
+ * Шаг с обходом: если прямо не пройти, человек скользит вдоль препятствия. feet — высота ступней: в прыжке можно
+ * оказаться там, куда шагом не подняться. Спуститься можно с любой высоты.
+ */
+export function move(from: Spot, dx: number, dz: number, feet = floorAt(from)): Spot {
   const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.05));
   let at = from;
   for (let i = 0; i < steps; i++) {
     const [sx, sz] = [dx / steps, dz / steps];
     const next = [0, 0.5, -0.5, 1, -1, 1.35, -1.35]
       .map((a) => ({ x: at.x + (sx * Math.cos(a) - sz * Math.sin(a)) * Math.cos(a), z: at.z + (sx * Math.sin(a) + sz * Math.cos(a)) * Math.cos(a) }))
-      .find((p) => passable(at, p));
+      .find((p) => free(p) && floorAt(p) - feet <= WALK.climb);
     if (!next) break;
     at = next;
+    feet = Math.max(feet, floorAt(at));
   }
   return at;
+}
+
+export type Chair = Spot & { id: string; yaw: number };
+const CHAIRS: Chair[] = SEATS.map((s) => ({ id: s.id, ...toWorld(s.x, s.y), yaw: chairYaw(s) }));
+
+/** Стул, на который человек смотрит с расстояния вытянутой руки; yaw — куда повёрнута голова (0 — к сцене) */
+export function chairAhead(at: Spot, yaw: number, vacant: (id: string) => boolean): Chair | null {
+  let best: Chair | null = null;
+  let least = Infinity;
+  for (const c of CHAIRS) {
+    const [dx, dz] = [c.x - at.x, c.z - at.z];
+    const d = Math.hypot(dx, dz);
+    const facing = (-dx * Math.sin(yaw) - dz * Math.cos(yaw)) / d;
+    const score = d * (2 - facing);
+    // вплотную хватает и стула сбоку, издалека на него надо смотреть
+    if (d > 1.2 || facing < (d < 0.85 ? -0.1 : 0.55) || score >= least || !vacant(c.id)) continue;
+    best = c;
+    least = score;
+  }
+  return best;
+}
+
+/** На сколько отодвигается стул, м, и сколько длится вся посадка, с */
+const PULL = 0.48;
+export const SIT_SECONDS = 1.9;
+const ease = (k: number, a: number, b: number) => {
+  const t = Math.min(1, Math.max(0, (k - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * Посадка за стол, k от 0 до 1: стул отодвигается, человек обходит его сбоку, садится и придвигается к столу.
+ * out — на сколько стул отодвинут, sit — насколько человек сел, hold — рука на спинке.
+ */
+export function sitting(at: Spot, chair: Chair, k: number): Spot & { out: number; sit: number; hold: number } {
+  const out = PULL * (ease(k, 0.04, 0.32) - ease(k, 0.78, 1));
+  const [bx, bz] = [Math.sin(chair.yaw), Math.cos(chair.yaw)]; // от стола назад
+  const [dx, dz] = [at.x - chair.x, at.z - chair.z];
+  const [side, behind] = [dx * bz - dz * bx, dx * bx + dz * bz];
+  const go = ease(k, 0.24, 0.68);
+  // кто стоит за спинкой, отступает вместе со стулом
+  const yieldBack = Math.abs(side) < 0.45 && behind > 0 ? Math.max(0, PULL * ease(k, 0.04, 0.32) + 0.42 - behind) : 0;
+  const from = { x: at.x + bx * yieldBack, z: at.z + bz * yieldBack };
+  const s = side < 0 ? -0.62 : 0.62;
+  const by = { x: chair.x + bz * s + bx * 0.3, z: chair.z - bx * s + bz * 0.3 };
+  const to = { x: chair.x + bx * out, z: chair.z + bz * out };
+  const mix = (q: "x" | "z") => (1 - go) ** 2 * from[q] + 2 * go * (1 - go) * by[q] + go * go * to[q];
+  return { x: mix("x"), z: mix("z"), out, sit: ease(k, 0.56, 0.82), hold: ease(k, 0, 0.08) * (1 - ease(k, 0.24, 0.4)) };
 }
 
 /** Высокие препятствия: сквозь них камера не смотрит. Столы и стулья ниже её, ими она не ограничена */

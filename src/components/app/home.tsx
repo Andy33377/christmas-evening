@@ -1,54 +1,66 @@
 import { useEffect, useState } from "react";
 import Image from "next/image";
-import { Armchair, ChevronRight, Gift, MapPin, type LucideIcon } from "lucide-react";
+import { ChevronRight, Navigation } from "lucide-react";
 import type { PublicSeatMap } from "@/lib/booking/service";
 import { EVENT_DATE_LABEL, EVENT_START, EVENT_TIME_LABEL, plural } from "@/lib/time";
 import { haptic } from "@/lib/telegram/webapp-client";
 import type { Tab } from "./glass-tab-bar";
 import type { Me } from "./types";
-import { Garland, Snowfall } from "./winter";
+import { Snowfall } from "./winter";
 
 const MAP_URL = "https://maps.app.goo.gl/gN1rXZqWVoKm4YvK8";
 
+/** Приглашение: небо со звездой и названием, под ним церковь; дальше — зал, подарок и объявления. */
 export function Home({ me, seats, onOpen, onShowSeat }: { me: Me; seats: PublicSeatMap | null; onOpen: (t: Tab) => void; onShowSeat: () => void }) {
   const booking = seats?.myBooking;
+  const open = (tab: Tab) => () => {
+    haptic("tap");
+    onOpen(tab);
+  };
   return (
-    <div className="relative mx-auto flow-root max-w-xl px-4 pb-[calc(var(--tabbar)+24px)]">
-      <div className="absolute inset-x-0 top-0 flow-root overflow-hidden sm:[mask-image:linear-gradient(90deg,transparent,#000_14%,#000_86%,transparent)]">
-        <Image src="/winter.webp" alt="Церковь «Спасение» зимним вечером" width={1620} height={2008} priority unoptimized className="fade absolute inset-0 h-full w-full object-cover object-[60%_100%]" />
-        <div aria-hidden className="mt-[calc(var(--safe-top)*0.5)] aspect-[5/6]" />
-        <div className="absolute inset-0 bg-linear-to-t from-night from-3% via-night/45 via-26% to-transparent to-42%" />
+    // --w — ширина колонки: кадр, заголовок и отступы держат пропорции на любом телефоне
+    <div className="relative mx-auto flow-root max-w-xl pb-[calc(var(--tabbar)+28px)] [--w:min(100vw,36rem)]">
+      {/* кадр стоит от кнопок Telegram, а не от края экрана: звезда всегда под названием. Небо над ним — отражение того же кадра */}
+      <div className="absolute inset-x-0 top-0 h-[calc(var(--safe-top)+var(--w)*1.75)] overflow-hidden [mask-image:linear-gradient(#000_76%,transparent)] sm:[mask-composite:intersect] sm:[mask-image:linear-gradient(#000_76%,transparent),linear-gradient(90deg,transparent,#000_18%,#000_82%,transparent)]">
+        <Image src="/winter.webp" alt="" width={1620} height={2008} priority unoptimized className="absolute bottom-[calc(var(--w)*1.75-1px)] h-[calc(var(--w)*1.75)] w-full -scale-y-100 object-cover object-[38%_0]" />
+        <Image src="/winter.webp" alt="Церковь «Спасение» зимним вечером" width={1620} height={2008} priority unoptimized className="absolute bottom-0 h-[calc(var(--w)*1.75)] w-full object-cover object-[38%_0]" />
         <Snowfall fade className="absolute inset-0 h-full w-full" />
       </div>
-      <Garland className="absolute -inset-x-1 -top-1.5" />
 
-      <section className="rise relative px-2 pb-3">
-        {/* место под церковь на картинке: текст начинается ниже ворот */}
-        <div aria-hidden className="-mx-6 mb-3 mt-[calc(var(--safe-top)*0.5)] aspect-[100/76]" />
-        <p className="text-[13px] font-medium text-gold-light">Церковь «Спасение», Бендеры</p>
-        <h1 className="mt-1 font-display text-[clamp(32px,9.6vw,40px)] font-medium leading-[1.06] tracking-[-0.015em]">Рождественский вечер</h1>
-        <p className="mt-2 text-[16px] text-ivory/85">
-          {EVENT_DATE_LABEL}, {EVENT_TIME_LABEL}
+      <header className="rise relative flex h-[calc(var(--safe-top)+var(--w)*1.27)] flex-col text-center">
+        <h1 className="mt-[calc(var(--safe-top)+var(--w)*0.03)] font-display text-[calc(var(--w)*0.108)] font-medium leading-[1.02] tracking-[-0.02em]">
+          Рождественский
+          <br />
+          вечер
+        </h1>
+      </header>
+
+      <section className="rise relative px-5 text-center" aria-label="Когда и где">
+        <p className="text-[20px] font-medium">
+          Суббота, {EVENT_DATE_LABEL}, {EVENT_TIME_LABEL}
         </p>
         <Countdown />
+        <a href={MAP_URL} target="_blank" rel="noopener noreferrer" onClick={() => haptic("tap")} className="press mt-4 inline-flex h-11 items-center gap-2 rounded-xl bg-ivory px-5 text-[15px] font-medium text-night">
+          <Navigation size={16} strokeWidth={1.5} aria-hidden /> Как добраться
+        </a>
+        <p className="mt-3 text-[14px] text-soft">{"Церковь «Спасение», Бендеры, ул.\u00a0Клары\u00a0Цеткин,\u00a02"}</p>
       </section>
 
-      {booking && (
-        <Ticket name={`${booking.firstName} ${booking.lastName}`} table={booking.tableNumber} seat={booking.seatNumber} onShow={onShowSeat} />
-      )}
-
-      <div className="relative mt-3 divide-y divide-line overflow-hidden rounded-3xl bg-surface">
-        {!booking && <Row Icon={Armchair} title="Рассадка" {...seatingText(me, seats)} onClick={() => onOpen("seating")} />}
-        <Row Icon={Gift} title="Тайный друг" {...friendText(me)} onClick={() => onOpen("friend")} />
-        <Row Icon={MapPin} title="Как добраться" text={"Бендеры, ул.\u00a0Клары\u00a0Цеткин,\u00a02"} href={MAP_URL} />
+      <div className="relative mt-10 space-y-8 px-5">
+        {booking ? (
+          <Ticket name={`${booking.firstName} ${booking.lastName}`} table={booking.tableNumber} seat={booking.seatNumber} onShow={onShowSeat} />
+        ) : (
+          <HallCard {...seatingText(me, seats)} onClick={open("seating")} />
+        )}
+        <GiftTag {...friendText(me)} onClick={open("friend")} />
       </div>
 
       {me.announcements.length > 0 && (
-        <section className="relative mt-7">
-          <h2 className="px-1 font-display text-[19px] font-medium">Объявления</h2>
-          <ul className="mt-2.5 space-y-2.5">
+        <section className="relative mt-10 px-5">
+          <h2 className="font-display text-[24px] font-medium">Объявления</h2>
+          <ul className="divide-y divide-line">
             {me.announcements.map((a) => (
-              <li key={a.id} className="rounded-3xl bg-surface px-5 py-4">
+              <li key={a.id} className="py-4">
                 <h3 className="text-[16px] font-medium">{a.title}</h3>
                 <p className="mt-1 whitespace-pre-line text-[15px] leading-relaxed text-soft">{a.body}</p>
               </li>
@@ -57,6 +69,39 @@ export function Home({ me, seats, onOpen, onShowSeat }: { me: Me; seats: PublicS
         </section>
       )}
     </div>
+  );
+}
+
+/** Настоящий вид зала из приложения, а не значок */
+function HallCard({ text, accent, onClick }: { text: string; accent?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="press block w-full text-left">
+      <Image src="/hall-view.webp" alt="" width={1080} height={810} unoptimized className="aspect-4/3 w-full rounded-2xl object-cover" />
+      <span className="mt-4 flex items-center gap-4">
+        <span className="min-w-0 flex-1">
+          <span className="block font-display text-[24px] font-medium leading-7">Рассадка</span>
+          <span className={`mt-1 block text-[15px] leading-5 ${accent ? "text-gold-light" : "text-soft"}`}>{text}</span>
+        </span>
+        <ChevronRight size={18} strokeWidth={1.5} className="shrink-0 text-soft" aria-hidden />
+      </span>
+    </button>
+  );
+}
+
+/** Бирка на подарке: светлая, когда внутри ждёт имя, и тёмная, пока ждать нечего */
+function GiftTag({ text, accent, onClick }: { text: string; accent?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="press relative block w-full text-left">
+      <span className={`flex min-h-26 flex-col justify-center rounded-r-2xl py-5 pl-20 pr-5 [clip-path:polygon(2.4rem_0,100%_0,100%_100%,2.4rem_100%,0_70%,0_30%)] ${accent ? "bg-gold-light text-night" : "bg-raised"}`}>
+        <span className="font-display text-[24px] font-medium leading-7">Тайный друг</span>
+        <span className={`mt-1 text-[15px] leading-5 ${accent ? "" : "text-soft"}`}>{text}</span>
+      </span>
+      {/* отверстие и лента */}
+      <svg aria-hidden viewBox="0 0 96 104" className="pointer-events-none absolute left-0 top-1/2 h-26 w-24 -translate-y-1/2 overflow-visible" fill="none">
+        <circle cx="38" cy="52" r="9" fill="var(--color-night)" />
+        <path d="M38 52C26 34 12 26-18 30M38 52C24 60 8 70-18 62" stroke="#a63d3a" strokeWidth="4" strokeLinecap="round" />
+      </svg>
+    </button>
   );
 }
 
@@ -85,35 +130,6 @@ function friendText(me: Me): { text: string; accent?: boolean } {
   }
 }
 
-function Row({ Icon, title, text, accent, onClick, href }: { Icon: LucideIcon; title: string; text: string; accent?: boolean; onClick?: () => void; href?: string }) {
-  const className = "flex w-full items-center gap-4 px-4 py-4 text-left transition-colors active:bg-raised";
-  const click = () => {
-    haptic("tap");
-    onClick?.();
-  };
-  const inner = (
-    <>
-      <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${accent ? "bg-gold text-night" : "bg-emerald/55 text-gold-light"}`}>
-        <Icon size={21} aria-hidden />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-[16px] font-medium">{title}</span>
-        <span className={`block text-[14px] leading-snug ${accent ? "text-gold-light" : "text-soft"}`}>{text}</span>
-      </span>
-      <ChevronRight size={18} className="shrink-0 text-muted" aria-hidden />
-    </>
-  );
-  return href ? (
-    <a href={href} target="_blank" rel="noopener noreferrer" onClick={click} className={className}>
-      {inner}
-    </a>
-  ) : (
-    <button type="button" onClick={click} className={className}>
-      {inner}
-    </button>
-  );
-}
-
 function Countdown() {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -121,31 +137,24 @@ function Countdown() {
     return () => clearInterval(t);
   }, []);
   const minutes = Math.floor((EVENT_START.getTime() - now) / 60_000);
-  if (minutes < 0) return minutes > -300 ? <p className="mt-3 text-[15px] font-medium text-gold-light">Вечер идёт прямо сейчас</p> : null;
+  if (minutes < 0) return minutes > -300 ? <p className="mt-1 text-[16px] text-gold-light">Вечер идёт прямо сейчас</p> : null;
   const [d, h, m] = [Math.floor(minutes / 1440), Math.floor(minutes / 60) % 24, minutes % 60];
-  const parts: [number, string][] = [
+  const parts = ([
     [d, plural(d, ["день", "дня", "дней"])],
     [h, plural(h, ["час", "часа", "часов"])],
     [m, plural(m, ["минута", "минуты", "минут"])],
-  ];
-  return (
-    <p className="mt-4 grid grid-cols-3 gap-2" aria-label="До начала вечера">
-      {parts.map(([n, label]) => (
-        <span key={label} className="flex flex-col items-center rounded-2xl bg-surface/85 py-2.5 ring-1 ring-inset ring-ivory/8">
-          <span className="font-display text-[26px] font-medium leading-none tabular-nums text-gold-light">{n}</span> <span className="mt-1.5 text-[12px] leading-none text-ivory/75">{label}</span>
-        </span>
-      ))}
-    </p>
-  );
+  ] as const).filter(([n]) => n > 0);
+  // за несколько дней минуты только мешают
+  return <p className="mt-1 text-[16px] tabular-nums text-ivory/80">{parts.length ? `До встречи ${parts.slice(0, 2).map((p) => p.join("\u00a0")).join(" ")}` : "Начинаем"}</p>;
 }
 
 function Ticket({ name, table, seat, onShow }: { name: string; table: number; seat: number; onShow: () => void }) {
   const notch = "absolute top-1/2 h-5 w-5 -translate-y-1/2 rounded-full bg-night";
   return (
-    <section className="rise relative mt-3 rounded-3xl bg-linear-to-br from-[#e6d2ab] to-[#cbb07f] text-night [animation-delay:60ms]" aria-label="Ваш билет">
+    <section className="rise relative rounded-2xl bg-gold-light text-night [animation-delay:60ms]" aria-label="Ваш билет">
       <div className="px-5 pb-4 pt-5">
-        <p className="text-[13px] text-night/70">Ваш билет</p>
-        <p className="mt-0.5 font-display text-[22px] font-semibold leading-tight">{name}</p>
+        <p className="text-[14px] text-night/75">Ваш билет</p>
+        <p className="mt-0.5 font-display text-[24px] font-medium leading-7">{name}</p>
         <dl className="mt-4 grid grid-cols-3 gap-3">
           <Cell label="Стол" value={table} />
           <Cell label="Место" value={seat} />
@@ -163,9 +172,9 @@ function Ticket({ name, table, seat, onShow }: { name: string; table: number; se
           haptic("tap");
           onShow();
         }}
-        className="flex w-full items-center justify-between px-5 py-4 text-[15px] font-semibold active:opacity-70"
+        className="flex w-full items-center justify-between px-5 py-4 text-[15px] font-medium active:opacity-70"
       >
-        Показать моё место <ChevronRight size={18} aria-hidden />
+        Показать моё место <ChevronRight size={18} strokeWidth={1.5} aria-hidden />
       </button>
     </section>
   );
@@ -173,7 +182,7 @@ function Ticket({ name, table, seat, onShow }: { name: string; table: number; se
 
 const Cell = ({ label, value }: { label: string; value: string | number }) => (
   <div>
-    <dt className="text-[13px] text-night/70">{label}</dt>
-    <dd className="font-display text-[25px] font-semibold tabular-nums leading-tight">{value}</dd>
+    <dt className="text-[14px] text-night/75">{label}</dt>
+    <dd className="font-display text-[24px] font-medium tabular-nums leading-tight">{value}</dd>
   </div>
 );

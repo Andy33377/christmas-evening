@@ -383,12 +383,14 @@ export type HallScene = {
   seatHits: THREE.InstancedMesh;
   tableHits: THREE.InstancedMesh;
   setStatuses: (s: Record<string, SeatVisual>, hiddenSeatId?: string | null) => void;
+  /** отодвинуть стул от стола на out метров */
+  pullChair: (id: string, out: number) => void;
   /** подробные люди вместо простых фигур */
   useGuests: (g: Guest[]) => void;
   /** персонаж прогулки вместе с тенью; null — убрать */
   setAvatar: (a: Avatar | null) => void;
-  /** где стоит персонаж и куда повёрнут; ground — высота пола под ним */
-  moveAvatar: (at: { x: number; z: number }, ground: number, yaw: number, visible: boolean) => void;
+  /** где персонаж и куда повёрнут; ground — высота пола под ним, feet — ступней: в прыжке тень остаётся на полу */
+  moveAvatar: (at: { x: number; z: number }, ground: number, yaw: number, visible: boolean, feet?: number) => void;
   dispose: () => void;
 };
 
@@ -636,6 +638,13 @@ export function createHallScene(): HallScene {
         if (last) setStatuses(...last); // внутри зала стулья настоящего цвета, сверху — цвета мест
       }
     },
+    pullChair(id, out) {
+      const i = spots.findIndex((s) => s.id === id);
+      if (i < 0) return;
+      const s = spots[i];
+      place(chairs, i, s.x + Math.sin(s.yaw) * out, 0, s.z + Math.cos(s.yaw) * out, s.yaw);
+      chairs.instanceMatrix.needsUpdate = true;
+    },
     useGuests(guests) {
       crowd = guests.map((g) => {
         const make = (parts: Guest["near"], n: number) =>
@@ -661,11 +670,11 @@ export function createHallScene(): HallScene {
       key.castShadow = !!next;
       if (next) scene.add(next.root, shade);
     },
-    moveAvatar(at, ground, yaw, visible) {
+    moveAvatar(at, ground, yaw, visible, feet = ground) {
       if (!avatar) return;
       avatar.root.visible = shade.visible = visible;
       if (corridor) corridor.mirror.visible = at.z > D / 2 - 3.5; // из глубины зала его не видно
-      avatar.root.position.set(at.x, ground, at.z);
+      avatar.root.position.set(at.x, feet, at.z);
       avatar.root.rotation.y = yaw;
       shade.position.set(at.x, ground + 0.004, at.z);
       key.target.position.set(0, 0.8, 0);

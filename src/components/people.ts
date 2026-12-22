@@ -70,8 +70,8 @@ export async function loadGuests(): Promise<Guest[]> {
 
 export type Avatar = {
   root: THREE.Group;
-  /** шаг анимации: way — пройдено метров, pace — скорость м/с, time — с */
-  pose(way: number, pace: number, time: number): void;
+  /** шаг анимации: way — пройдено метров, pace — скорость м/с, time — с; act — насколько человек сел, пригнулся, оторвался от пола и держится за спинку стула, 0…1 */
+  pose(way: number, pace: number, time: number, act?: { sit: number; low: number; air: number; hold: number }): void;
   dispose(): void;
 };
 
@@ -92,18 +92,18 @@ export async function loadAvatar(name: Hero): Promise<Avatar> {
   const rest = bone.root.position.clone();
   const [hipY, kneeY] = [bone.lowerleg01L.position.length(), bone.footL.position.length()];
 
-  const pose: Avatar["pose"] = (way, pace, time) => {
-    const go = Math.min(1, pace / 1.1);
+  const pose: Avatar["pose"] = (way, pace, time, { sit, low, air, hold } = { sit: 0, low: 0, air: 0, hold: 0 }) => {
+    const go = Math.min(1, pace / 1.1) * (1 - air * 0.7);
     const run = THREE.MathUtils.smoothstep(pace, 2.3, 3.4);
     const a = (way / (1.42 + run * 0.95)) * Math.PI * 2;
     const swing = go * (0.4 + run * 0.28);
     let longest = 0;
     for (const [s, k] of [["L", 1], ["R", -1]] as const) {
       const f = a + (k < 0 ? Math.PI : 0);
-      const hip = Math.sin(f) * swing + go * (0.05 + run * 0.16);
+      const hip = Math.sin(f) * swing + go * (0.05 + run * 0.16) + sit * 1.4 + low * 0.78 + air * (k > 0 ? 0.55 : 0.1);
       // колено сгибается, когда нога переносится вперёд
       const lift = Math.max(0, Math.cos(f + 0.45));
-      const knee = go * (0.1 + run * 0.22 + lift * lift * (0.95 + run * 0.65));
+      const knee = go * (0.1 + run * 0.22 + lift * lift * (0.95 + run * 0.65)) + sit * 1.42 + low * 1.35 + air * (k > 0 ? 0.95 : 0.6);
       bone[`upperleg01${s}`].rotation.set(hip, 0, 0);
       bone[`lowerleg01${s}`].rotation.set(-knee, 0, 0);
       const push = go * Math.max(0, -Math.sin(f - 0.35)) * (1 - lift) * 0.42;
@@ -111,8 +111,8 @@ export async function loadAvatar(name: Hero): Promise<Avatar> {
       bone[`toe1-1${s}`].rotation.set(push * 1.1, 0, 0);
       longest = Math.max(longest, hipY * Math.cos(hip) + kneeY * Math.cos(hip - knee));
       const arm = -Math.sin(f - 0.15) * go * (0.36 + run * 0.4);
-      bone[`upperarm01${s}`].rotation.set(arm + run * 0.1, 0, -k * go * 0.03);
-      bone[`lowerarm01${s}`].rotation.set(go * (0.16 + run * 1.15) + Math.max(0, arm) * 0.5, 0, 0);
+      bone[`upperarm01${s}`].rotation.set(arm + run * 0.1 + sit * 0.32 + low * 0.25 + air * 0.35 + hold * 0.62, 0, -k * go * 0.03);
+      bone[`lowerarm01${s}`].rotation.set(go * (0.16 + run * 1.15) + Math.max(0, arm) * 0.5 + sit * 0.95 + low * 0.5 + air * 0.4 + hold * 0.4, 0, 0);
       bone[`wrist${s}`].rotation.set(0, 0, 0);
     }
     const calm = 1 - go;
@@ -120,7 +120,7 @@ export async function loadAvatar(name: Hero): Promise<Avatar> {
     // таз опускается ровно настолько, чтобы опорная нога стояла на полу
     bone.root.position.set(rest.x + Math.sin(a) * go * 0.018 + Math.sin(time * 0.55) * calm * 0.008, rest.y + longest - hipY - kneeY + run * Math.abs(Math.cos(a)) * 0.05, rest.z);
     bone.root.rotation.set(0, Math.sin(a) * go * 0.09, Math.cos(a) * go * 0.022);
-    bone.spine03.rotation.set(-go * 0.035 - run * 0.13 + breath * 0.008, -Math.sin(a) * go * 0.1, -Math.cos(a) * go * 0.02);
+    bone.spine03.rotation.set(-go * 0.035 - run * 0.13 - low * 0.35 + breath * 0.008, -Math.sin(a) * go * 0.1, -Math.cos(a) * go * 0.02);
     bone.spine01.rotation.set(breath * 0.012, -Math.sin(a) * go * 0.08, 0);
     bone.neck01.rotation.set(run * 0.06, Math.sin(a) * go * 0.05, 0);
     bone.head.rotation.set(run * 0.06 - breath * 0.012, Math.sin(time * 0.31) * calm * 0.12, 0);

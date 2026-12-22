@@ -31,7 +31,7 @@ export function TabBar<T extends string>({ items, tab, onChange, dot, live, hidd
       >
         <span
           aria-hidden
-          className={`absolute inset-y-1 left-1 rounded-full bg-ivory/12 shadow-[inset_0_0.5px_0_rgb(255_255_255/0.25)] transition-[transform,opacity] duration-500 ease-spring ${index < 0 ? "opacity-0" : ""}`}
+          className={`absolute inset-y-1 left-1 rounded-full bg-ivory/12 shadow-[inset_0_0.5px_0_rgb(255_255_255/0.25)] transition-[transform,opacity] duration-500 ease-ios ${index < 0 ? "opacity-0" : ""}`}
           style={{ width: `calc((100% - 8px) / ${items.length})`, transform: `translateX(${Math.max(0, index) * 100}%)` }}
         />
         {items.map(({ id, label, Icon }) => (
@@ -47,7 +47,7 @@ export function TabBar<T extends string>({ items, tab, onChange, dot, live, hidd
             className={`press relative flex h-13 flex-col items-center justify-center gap-0.5 rounded-full transition-colors duration-300 ${tab === id ? "text-gold-light" : "text-soft"}`}
           >
             <span className="relative">
-              <Icon size={21} strokeWidth={tab === id ? 2.1 : 1.8} aria-hidden />
+              <Icon size={21} strokeWidth={1.75} aria-hidden />
               {dot === id && <span className="absolute -right-1.5 -top-0.5 h-2 w-2 rounded-full bg-gold" aria-label="Есть новое" />}
             </span>
             <span className={`whitespace-nowrap font-medium ${wide ? "text-[10px] sm:text-[11px]" : "text-[11px]"}`}>{label}</span>

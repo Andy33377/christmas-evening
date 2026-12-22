@@ -5,14 +5,14 @@ import Image from "next/image";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HALL, SEATS, TABLES } from "@/lib/hall-layout";
-import { ceilingAt, clearance, floorAt, move, openCorridor, WALK, WALK_START, type Hero, type Spot } from "@/lib/walk";
+import { ceilingAt, chairAhead, clearance, floorAt, move, openCorridor, SIT_SECONDS, sitting, WALK, WALK_START, type Chair, type Hero, type Spot } from "@/lib/walk";
 import { seatById, STAGE_FOCUS, toWorld, VENUE } from "@/lib/venue";
 import { Snowfall } from "./app/winter";
 import { createHallScene } from "./hall-scene";
 import type { SeatVisual } from "./seat-map";
 import { loadVenue, type Tiles } from "./venue-model";
 import { loadAvatar, loadGuests, type Avatar } from "./people";
-import { stillInput, WalkPad } from "./walk-pad";
+import { stillInput, WalkPad, type ChairAct } from "./walk-pad";
 
 type Props = {
   /** Свободная от меню часть экрана: зал встаёт по её центру. Сам холст всегда во весь экран и не меняет размер. */
@@ -40,7 +40,7 @@ type Props = {
 };
 
 type Pose = { pos: THREE.Vector3; target: THREE.Vector3; fov: number };
-/** Сколько метров от камеры до спины персонажа */
+/** Сколько метров от камеры до спины персонажа, пока человек не приблизил её сам */
 const BOOM = 2.5;
 /** …и на сколько она сдвинута вправо на каждый метр: фигура не закрывает сцену */
 const SHOULDER = 0.15;
@@ -75,9 +75,10 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
   const [church] = useState(() => withIntro && !introSeen() && !matchMedia("(prefers-reduced-motion: reduce)").matches);
   const skip = useRef<() => void>(() => {});
   const walkInput = useRef(stillInput());
-  const cb = useRef({ onSeatTap, onFail, forced, active, withIntro, ownEyes });
+  const [chairAct, setChairAct] = useState<ChairAct>(null);
+  const cb = useRef({ onSeatTap, onFail, forced, active, withIntro, ownEyes, statuses });
   useEffect(() => {
-    cb.current = { onSeatTap, onFail, forced, active, withIntro, ownEyes };
+    cb.current = { onSeatTap, onFail, forced, active, withIntro, ownEyes, statuses };
   });
 
   useEffect(() => {
@@ -237,61 +238,148 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         () => void (doorAsked = false), // сеть подвела — попробуем при следующей прогулке
       );
     };
-    let walker: { at: Spot; yaw: number; pitch: number; eye: number; pace: number; way: number; body: number; boom: number } | null = null;
+    let walker: {
+      at: Spot; yaw: number; pitch: number; pace: number; way: number; body: number; boom: number;
+      /** ступни над полом зала, скорость вверх; air — в прыжке или падает; dip — присел, приземляясь */
+      feet: number; up: number; air: boolean; dip: number;
+      /** насколько пригнулся, выбранное отдаление камеры за спиной, обычный угол обзора */
+      low: number; zoom: number; fov: number;
+      /** стул: k — насколько человек уже сел */
+      chair: { seat: Chair; k: number; leaving: boolean; last: Spot; free: boolean } | null;
+    } | null = null;
+    const vacant = (id: string) => !["taken", "reserved"].includes(cb.current.statuses[id]);
+    /** какую кнопку показать у стула; React узнаёт только об изменениях */
+    let offered: ChairAct = null;
+    const offer = (next: ChairAct) => {
+      if (next !== offered) setChairAct((offered = next));
+    };
     let avatar: Avatar | null = null;
     let wanted: Hero | null = null;
     const heading = new THREE.Vector3();
+    const { damp, clamp, lerp } = THREE.MathUtils;
+    const near = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
     const stepWalk = (dt: number) => {
       const w = walker!;
       const inp = walkInput.current;
+      const own = cb.current.ownEyes;
       const turned = inp.lookX !== 0 || inp.lookY !== 0;
       w.yaw += inp.lookX * 0.0052;
-      w.pitch = THREE.MathUtils.clamp(w.pitch + inp.lookY * 0.0042, -1.1, 1.1);
-      inp.lookX = inp.lookY = 0;
+      w.pitch = clamp(w.pitch + inp.lookY * 0.0052, own ? -1.45 : -1.1, own ? 1.45 : 1.1);
+      w.zoom = clamp(w.zoom * inp.zoom, 1.1, 3.6);
+      const { act, jump } = inp;
+      Object.assign(inp, { lookX: 0, lookY: 0, zoom: 1, act: false, jump: false });
+
       const push = Math.hypot(inp.side, inp.ahead);
-      // разгон и остановка мягкие, поэтому шаг не дёргает камеру
-      w.pace = THREE.MathUtils.damp(w.pace, push * (inp.run ? WALK.run : WALK.speed), 9, dt);
-      if (push > 0 && dt > 0) {
+      const steady = !w.air && !w.chair;
+      if (w.chair) w.chair.leaving ||= act || jump || push > 0.35;
+      else if (act && steady) {
+        const seat = chairAhead(w.at, w.yaw, vacant);
+        if (seat) w.chair = { seat, k: 0, leaving: false, last: w.at, free: false };
+      } else if (jump && steady) {
+        w.up = WALK.jump;
+        w.air = true;
+      }
+
+      // разгон и остановка мягкие, поэтому шаг не дёргает камеру; назад и пригнувшись не бегают
+      const running = inp.run && inp.ahead > 0.3 && !inp.low;
+      const speed = push * (inp.low ? WALK.sneak : running ? WALK.run : WALK.speed);
+      if (!w.chair) w.pace = damp(w.pace, speed, w.air ? 2.5 : 10, dt);
+      if (push > 0 && dt > 0 && !w.chair) {
         const [sin, cos] = [Math.sin(w.yaw), Math.cos(w.yaw)];
         const k = (w.pace * dt) / push;
-        const next = move(w.at, (inp.side * cos - inp.ahead * sin) * k, (-inp.side * sin - inp.ahead * cos) * k);
-        w.way += Math.hypot(next.x - w.at.x, next.z - w.at.z);
+        const next = move(w.at, (inp.side * cos - inp.ahead * sin) * k, (-inp.side * sin - inp.ahead * cos) * k, w.feet);
+        if (!w.air) w.way += Math.hypot(next.x - w.at.x, next.z - w.at.z);
         w.at = next;
       }
-      const ground = floorAt(w.at) + WALK.eye;
-      w.eye = THREE.MathUtils.damp(w.eye, ground, 10, dt);
+
+      // высота: ступеньки плавно, край сцены и прыжок — по законам падения
+      const floor = floorAt(w.at);
+      if (!w.air && w.feet - floor > WALK.climb) w.air = true;
+      if (w.air) {
+        w.up -= WALK.gravity * dt;
+        w.feet += w.up * dt;
+        if (w.up <= 0 && w.feet <= floor) {
+          w.dip = Math.min(1, -w.up / 4);
+          Object.assign(w, { feet: floor, up: 0, air: false });
+        }
+      } else w.feet = Math.abs(floor - w.feet) < 0.003 ? floor : damp(w.feet, floor, 12, dt);
+      w.dip = w.dip < 0.01 ? 0 : damp(w.dip, 0, 9, dt);
+
+      // стул: человек плавно переходит на него и обратно
+      let here = w.at;
+      let [sit, hold] = [0, 0];
+      if (w.chair) {
+        const c = w.chair;
+        c.k = clamp(c.k + ((c.leaving ? -1.25 : 1) * dt) / (reduced ? 0.01 : SIT_SECONDS), 0, 1);
+        const now = sitting(w.at, c.seat, c.k);
+        hall.pullChair(c.seat.id, now.out);
+        ({ sit, hold } = now);
+        here = now;
+        // обходит стул своими ногами: шаги по пройденному пути
+        const gone = Math.hypot(now.x - c.last.x, now.z - c.last.z);
+        c.last = now;
+        w.way += gone * (1 - sit);
+        w.pace = dt > 0 ? damp(w.pace, Math.min(1.6, gone / dt) * (1 - sit), 12, dt) : w.pace;
+        // сначала человек смотрит на стул, который отодвигает, потом на стол; если крутит головой сам — не мешаем
+        if (turned) c.free = true;
+        if (!c.leaving && !c.free && c.k < 1) {
+          const early = c.k < 0.34;
+          const [tx, tz] = [c.seat.x + Math.sin(c.seat.yaw) * now.out, c.seat.z + Math.cos(c.seat.yaw) * now.out];
+          const to = early ? Math.atan2(here.x - tx, here.z - tz) : c.seat.yaw;
+          w.yaw += near(w.yaw, to) * (1 - Math.exp(-dt * 6));
+          w.pitch = damp(w.pitch, early ? (own ? -0.75 : -0.2) : own ? -0.2 : -0.12, 5, dt);
+        }
+        if (c.leaving && c.k === 0) w.chair = null;
+      }
+      const low = inp.low && !w.chair ? 1 : 0;
+      w.low = Math.abs(low - w.low) < 0.005 ? low : damp(w.low, low, 14, dt);
+      const tall = lerp(lerp(WALK.eye, WALK.low, w.low), WALK.seated, sit);
+      const eye = w.feet + tall - w.dip * 0.16;
+
       const cosP = Math.cos(w.pitch);
       heading.set(-Math.sin(w.yaw) * cosP, Math.sin(w.pitch), -Math.cos(w.yaw) * cosP);
-      // персонаж поворачивается туда, куда идёт, камера остаётся за его спиной
-      if (push > 0.05) {
-        const to = w.yaw - Math.atan2(inp.side, inp.ahead);
-        w.body += Math.atan2(Math.sin(to - w.body), Math.cos(to - w.body)) * (1 - Math.exp(-dt * 9));
+      if (w.chair) w.body += near(w.body, w.chair.seat.yaw) * (1 - Math.exp(-dt * 9));
+      else if (push > 0.05 && !own) {
+        // персонаж поворачивается туда, куда идёт, камера остаётся за его спиной
+        w.body += near(w.body, w.yaw - Math.atan2(inp.side, inp.ahead)) * (1 - Math.exp(-dt * 9));
         if (inp.ahead > 0.2 && !turned) w.yaw -= inp.side * 0.55 * dt; // камера плавно доворачивает за шагом
       }
-      const behind = avatar && !cb.current.ownEyes;
-      if (cb.current.ownEyes) w.body = w.yaw; // в зеркале человек смотрит туда же, куда и камера
+      const behind = avatar && !own;
+      if (own && !w.chair) w.body = w.yaw; // в зеркале человек смотрит туда же, куда и камера
       // камера стоит сзади и чуть правее плеча; проверяем ровно этот отрезок, иначе она заходит за стену
       const [rx, rz] = [Math.cos(w.yaw), -Math.sin(w.yaw)];
       const [bx, bz] = [rx * SHOULDER - heading.x, rz * SHOULDER - heading.z];
       const slant = Math.hypot(bx, bz) || 1;
-      const reach = behind ? Math.min(BOOM, clearance(w.at, bx / slant, bz / slant, BOOM * slant) / slant) : 0;
+      const reach = behind ? Math.min(w.zoom, clearance(here, bx / slant, bz / slant, w.zoom * slant) / slant) : 0;
       // к стене камера прижимается сразу, а отходит плавно
-      w.boom = reach < w.boom ? THREE.MathUtils.damp(w.boom, reach, 22, dt) : THREE.MathUtils.damp(w.boom, reach, 4, dt);
+      w.boom = reach < w.boom ? damp(w.boom, reach, 22, dt) : damp(w.boom, reach, 5, dt);
       if (Math.abs(w.boom - reach) < 0.004) w.boom = reach;
       const third = Math.min(1, w.boom / 0.75);
-      const bob = reduced ? 0 : Math.sin(w.way * 8.4) * 0.014 * Math.min(1, w.pace) * (1 - third);
-      const side = SHOULDER * w.boom;
-      camera.position.set(w.at.x + rx * side, w.eye + bob - 0.12 * third, w.at.z + rz * side).addScaledVector(heading, -w.boom);
-      const low = floorAt(w.at) + 0.35;
-      if (camera.position.y < low) camera.position.y = low;
-      const high = Math.min(ceilingAt(camera.position), ceilingAt(w.at));
+      // шаг виден глазами: голова чуть качается вверх-вниз и из стороны в сторону
+      const sway = reduced || w.air ? 0 : Math.min(1, w.pace / WALK.speed) * (1 - third);
+      const bob = Math.sin(w.way * 8.4) * 0.02 * sway;
+      const side = SHOULDER * w.boom + Math.sin(w.way * 4.2) * 0.014 * sway;
+      camera.position.set(here.x + rx * side, eye + bob - 0.12 * third, here.z + rz * side).addScaledVector(heading, -w.boom);
+      const ground = floorAt(here);
+      if (camera.position.y < ground + 0.35) camera.position.y = ground + 0.35;
+      const high = Math.min(ceilingAt(camera.position), ceilingAt(here));
       if (camera.position.y > high) camera.position.y = high;
       controls.target.copy(camera.position).add(heading);
       camera.lookAt(controls.target);
-      hall.moveAvatar(w.at, w.eye - WALK.eye, w.body, w.boom > 0.55);
-      avatar?.pose(w.way, w.pace, reduced ? 0 : performance.now() / 1000);
-      if (Math.abs(w.boom - reach) > 0.004) return true;
-      return push > 0 || turned || w.pace > 0.02 || Math.abs(ground - w.eye) > 0.003;
+      // на бегу обзор чуть шире: скорость чувствуется
+      const wide = w.fov + (running && w.pace > WALK.speed && !reduced ? 7 : 0);
+      if (camera.fov !== wide) {
+        camera.fov = Math.abs(camera.fov - wide) < 0.05 ? wide : damp(camera.fov, wide, 7, dt);
+        camera.updateProjectionMatrix();
+      }
+      hall.moveAvatar(here, ground, w.body, w.boom > 0.55, w.feet);
+      const air = w.air ? clamp((w.feet - floor) / 0.25, 0, 1) : 0;
+      avatar?.pose(w.way, w.pace, reduced ? 0 : performance.now() / 1000, { sit, low: Math.max(w.low, w.dip * 0.5) * (1 - air), air, hold });
+      offer(w.chair ? (w.chair.leaving ? null : "stand") : !w.air && chairAhead(w.at, w.yaw, vacant) ? "sit" : null);
+      return (
+        push > 0 || turned || act || w.pace > 0.02 || w.air || w.dip > 0 || w.feet !== floor || w.low !== low ||
+        Math.abs(w.boom - reach) > 0.004 || camera.fov !== wide || (!!w.chair && (w.chair.leaving || w.chair.k < 1))
+      );
     };
     const setDpr = (next: number) => {
       if (next === dpr) return;
@@ -508,7 +596,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         const pos = new THREE.Vector3(WALK_START.x, eye, WALK_START.z);
         flyTo({ pos, target: pos.clone().add(new THREE.Vector3(0, 0, -1)), fov: size.w / size.h < 0.8 ? 72 : 58 }, 1300, () => {
           controls.enabled = false;
-          walker = { at: { ...WALK_START }, yaw: 0, pitch: -0.08, eye, pace: 0, way: 0, body: 0, boom: 0 };
+          walker = { at: { ...WALK_START }, yaw: 0, pitch: -0.08, pace: 0, way: 0, body: 0, boom: 0, feet: floorAt(WALK_START), up: 0, air: false, dip: 0, low: 0, zoom: BOOM, fov: camera.fov, chair: null };
           invalidate();
         });
       },
@@ -518,7 +606,9 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         before = null;
         measureFrame();
         seated = null;
+        if (walker?.chair) hall.pullChair(walker.chair.seat.id, 0);
         walker = null;
+        offer(null);
         avatar = wanted = null;
         hall.setAvatar(null);
         applyLimits();
@@ -653,6 +743,8 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       <div ref={host} role="img" aria-label="3D-зал" data-phase={phase} className={`absolute inset-0 transition-opacity duration-500 ${phase === "loading" ? "opacity-0" : ""}`} />
       {walking && (
         <WalkPad
+          chair={chairAct}
+          aim={ownEyes && chairAct !== "stand"}
           onInput={(change) => {
             change(walkInput.current);
             api.current?.invalidate();

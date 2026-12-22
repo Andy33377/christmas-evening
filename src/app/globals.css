@@ -16,7 +16,6 @@
   --color-muted: #68766d;
   --color-danger: #d76f6f;
   --color-line: rgb(242 240 233 / 0.09);
-  --ease-spring: cubic-bezier(0.32, 1.28, 0.5, 1);
   --ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
@@ -50,10 +49,10 @@ body {
     backdrop-filter: none;
   }
   .press {
-    transition: scale 0.25s var(--ease-spring), opacity 0.2s;
+    transition: scale 0.16s var(--ease-ios), opacity 0.16s;
   }
   .press:active {
-    scale: 0.965;
+    scale: 0.98;
   }
 }
 

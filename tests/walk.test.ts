@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { SEATS, TABLES } from "@/lib/hall-layout";
 import { CORRIDOR, toWorld } from "@/lib/venue";
-import { ceilingAt, clearance, floorAt, free, move, openCorridor, WALK_START, type Spot } from "@/lib/walk";
+import { ceilingAt, chairAhead, clearance, floorAt, free, move, openCorridor, sitting, WALK_START, type Spot } from "@/lib/walk";
 
 const STEP = 0.1;
 /** Все точки, куда можно дойти от начала прогулки */
@@ -48,6 +48,45 @@ describe("прогулка по залу", () => {
       expect(Math.min(...all.map((p) => Math.hypot(p.x - c.x, p.z - c.z))), `стол ${t.number}`).toBeLessThan(2);
     }
     expect(all.some((p) => floorAt(p) === 0.4)).toBe(true);
+  });
+
+  it("сбоку на сцену попадают только прыжком, а спуститься можно просто шагнув", () => {
+    const [below, above] = [{ x: 4.8, z: -2 }, { x: 4.8, z: -2.7 }];
+    expect([free(below), free(above), floorAt(below), floorAt(above)]).toEqual([true, true, 0, 0.4]);
+    expect(floorAt(move(below, 0, above.z - below.z))).toBe(0);
+    expect(floorAt(move(below, 0, above.z - below.z, 0.3))).toBe(0.4);
+    expect(floorAt(move(above, 0, below.z - above.z))).toBe(0);
+  });
+
+  it("сесть можно на свободный стул перед собой, но не за спиной и не на занятый", () => {
+    const near = reachable().find((p) => chairAhead(p, 0, () => true))!;
+    const chair = chairAhead(near, 0, () => true)!;
+    expect(chair.z).toBeLessThan(near.z);
+    expect(chairAhead(near, 0, (id) => id !== chair.id)?.id).not.toBe(chair.id);
+    expect(chairAhead(near, Math.PI, () => true)?.id).not.toBe(chair.id);
+    // к столам у стены вплотную не пройти, к остальным стульям — можно
+    const all = reachable();
+    const open = SEATS.filter((s) => {
+      const c = toWorld(s.x, s.y);
+      return all.some((p) => Math.hypot(p.x - c.x, p.z - c.z) < 1.2 && chairAhead(p, Math.atan2(p.x - c.x, p.z - c.z), (id) => id === s.id));
+    });
+    expect(open.length).toBeGreaterThan(160);
+  });
+
+  it("стул отодвигается, человек обходит его и садится; встать — то же самое в обратную сторону", () => {
+    const at = reachable().find((p) => chairAhead(p, 0, () => true))!;
+    const chair = chairAhead(at, 0, () => true)!;
+    const start = sitting(at, chair, 0);
+    expect(start).toMatchObject({ x: at.x, z: at.z, out: 0, sit: 0 });
+    const end = sitting(at, chair, 1);
+    expect([end.x - chair.x, end.z - chair.z, end.out, end.sit].map((n) => Math.abs(Math.round(n * 100)))).toEqual([0, 0, 0, 100]);
+    expect(sitting(at, chair, 0.45).out).toBeGreaterThan(0.4);
+    let last = start;
+    for (let k = 0.01; k <= 1; k += 0.01) {
+      const now = sitting(at, chair, k);
+      expect(Math.hypot(now.x - last.x, now.z - last.z), "без скачков").toBeLessThan(0.08);
+      last = now;
+    }
   });
 
   it("в коридор можно выйти, только когда его модель загружена", () => {

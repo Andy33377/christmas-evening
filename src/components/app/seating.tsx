@@ -57,7 +57,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
   const [viewing, setViewing] = useState<string | null>(null);
   const [walking, setWalking] = useState(false);
   const [hero, setHero] = useState<Hero>("a");
-  const [ownEyes, setOwnEyes] = useState(false);
+  const [ownEyes, setOwnEyes] = useState(true);
   const [resetKey, setResetKey] = useState(0);
   const [firstName, setFirstName] = useState(me.firstName);
   const [lastName, setLastName] = useState(me.lastName);
@@ -202,7 +202,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
         <div role="group" aria-label="Режим схемы" className="pointer-events-auto relative flex rounded-full bg-surface p-1">
           <span
             aria-hidden
-            className={`absolute inset-y-1 left-1 w-12 rounded-full bg-ivory/14 shadow-[inset_0_0.5px_0_rgb(255_255_255/0.25)] transition-transform duration-500 ease-spring ${mode === "2d" ? "translate-x-full" : ""}`}
+            className={`absolute inset-y-1 left-1 w-12 rounded-full bg-ivory/14 shadow-[inset_0_0.5px_0_rgb(255_255_255/0.25)] transition-transform duration-500 ease-ios ${mode === "2d" ? "translate-x-full" : ""}`}
           />
           {(["3d", "2d"] as const).map((m) => (
             <button

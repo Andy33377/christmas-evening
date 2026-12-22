@@ -26,7 +26,7 @@ export function PrimaryButton({ className = "", ...p }: BtnProps) {
     <button
       type="button"
       {...p}
-      className={`press h-12 w-full rounded-2xl bg-linear-to-b from-gold-light to-gold px-5 text-[16px] font-semibold text-night shadow-[inset_0_0.5px_0_rgb(255_255_255/0.6)] disabled:opacity-40 ${className}`}
+      className={`press h-12 w-full rounded-2xl bg-gold-light px-5 text-[16px] font-medium text-night disabled:opacity-40 ${className}`}
     />
   );
 }
