@@ -85,17 +85,12 @@ NEXT_PUBLIC_TELEGRAM_BOT_USERNAME=TestBot npm run build && npm run test:e2e
 Пишет гостям от аккаунта организатора. Нужен сервер, который работает постоянно (не Vercel).
 
 1. На https://my.telegram.org получить `api_id` и `api_hash`. Подойдут и от другого своего приложения: они относятся к аккаунту.
-2. Придумать пароль шифрования: `openssl rand -hex 32` → `USERBOT_SESSION_KEY`.
-3. На сервере создать `.env.userbot`: `DATABASE_URL`, `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `USERBOT_SESSION_KEY`,
-   `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME`. Значения без кавычек. Файл в `.gitignore`.
-4. Организатор входит сам, прямо на сервере:
-   `docker compose -f docker-compose.userbot.yml run --rm --build userbot node_modules/.bin/tsx scripts/userbot/login.mts`.
-   Спросит телефон и код, напечатает зашифрованную строку `USERBOT_SESSION` — добавить её в `.env.userbot`.
-   Без сервера то же самое делает `npm run userbot:login` на компьютере. Сессию другого проекта не использовать.
-5. `docker compose -f docker-compose.userbot.yml up -d --build`. Процесс в тестовом режиме: очередь проходит, ничего не отправляется.
-6. Проверка связи:
+2. На сервере с Docker скачать проект и запустить `bash scripts/userbot/setup.sh`. Скрипт спросит ключи, имя бота и `DATABASE_URL`,
+   даст организатору войти в Telegram (телефон и код), запишет всё в `.env.userbot` (он в `.gitignore`) и запустит процесс
+   в тестовом режиме: очередь проходит, ничего не отправляется. Сессию другого проекта не использовать.
+3. Проверка связи:
    `docker compose -f docker-compose.userbot.yml run --rm -e USERBOT_LIVE=1 userbot node_modules/.bin/tsx scripts/userbot/worker.mts --test` отправит одно сообщение самому себе.
-7. Настоящая отправка: добавить `USERBOT_LIVE=1` и перезапустить. Очередь всё равно ждёт подтверждения в админке.
+4. Настоящая отправка: добавить в `.env.userbot` строку `USERBOT_LIVE=1` и снова запустить `setup.sh`. Очередь всё равно ждёт подтверждения в админке.
 
 Между сообщениями пауза 25 секунд. Если Telegram просит подождать, очередь останавливается и показывает причину.
 Ответ «стоп» отключает сообщения этому человеку.

@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { TelegramClient } from "telegram";
@@ -44,8 +45,15 @@ await client.start({
     return Promise.resolve(false);
   },
 });
-console.log("\nГотово. Добавьте строку в переменные окружения сервера UserBot (не в Git):\n");
-console.log(`USERBOT_SESSION="${encryptSession(session.save(), key)}"`);
+const encrypted = encryptSession(session.save(), key);
+if (process.env.USERBOT_SESSION_OUT) {
+  // setup.sh сам допишет строку в .env.userbot
+  writeFileSync(process.env.USERBOT_SESSION_OUT, encrypted, { mode: 0o600 });
+  console.log("\nВход выполнен.");
+} else {
+  console.log("\nГотово. Добавьте строку в переменные окружения сервера UserBot (не в Git):\n");
+  console.log(`USERBOT_SESSION="${encrypted}"`);
+}
 rl.close();
 await client.disconnect();
 process.exit(0);
