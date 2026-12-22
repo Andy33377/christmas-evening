@@ -6,7 +6,7 @@ import { listParticipants, type Participant } from "@/lib/booking/admin";
 import { prisma } from "@/lib/db";
 import { listGuests, type Guest } from "@/lib/guests/service";
 import { HALL, PILLARS, ROOMS, SEATS, SIZES, STAGE, TABLES } from "@/lib/hall-layout";
-import { EVENT_DATE_LABEL, EVENT_TIME_LABEL, formatEventTime } from "@/lib/time";
+import { EVENT_CHECKIN_LABEL, EVENT_DATE_LABEL, EVENT_TIME_LABEL, formatEventTime } from "@/lib/time";
 import type { ExportKind } from "@/lib/validation";
 
 type Cell = string | number;
@@ -151,7 +151,7 @@ export async function entranceList(): Promise<EntranceRow[]> {
 
 const entrancePdf = (list: EntranceRow[]) =>
   pdf({}, (doc) => {
-    heading(doc, "Регистрация на входе", `Рождественский вечер, ${EVENT_DATE_LABEL}, ${EVENT_TIME_LABEL}. В списке: ${list.length}`);
+    heading(doc, "Регистрация на входе", `Рождественский вечер, ${EVENT_DATE_LABEL}. Регистрация с ${EVENT_CHECKIN_LABEL}, начало в ${EVENT_TIME_LABEL}. В списке: ${list.length}`);
     drawTable(
       doc,
       {

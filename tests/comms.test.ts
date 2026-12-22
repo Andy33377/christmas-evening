@@ -55,7 +55,7 @@ describe("очередь", () => {
     const send = vi.fn<Sender>(async () => ({ ok: true }));
     expect(await processNext("USERBOT", send)).toBe("sent");
     const text = send.mock.calls[0][1];
-    expect(text).toMatch(/^Привет, Иванов Иван! 26 декабря 16:30 https:\/\/t\.me\/.*startapp=inv_/);
+    expect(text).toMatch(/^Привет, Иванов Иван! 26 декабря 17:00 https:\/\/t\.me\/.*startapp=inv_/);
     expect(await redeemInvitation(text.split("inv_")[1], { id: 11, username: "ivan_iv" })).toBe("linked");
     // сам токен в базе не хранится
     expect(JSON.stringify(await prisma.outboxMessage.findMany())).not.toContain(text.split("inv_")[1]);

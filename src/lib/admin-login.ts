@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { resolveRole } from "@/lib/access";
 import { optOut } from "@/lib/comms/service";
-import { EVENT_DATE_LABEL, EVENT_TIME_LABEL } from "@/lib/time";
+import { EVENT_CHECKIN_LABEL, EVENT_DATE_LABEL, EVENT_TIME_LABEL } from "@/lib/time";
 
 /**
  * Вход на сайт через бота (QR-код):
@@ -90,7 +90,7 @@ export async function handleBotUpdate(update: Update, call: BotCall, botUsername
     const invite = /^inv_[A-Za-z0-9_-]{22}$/.test(arg) ? `?startapp=${arg}` : "";
     await call("sendMessage", {
       chat_id: msg.chat.id,
-      text: `Рождественский вечер в церкви «Спасение».\n${EVENT_DATE_LABEL}, ${EVENT_TIME_LABEL}\n\nВ приложении можно выбрать место в зале и узнать своего Тайного друга.`,
+      text: `Рождественский вечер в церкви «Спасение».\n${EVENT_DATE_LABEL}, начало в ${EVENT_TIME_LABEL}. Регистрация гостей с ${EVENT_CHECKIN_LABEL}.\n\nВ приложении можно выбрать место в зале и узнать своего Тайного друга.`,
       reply_markup: { inline_keyboard: [[{ text: "Открыть приложение", url: `https://t.me/${botUsername}/seats${invite}` }]] },
     });
     return;

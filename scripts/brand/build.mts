@@ -32,11 +32,11 @@ type Banner = { name: string; w: number; h: number; image: string; pos?: string;
 const left = `linear-gradient(90deg,${C.bg} 6%,${C.bg}e6 38%,${C.bg}33 74%,${C.bg}00)`;
 const down = `linear-gradient(180deg,${C.bg}00 25%,${C.bg}cc 62%,${C.bg} 92%)`;
 const banners: Banner[] = [
-  { name: "miniapp-640x360", w: 640, h: 360, image: facade, pos: "50% 55%", title: "Рождественский вечер", text: "26 декабря, 16:30", size: 40, veil: down },
+  { name: "miniapp-640x360", w: 640, h: 360, image: facade, pos: "50% 55%", title: "Рождественский вечер", text: "26 декабря, 17:00", size: 40, veil: down },
   { name: "bot-welcome-640x360", w: 640, h: 360, image: hall, pos: "50% 40%", title: "Добро пожаловать", text: "Место в зале и Тайный друг в одном приложении", size: 38, veil: down },
   { name: "banner-seating-1280x720", w: 1280, h: 720, image: data("assets/venue/venue-preview.webp"), pos: "60% 50%", title: "Рассадка открыта", text: "Выберите место в зале\nи посмотрите вид на сцену", size: 76, veil: left },
   { name: "banner-friend-1280x720", w: 1280, h: 720, image: hall, pos: "0% 35%", title: "Тайный друг", text: "Откройте подарок и узнайте,\nкому вы готовите сюрприз", size: 76, veil: left, sticker: "gift" },
-  { name: "cover-1920x1080", w: 1920, h: 1080, image: facade, pos: "50% 60%", title: "Рождественский вечер", text: "26 декабря 2026, 16:30\nЦерковь «Спасение», Бендеры", size: 104, veil: down },
+  { name: "cover-1920x1080", w: 1920, h: 1080, image: facade, pos: "50% 60%", title: "Рождественский вечер", text: "26 декабря 2026, 17:00\nЦерковь «Спасение», Бендеры", size: 104, veil: down },
 ];
 const bannerHtml = (b: Banner) => {
   const side = b.veil === left;
@@ -48,10 +48,10 @@ ${b.sticker ? `<div style="position:absolute;right:${b.w * 0.09}px;top:50%;trans
 
 const avatar = `<div class="f" style="width:640px;height:640px;display:grid;place-items:center;background:radial-gradient(circle at 50% 36%,#3d6350,${C.surface} 58%,${C.bg})"><div style="padding-bottom:18px">${logo(330)}</div></div>`;
 const invitation = `<div class="f" style="width:1080px;height:1350px"><div class="img" style="height:820px;background-image:url(${facade});background-position:58% 50%"></div><div class="veil" style="background:linear-gradient(180deg,${C.bg}22 0,${C.bg}00 25%,${C.bg} 60%)"></div>
-<div class="t" style="left:90px;right:90px;bottom:96px;gap:30px;align-items:center;text-align:center">${logo(120)}<h1 style="font-size:92px">Рождественский<br>вечер</h1><p style="font-size:38px;color:${C.ivory}">26 декабря, 16:30</p><p style="font-size:32px;color:${C.soft}">Церковь «Спасение», Бендеры</p><p style="font-size:32px;max-width:720px">Ждём вас на праздник</p></div></div>`;
+<div class="t" style="left:90px;right:90px;bottom:96px;gap:30px;align-items:center;text-align:center">${logo(120)}<h1 style="font-size:92px">Рождественский<br>вечер</h1><p style="font-size:38px;color:${C.ivory}">26 декабря, начало в 17:00</p><p style="font-size:32px;color:${C.soft}">Регистрация гостей с 16:00</p><p style="font-size:32px;color:${C.soft}">Церковь «Спасение», Бендеры</p><p style="font-size:32px;max-width:720px">Ждём вас на праздник</p></div></div>`;
 /** Шаблон билета: имя, стол и место подставляет приложение; здесь — образец */
 const ticket = `<div class="f" style="width:1080px;height:1620px;padding:70px;background:${C.bg}"><div style="position:relative;height:100%;border-radius:64px;overflow:hidden;background:${C.surface}"><div style="height:720px;background:url(${hall}) 50% 40%/cover"></div><div class="veil" style="height:722px;background:linear-gradient(180deg,${C.surface}00 40%,${C.surface})"></div>
-<div style="position:absolute;left:70px;right:70px;top:560px">${logo(96)}<h1 style="font-size:74px;margin-top:30px">Рождественский вечер</h1><p style="font-size:34px;margin-top:20px">26 декабря, 16:30<br>Церковь «Спасение», Бендеры</p></div>
+<div style="position:absolute;left:70px;right:70px;top:560px">${logo(96)}<h1 style="font-size:74px;margin-top:30px">Рождественский вечер</h1><p style="font-size:34px;margin-top:20px">26 декабря, 17:00 (регистрация с 16:00)<br>Церковь «Спасение», Бендеры</p></div>
 <div style="position:absolute;left:-34px;right:-34px;top:1000px;height:68px;display:flex;justify-content:space-between;align-items:center"><i style="width:68px;height:68px;border-radius:50%;background:${C.bg}"></i><i style="flex:1;margin:0 30px;border-top:4px dashed #ffffff26"></i><i style="width:68px;height:68px;border-radius:50%;background:${C.bg}"></i></div>
 <div style="position:absolute;left:70px;right:70px;bottom:80px"><p style="font-size:30px;color:${C.soft}">Гость</p><h1 style="font-size:58px;margin:8px 0 44px">Имя Фамилия</h1><div style="display:flex;gap:110px"><div><p style="font-size:30px;color:${C.soft}">Стол</p><h1 style="font-size:92px;color:${C.light}">0</h1></div><div><p style="font-size:30px;color:${C.soft}">Место</p><h1 style="font-size:92px;color:${C.light}">0</h1></div></div></div></div></div>`;
 

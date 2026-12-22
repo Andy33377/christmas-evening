@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import { ChevronRight, Navigation } from "lucide-react";
 import type { PublicSeatMap } from "@/lib/booking/service";
-import { EVENT_DATE_LABEL, EVENT_START, EVENT_TIME_LABEL, plural } from "@/lib/time";
+import { EVENT_CHECKIN_LABEL, EVENT_DATE_LABEL, EVENT_START, EVENT_TIME_LABEL, plural } from "@/lib/time";
 import { haptic } from "@/lib/telegram/webapp-client";
 import type { Tab } from "./glass-tab-bar";
 import type { Me } from "./types";
@@ -39,6 +39,7 @@ export function Home({ me, seats, onOpen, onShowSeat }: { me: Me; seats: PublicS
         <p className="text-[20px] font-medium">
           Суббота, {EVENT_DATE_LABEL}, {EVENT_TIME_LABEL}
         </p>
+        <p className="mt-1 text-[16px] text-ivory/80">Регистрация гостей с {EVENT_CHECKIN_LABEL}</p>
         <Countdown />
         <a href={MAP_URL} target="_blank" rel="noopener noreferrer" onClick={() => haptic("tap")} className="press mt-4 inline-flex h-11 items-center gap-2 rounded-xl bg-ivory px-5 text-[15px] font-medium text-night">
           <Navigation size={16} strokeWidth={1.5} aria-hidden /> Как добраться
@@ -145,7 +146,7 @@ function Countdown() {
     [m, plural(m, ["минута", "минуты", "минут"])],
   ] as const).filter(([n]) => n > 0);
   // за несколько дней минуты только мешают
-  return <p className="mt-1 text-[16px] tabular-nums text-ivory/80">{parts.length ? `До встречи ${parts.slice(0, 2).map((p) => p.join("\u00a0")).join(" ")}` : "Начинаем"}</p>;
+  return <p className="mt-1 text-[16px] tabular-nums text-ivory/80">{parts.length ? `До начала ${parts.slice(0, 2).map((p) => p.join("\u00a0")).join(" ")}` : "Начинаем"}</p>;
 }
 
 function Ticket({ name, table, seat, onShow }: { name: string; table: number; seat: number; onShow: () => void }) {
@@ -158,8 +159,11 @@ function Ticket({ name, table, seat, onShow }: { name: string; table: number; se
         <dl className="mt-4 grid grid-cols-3 gap-3">
           <Cell label="Стол" value={table} />
           <Cell label="Место" value={seat} />
-          <Cell label={EVENT_DATE_LABEL} value={EVENT_TIME_LABEL} />
+          <Cell label="Начало" value={EVENT_TIME_LABEL} />
         </dl>
+        <p className="mt-3 text-[14px] text-night/75">
+          {EVENT_DATE_LABEL}, регистрация с {EVENT_CHECKIN_LABEL}
+        </p>
       </div>
       <div className="relative">
         <span className={`${notch} -left-2.5`} />

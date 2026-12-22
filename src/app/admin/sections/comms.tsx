@@ -141,7 +141,7 @@ export function CommsSection() {
               ))}
             </Select>
           </Field>
-          <Field label="Текст. Переменные: {имя}, {дата}, {время}, {ссылка}">
+          <Field label="Текст. Переменные: {имя}, {дата}, {время}, {сбор}, {ссылка}">
             <Textarea rows={7} maxLength={3500} value={body} onChange={(e) => setEdited(e.target.value)} />
           </Field>
           {bad.length > 0 && <Notice tone="error">Неизвестная переменная: {bad.map((v) => `{${v}}`).join(", ")}</Notice>}

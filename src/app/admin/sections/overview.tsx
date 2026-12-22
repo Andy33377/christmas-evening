@@ -17,7 +17,7 @@ export function OverviewSection() {
   const viewer = overview.role === "VIEWER";
   // календарные дни, как на главной: полночь 26 декабря — за 16,5 часов до начала
   // eslint-disable-next-line react-hooks/purity -- «осталось дней» обновляется при каждой перерисовке
-  const days = Math.max(0, Math.ceil((EVENT_START.getTime() - 16.5 * 3_600_000 - Date.now()) / 86_400_000));
+  const days = Math.max(0, Math.ceil((EVENT_START.getTime() - 17 * 3_600_000 - Date.now()) / 86_400_000));
 
   const people = (n: number) => `${n} ${plural(n, ["человек", "человека", "человек"])}`;
   const todo: { text: string; sub?: string; to: SectionId; Icon: LucideIcon }[] = [];

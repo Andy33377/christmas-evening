@@ -15,10 +15,11 @@ export function formatEventTime(iso: string | Date): string {
   return formatter.format(typeof iso === "string" ? new Date(iso) : iso);
 }
 
-/** 26 декабря 2026, 16:30 по Кишинёву (UTC+2) */
-export const EVENT_START = new Date("2026-12-26T16:30:00+02:00");
+/** Начало вечера: 26 декабря 2026, 17:00 по Кишинёву (UTC+2). Гостей на входе регистрируют с 16:00 */
+export const EVENT_START = new Date("2026-12-26T17:00:00+02:00");
 export const EVENT_DATE_LABEL = "26 декабря";
-export const EVENT_TIME_LABEL = "16:30";
+export const EVENT_TIME_LABEL = "17:00";
+export const EVENT_CHECKIN_LABEL = "16:00";
 
 export function plural(n: number, [one, few, many]: [string, string, string]): string {
   const d = n % 10;

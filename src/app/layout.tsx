@@ -5,7 +5,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Рождественский вечер",
-  description: "26 декабря 2026, 16:30. Рассадка и Тайный друг",
+  description: "26 декабря 2026, 17:00. Рассадка и Тайный друг",
   robots: { index: false, follow: false },
 };
 
