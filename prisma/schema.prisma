@@ -23,6 +23,8 @@ model User {
 }
 
 enum AdminRole {
+  /// Только общие цифры, без имён и контактов
+  VIEWER
   ADMIN
   SUPERADMIN
 }
@@ -31,7 +33,15 @@ model Admin {
   telegramId BigInt    @id
   /// SUPERADMIN дополнительно может раскрыть пары Тайного друга
   role       AdminRole @default(ADMIN)
+  username   String? // каким он был при выдаче доступа, только для списка
   createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+}
+
+/// Доступ выдан по @username, человек ещё не заходил. При входе превращается в Admin.
+model AdminInvite {
+  username  String    @id // без @, в нижнем регистре
+  role      AdminRole
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
 }
 
 /// Места генерируются из src/lib/hall-layout.ts (npm run db:seed).

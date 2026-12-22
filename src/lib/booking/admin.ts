@@ -1,4 +1,4 @@
-import type { AdminRole, BookingState } from "@/generated/prisma/client";
+import type { BookingState } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { isKnownSeatId, SEATS, TOTAL_SEATS } from "@/lib/hall-layout";
 import { audit, isUniqueViolation, lockSeats, readState, type Result, type SeatError } from "./common";
@@ -159,12 +159,4 @@ export async function getAdminOverview() {
     return { id: s.id, status: "free" };
   });
   return { state: settings?.state ?? ("WAITING" as const), showNames: settings?.showNames ?? false, counts, seats: result };
-}
-
-export async function getAdminRole(telegramId: number): Promise<AdminRole | null> {
-  return (await prisma.admin.findUnique({ where: { telegramId: BigInt(telegramId) } }))?.role ?? null;
-}
-
-export async function isAdmin(telegramId: number): Promise<boolean> {
-  return !!(await getAdminRole(telegramId));
 }

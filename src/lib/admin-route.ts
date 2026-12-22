@@ -1,14 +1,19 @@
 import type { NextRequest } from "next/server";
-import { fail, getAdminId } from "@/lib/http";
+import type { AdminRole } from "@/generated/prisma/enums";
+import { fail, getAdmin } from "@/lib/http";
 
-type Handler<C> = (req: NextRequest, adminId: number, ctx: C) => Promise<Response>;
+type Handler<C> = (req: NextRequest, adminId: number, ctx: C, role: AdminRole) => Promise<Response>;
 
-/** Обёртка: каждый админ-запрос проверяет сессию и права. */
-export function adminRoute<C = unknown>(handler: Handler<C>) {
+/**
+ * Обёртка: каждый админ-запрос проверяет сессию и права.
+ * По умолчанию роль «только аналитика» не пускает никуда: ей открывают маршрут явно.
+ */
+export function adminRoute<C = unknown>(handler: Handler<C>, { roles = ["ADMIN", "SUPERADMIN"] }: { roles?: AdminRole[] } = {}) {
   return async (req: NextRequest, ctx: C) => {
-    const adminId = await getAdminId(req);
-    if (!adminId) return fail(401, "unauthorized");
-    return handler(req, adminId, ctx);
+    const admin = await getAdmin(req);
+    if (!admin) return fail(401, "unauthorized");
+    if (!roles.includes(admin.role)) return fail(403, roles.includes("ADMIN") ? "viewer_only" : "superadmin_only");
+    return handler(req, admin.id, ctx, admin.role);
   };
 }
 

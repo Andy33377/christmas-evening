@@ -188,6 +188,7 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
     setSection(s);
     window.scrollTo(0, 0);
   };
+  const viewer = data.role === "VIEWER"; // видит только «Обзор»; остальное закрыто и на сервере
   const { label: title, view: View } = SECTIONS.find((s) => s.id === section)!;
 
   return (
@@ -219,7 +220,7 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
         </div>
       )}
       {menu && <Menu section={section} go={go} onClose={() => setMenu(false)} onLogout={onLogout} />}
-      <TabBar items={DOCK} tab={section} onChange={go} />
+      {!viewer && <TabBar items={DOCK} tab={section} onChange={go} />}
     </AdminContext>
   );
 }
@@ -258,7 +259,7 @@ function Menu({ section, go, onClose, onLogout }: { section: SectionId; go: (s: 
             </p>
           </div>
           <nav aria-label="Все разделы" className="mt-3 space-y-0.5">
-            {SECTIONS.map(({ id, label, icon: Icon }, i) => (
+            {(overview.role === "VIEWER" ? SECTIONS.slice(0, 1) : SECTIONS).map(({ id, label, icon: Icon }, i) => (
               <button
                 key={id}
                 type="button"

@@ -3,7 +3,8 @@ import { env } from "@/lib/env";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
 import { InitDataError, validateInitData, type TelegramUser } from "@/lib/telegram/init-data";
 import { checkChannelMembership, type MembershipResult } from "@/lib/telegram/membership";
-import { isAdmin } from "@/lib/booking/admin";
+import { resolveRole } from "@/lib/access";
+import type { AdminRole } from "@/generated/prisma/enums";
 
 export function json(data: unknown, status = 200) {
   return Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
@@ -44,11 +45,12 @@ export async function getMembership(user: TelegramUser): Promise<MembershipResul
  * Администратор: подписанная cookie (вход через сайт) или initData Telegram (админка открыта
  * внутри Telegram). В обоих случаях Telegram ID проверяется по таблице Admin на каждом запросе.
  */
-export async function getAdminId(req: NextRequest): Promise<number | null> {
-  let id = verifySessionToken(req.cookies.get(SESSION_COOKIE)?.value, env.sessionSecret);
-  if (!id && req.headers.get("authorization")?.startsWith("tma ")) id = getMiniAppUser(req)?.id ?? null;
-  if (!id) return null;
-  return (await isAdmin(id)) ? id : null;
+export async function getAdmin(req: NextRequest): Promise<{ id: number; role: AdminRole } | null> {
+  const id = verifySessionToken(req.cookies.get(SESSION_COOKIE)?.value, env.sessionSecret);
+  const user = id ? { id } : req.headers.get("authorization")?.startsWith("tma ") ? getMiniAppUser(req) : null;
+  if (!user) return null;
+  const role = await resolveRole(user);
+  return role && { id: user.id, role };
 }
 
 /**

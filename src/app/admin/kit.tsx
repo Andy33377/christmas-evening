@@ -7,7 +7,7 @@ import { usePolling } from "@/lib/use-polling";
 import type { getAdminOverview } from "@/lib/booking/admin";
 import { api, Unauthorized } from "./api";
 
-export type Overview = Awaited<ReturnType<typeof getAdminOverview>> & { role: "ADMIN" | "SUPERADMIN" | null };
+export type Overview = Awaited<ReturnType<typeof getAdminOverview>> & { role: "VIEWER" | "ADMIN" | "SUPERADMIN" };
 export type SectionId = "overview" | "guests" | "seating" | "friend" | "comms" | "announcements" | "export" | "settings";
 
 type Ctx = {

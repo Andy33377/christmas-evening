@@ -39,14 +39,14 @@ describe("вход на сайт через бота", () => {
     const call = vi.fn(async () => ({ ok: true }));
     await handleBotUpdate(start(12345, nonce), call, "Bot");
     expect(call).toHaveBeenCalledWith("sendMessage", expect.objectContaining({ text: "Этот аккаунт не входит в список администраторов." }));
-    expect(await approveLoginRequest(nonce, 12345)).toBe("not_admin");
+    expect(await approveLoginRequest(nonce, { id: 12345 })).toBe("not_admin");
     expect(await pollLoginRequest(nonce)).toEqual({ status: "pending" });
   });
 
   it("устаревший и выдуманный запрос не работают", async () => {
     const nonce = await createLoginRequest();
     await prisma.loginRequest.update({ where: { id: nonce }, data: { createdAt: new Date(Date.now() - LOGIN_TTL_MS - 1000) } });
-    expect(await approveLoginRequest(nonce, ADMIN_ID)).toBe("expired");
+    expect(await approveLoginRequest(nonce, { id: ADMIN_ID })).toBe("expired");
     expect(await pollLoginRequest("0".repeat(32))).toEqual({ status: "expired" });
     expect(await pollLoginRequest("../etc")).toEqual({ status: "expired" });
   });

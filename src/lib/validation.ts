@@ -54,6 +54,11 @@ export const friendActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("rule"), on: z.boolean() }),
 ]);
 export const announcementSchema = z.object({ title: z.string().trim().min(1).max(100), body: z.string().trim().min(1).max(1000) });
+export const grantSchema = z.object({
+  usernames: z.array(z.string().trim().regex(/^@?[A-Za-z][A-Za-z0-9_]{3,31}$/)).min(1).max(20),
+  role: z.enum(["ADMIN", "VIEWER"]),
+});
+export const revokeSchema = z.union([z.object({ id: z.string().regex(/^\d{1,18}$/) }).strict(), z.object({ username: z.string().max(33) }).strict()]);
 export const settingsSchema = z.object({ showNames: z.boolean() });
 
 /** Числовой id из адреса; null — некорректный. */

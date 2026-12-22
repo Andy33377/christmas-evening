@@ -5,6 +5,7 @@ import { SEATS, TABLES } from "@/lib/hall-layout";
 import { VENUE } from "@/lib/venue";
 import { api } from "../api";
 import { Group, Line, Loading, Switch, useAdmin, useData } from "../kit";
+import { AccessGroup } from "./access";
 import { QueueLine } from "./comms";
 import { RuleLine } from "./friend";
 import { StateSwitch } from "./seating";
@@ -31,6 +32,7 @@ export function SettingsSection() {
       <Group title="Рассылки" hint="Когда очередь выключена, ни одно сообщение от UserBot не уходит.">
         <QueueLine data={comms.data} refresh={comms.refresh} />
       </Group>
+      {overview.role === "SUPERADMIN" && <AccessGroup />}
       <Group title="О приложении" hint={VENUE.confirmed ? undefined : "Расстановка столов точная, а высота стен, сцены и двор вокруг церкви примерные."}>
         <Line Icon={ShieldCheck} title="Ваша роль" text={overview.role === "SUPERADMIN" ? "Можете посмотреть пары Тайного друга" : "Пары видит только главный администратор"} value={overview.role === "SUPERADMIN" ? "Главный" : "Администратор"} />
         <Line Icon={Box} title="Зал" value={`${TABLES.length} столов, ${SEATS.length} мест`} />

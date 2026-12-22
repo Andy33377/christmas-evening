@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/db";
-import { isAdmin } from "@/lib/booking/admin";
+import { resolveRole } from "@/lib/access";
 import { optOut } from "@/lib/comms/service";
 import { EVENT_DATE_LABEL, EVENT_TIME_LABEL } from "@/lib/time";
 
@@ -31,10 +31,10 @@ async function findActive(nonce: string) {
 }
 
 /** Админ нажал «Подтвердить вход» в боте. */
-export async function approveLoginRequest(nonce: string, telegramId: number): Promise<"ok" | "expired" | "not_admin"> {
-  if (!(await isAdmin(telegramId))) return "not_admin";
+export async function approveLoginRequest(nonce: string, user: { id: number; username?: string }): Promise<"ok" | "expired" | "not_admin"> {
+  if (!(await resolveRole(user))) return "not_admin";
   if (!(await findActive(nonce))) return "expired";
-  await prisma.loginRequest.update({ where: { id: nonce }, data: { telegramId: BigInt(telegramId) } });
+  await prisma.loginRequest.update({ where: { id: nonce }, data: { telegramId: BigInt(user.id) } });
   return "ok";
 }
 
@@ -51,8 +51,8 @@ export async function pollLoginRequest(nonce: string): Promise<{ status: "pendin
 // ---------- обработка сообщений бота ----------
 
 type Update = {
-  message?: { chat: { id: number; type: string }; from?: { id: number }; text?: string };
-  callback_query?: { id: string; from: { id: number }; data?: string; message?: { chat: { id: number }; message_id: number } };
+  message?: { chat: { id: number; type: string }; from?: { id: number; username?: string }; text?: string };
+  callback_query?: { id: string; from: { id: number; username?: string }; data?: string; message?: { chat: { id: number }; message_id: number } };
 };
 
 type BotCall = (method: string, payload: Record<string, unknown>) => Promise<unknown>;
@@ -70,7 +70,7 @@ export async function handleBotUpdate(update: Update, call: BotCall, botUsername
 
     if (arg.startsWith("login_")) {
       const nonce = arg.slice(6);
-      if (!(await isAdmin(msg.from.id))) {
+      if (!(await resolveRole(msg.from))) {
         await call("sendMessage", { chat_id: msg.chat.id, text: "Этот аккаунт не входит в список администраторов." });
         return;
       }
@@ -98,7 +98,7 @@ export async function handleBotUpdate(update: Update, call: BotCall, botUsername
 
   const cb = update.callback_query;
   if (cb?.data?.startsWith("login:")) {
-    const result = await approveLoginRequest(cb.data.slice(6), cb.from.id);
+    const result = await approveLoginRequest(cb.data.slice(6), cb.from);
     const text = {
       ok: "Вход подтверждён. Вернитесь на сайт.",
       expired: "Ссылка для входа устарела. Обновите страницу на сайте.",
