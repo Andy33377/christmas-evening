@@ -20,16 +20,9 @@ const D = HALL.height / 100;
 /** сколько гостей рядом с камерой рисуется подробно */
 const GUESTS_NEAR = 10;
 
-/** обивка по фотографиям зала: серая с зеленью */
+/** обивка по фотографиям зала, одна под любым углом камеры: занятое место показывает гость, резерв — табличка */
 const UPHOLSTERY = 0x616b69;
-/** при виде сверху цвет стула говорит о месте */
-const SEAT_COLOR: Record<SeatVisual, number> = {
-  free: 0x58796a,
-  selected: 0xffe0a0,
-  mine: 0xf0cd86,
-  taken: 0x3b413e,
-  reserved: 0x6b6049,
-};
+const SEAT_COLOR: Partial<Record<SeatVisual, number>> = { selected: 0xffe0a0, mine: 0xf0cd86 };
 
 type Paint = [geometry: THREE.BufferGeometry, color: number];
 /** Склеить детали в одну геометрию с цветом по вершинам — один материал, один вызов отрисовки. */
@@ -503,15 +496,12 @@ export function createHallScene(): HallScene {
 
   const zero = new THREE.Vector3(0, 0, 0);
   const color = new THREE.Color();
-  let within = false;
-  let last: Parameters<HallScene["setStatuses"]> | null = null;
   const setStatuses: HallScene["setStatuses"] = (statuses, hidden) => {
-    last = [statuses, hidden];
     let target: (typeof spots)[number] | undefined;
     present = [];
     spots.forEach((s, i) => {
       const st = statuses[s.id] ?? "free";
-      chairs.setColorAt(i, color.setHex(within && st !== "selected" && st !== "mine" ? UPHOLSTERY : SEAT_COLOR[st]));
+      chairs.setColorAt(i, color.setHex(SEAT_COLOR[st] ?? UPHOLSTERY));
       const here = st === "taken" && s.id !== hidden;
       if (here) present.push(i);
       place(people, i, s.x, 0, s.z, s.yaw, here ? one : zero);
@@ -633,10 +623,6 @@ export function createHallScene(): HallScene {
       haze.group.visible = inside;
       halo.visible = !inside;
       labels.visible = !inside; // с места номер на столе только мешает
-      if (within !== inside) {
-        within = inside;
-        if (last) setStatuses(...last); // внутри зала стулья настоящего цвета, сверху — цвета мест
-      }
     },
     pullChair(id, out) {
       const i = spots.findIndex((s) => s.id === id);

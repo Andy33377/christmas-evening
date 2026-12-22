@@ -384,26 +384,32 @@ function MapButton({ children, label, onClick }: { children: React.ReactNode; la
   );
 }
 
-export function Legend({ admin = false }: { admin?: boolean }) {
+/** в 3D свободный стул — цвета обивки, а не как на плане */
+const FREE_3D = { fill: "#4a5451", stroke: "#8b9693", text: "#f2f0e9" };
+
+export function Legend({ admin = false, hall = false }: { admin?: boolean; hall?: boolean }) {
   return (
     <div className="flex flex-wrap items-center justify-center gap-x-[clamp(6px,calc((100vw-340px)*0.3),16px)] gap-y-1 text-[12px] text-soft">
-      {SEAT_LEGEND.filter((l) => !admin || l.key !== "mine").map((l) => (
-        <span key={l.key} className="inline-flex items-center gap-1.5">
-          <span
-            aria-hidden
-            className="inline-flex h-4 w-4 items-center justify-center rounded-[5px] border text-[11px] leading-none"
-            style={{
-              background: FILL[l.key].fill,
-              borderColor: FILL[l.key].stroke,
-              color: FILL[l.key].text,
-              borderStyle: l.key === "reserved" ? "dashed" : "solid",
-            }}
-          >
-            {MARK[l.key]}
+      {SEAT_LEGEND.filter((l) => !admin || l.key !== "mine").map((l) => {
+        const c = hall && l.key === "free" ? FREE_3D : FILL[l.key];
+        return (
+          <span key={l.key} className="inline-flex items-center gap-1.5">
+            <span
+              aria-hidden
+              className="inline-flex h-4 w-4 items-center justify-center rounded-[5px] border text-[11px] leading-none"
+              style={{
+                background: c.fill,
+                borderColor: c.stroke,
+                color: c.text,
+                borderStyle: l.key === "reserved" ? "dashed" : "solid",
+              }}
+            >
+              {MARK[l.key]}
+            </span>
+            {l.label}
           </span>
-          {l.label}
-        </span>
-      ))}
+        );
+      })}
     </div>
   );
 }
