@@ -170,22 +170,18 @@ describe("жеребьёвка", () => {
     expect(await pairs()).toHaveLength(6);
   });
 
-  it("выбывший после публикации: меняется ровно одна пара", async () => {
+  it("выбывший после публикации: меняется одна пара, а если он и даритель дарили друг другу — две", async () => {
     await seed(6);
     await generateRound(ADMIN_ID);
     await publishRound(ADMIN_ID);
     const before = await pairs();
     // статус напрямую сменить нельзя
     expect(await updateGuest(ADMIN_ID, 3, { game: "DECLINED" })).toEqual({ ok: false, error: "in_published_round" });
-    const r = await withdrawPlayer(ADMIN_ID, 3);
+    const mutual = before.find((a) => a.receiverId === 3)!.giverId === before.find((a) => a.giverId === 3)!.receiverId;
+    expect(await withdrawPlayer(ADMIN_ID, 3)).toEqual({ ok: true });
     const after = await pairs();
-    if (r.ok) {
-      expect(isValidDraw([1, 2, 4, 5, 6], after)).toBe(true);
-      expect(after.filter((a) => !before.some((b) => b.giverId === a.giverId && b.receiverId === a.receiverId))).toHaveLength(1);
-    } else {
-      expect(r.error).toBe("impossible"); // пара дарила друг другу
-      expect(after).toEqual(before);
-    }
+    expect(isValidDraw([1, 2, 4, 5, 6], after)).toBe(true);
+    expect(after.filter((a) => !before.some((b) => b.giverId === a.giverId && b.receiverId === a.receiverId))).toHaveLength(mutual ? 2 : 1);
   });
 
   it("опоздавший встраивается, не трогая тех, кто уже открыл подарок", async () => {
