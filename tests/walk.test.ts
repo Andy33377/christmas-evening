@@ -70,7 +70,7 @@ describe("прогулка по залу", () => {
       const c = toWorld(s.x, s.y);
       return all.some((p) => Math.hypot(p.x - c.x, p.z - c.z) < 1.2 && chairAhead(p, Math.atan2(p.x - c.x, p.z - c.z), (id) => id === s.id));
     });
-    expect(open.length).toBeGreaterThan(SEATS.length * 0.9);
+    expect(open.length).toBeGreaterThan(160);
   });
 
   it("стул отодвигается, человек обходит его и садится; встать — то же самое в обратную сторону", () => {
