@@ -3,7 +3,7 @@ import Image from "next/image";
 import BULBS from "./garland-bulbs.json";
 
 /** Снегопад с лёгким ветром. Не рисуется, если вкладка скрыта или в системе включено «Уменьшение движения». */
-export function Snowfall({ className = "" }: { className?: string }) {
+export function Snowfall({ className = "", fade }: { className?: string; /** снежинки тают к нижнему краю */ fade?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current!;
@@ -23,7 +23,7 @@ export function Snowfall({ className = "" }: { className?: string }) {
     let w = 0;
     let h = 0;
     const resize = () => {
-      const dpr = Math.min(1.5, devicePixelRatio || 1);
+      const dpr = Math.min(2, devicePixelRatio || 1);
       w = canvas.clientWidth;
       h = canvas.clientHeight;
       canvas.width = w * dpr;
@@ -41,8 +41,8 @@ export function Snowfall({ className = "" }: { className?: string }) {
     let last = 0;
     const draw = (t: number) => {
       frame = requestAnimationFrame(draw);
-      if (t - last < 14) return; // не чаще 60 кадров в секунду, даже на экранах 120 Гц
-      const dt = Math.min(0.1, (t - last) / 1000);
+      if (t - last < 10) return; // на экранах 120 Гц рисуем каждый второй кадр
+      const dt = Math.min(0.05, (t - last) / 1000);
       last = t;
       const wind = 9 + 11 * Math.sin(t * 0.00023) + 6 * Math.sin(t * 0.00061); // порывы то сильнее, то тише
       ctx.clearRect(0, 0, w, h);
@@ -53,7 +53,7 @@ export function Snowfall({ className = "" }: { className?: string }) {
           f.y = -8;
           f.x = Math.random();
         }
-        ctx.globalAlpha = 0.5 + f.near * 0.45;
+        ctx.globalAlpha = (0.5 + f.near * 0.45) * (fade ? Math.max(0, Math.min(1, ((h - f.y) / h) * 3.5)) : 1);
         ctx.drawImage(sprite, f.x * (w + 40) - 20 + Math.sin(t * 0.001 * f.speed + f.phase) * f.sway - f.r, f.y - f.r, f.r * 2, f.r * 2);
       }
     };
@@ -69,7 +69,7 @@ export function Snowfall({ className = "" }: { className?: string }) {
       removeEventListener("resize", resize);
       document.removeEventListener("visibilitychange", toggle);
     };
-  }, []);
+  }, [fade]);
   return <canvas ref={ref} aria-hidden className={`pointer-events-none ${className}`} />;
 }
 
@@ -93,10 +93,10 @@ export function Garland({ className = "" }: { className?: string }) {
 }
 
 /** Стартовый экран: церковь вечером, снег и название. Та же картинка потом остаётся на главной, поэтому переход мягкий. */
-export function Launch({ status, leaving }: { status: string; leaving?: boolean }) {
+export function Launch({ status, leaving, onPicture }: { status: string; leaving?: boolean; /** церковь загрузилась и видна */ onPicture?: () => void }) {
   return (
     <div {...(leaving && { "data-closing": "", "aria-hidden": true })} className={`fixed inset-0 z-50 overflow-hidden bg-night ${leaving ? "launch pointer-events-none" : ""}`}>
-      <Image src="/winter.webp" alt="" width={1080} height={1296} priority unoptimized className="launch-zoom absolute inset-0 h-full w-full object-cover object-[36%_50%]" />
+      <Image src="/winter.webp" alt="" width={1620} height={2008} priority unoptimized onLoad={onPicture} onError={onPicture} className="launch-zoom absolute inset-0 h-full w-full object-cover object-[36%_50%]" />
       <div className="absolute inset-0 bg-linear-to-t from-night via-night/20 via-45% to-transparent" />
       <Snowfall className="absolute inset-0 h-full w-full" />
       <Garland className="absolute inset-x-0 -top-1.5 mx-auto max-w-xl" />

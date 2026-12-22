@@ -49,7 +49,7 @@ export function OverviewSection() {
           <p className="order-2 font-display text-[22px] font-medium leading-tight">
             {EVENT_DATE_LABEL}, {EVENT_TIME_LABEL}
           </p>
-          <p className="glass self-end rounded-full px-3.5 py-1.5 text-[14px] font-semibold text-gold-light">{days ? `${days} ${plural(days, ["день", "дня", "дней"])} до вечера` : "Сегодня"}</p>
+          <p className="self-end rounded-full bg-night/65 px-3.5 py-1.5 text-[14px] font-semibold text-gold-light">{days ? `${days} ${plural(days, ["день", "дня", "дней"])} до вечера` : "Сегодня"}</p>
         </div>
       </section>
 

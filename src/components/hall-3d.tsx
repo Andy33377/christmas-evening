@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HALL, SEATS, TABLES } from "@/lib/hall-layout";
 import { seatById, STAGE_FOCUS, toWorld, VENUE } from "@/lib/venue";
 import { Snowfall } from "./app/winter";
-import { createHallScene, skyDome } from "./hall-scene";
+import { createHallScene } from "./hall-scene";
 import type { SeatVisual } from "./seat-map";
-import { loadExterior, loadVenue, type Exterior } from "./venue-model";
+import { loadVenue } from "./venue-model";
 
 type Props = {
   statuses: Record<string, SeatVisual>;
@@ -24,7 +25,7 @@ type Props = {
   onFail: (reason: "unavailable" | "slow") => void;
   /** не отключать 3D из-за низкой скорости: человек включил его сам */
   forced: boolean;
-  /** показать вступление (снаружи → зал), если человек его ещё не видел */
+  /** показать вступление (церковь → зал), если человек его ещё не видел */
   intro?: boolean;
 };
 
@@ -36,12 +37,13 @@ const TAP_PX = 8;
 const PICK_DISTANCE = 11;
 /** Дольше ждать модель зала нельзя: человек пришёл выбрать место */
 const MODEL_TIMEOUT = 9000;
-const INTRO_KEY = "venueIntro";
-const INTRO_MS = 5200;
-const NIGHT = new THREE.Color(0x101713);
-const DUSK = new THREE.Color(0x5f5f7a);
+const INTRO_KEY = "venueIntro2";
+/** Сколько самое меньшее видна церковь и сколько длится пролёт в зал */
+const CHURCH_MS = 2600;
+const FLIGHT_MS = 3000;
+/** Кадр не может продвинуть анимацию дальше: подвисание замедляет её, но не проматывает */
+const MAX_STEP = 50;
 
-const smooth = (from: number, to: number, x: number) => THREE.MathUtils.smoothstep(x, from, to);
 const introSeen = () => {
   try {
     return !!localStorage.getItem(INTRO_KEY);
@@ -54,6 +56,9 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
   const host = useRef<HTMLDivElement>(null);
   const api = useRef<Api | null>(null);
   const [phase, setPhase] = useState<"loading" | "intro" | "ready">("loading");
+  // Первый заход: вместо ожидания человек видит церковь, потом камера влетает в зал
+  const [church] = useState(() => withIntro && !introSeen() && !matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const skip = useRef<() => void>(() => {});
   const cb = useRef({ onSeatTap, onFail, forced, active, withIntro });
   useEffect(() => {
     cb.current = { onSeatTap, onFail, forced, active, withIntro };
@@ -75,7 +80,11 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
     renderer.localClippingEnabled = true;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    /** Чёткость: в покое всегда полная, в движении снижается ступенями, только если телефон не успевает */
+    const full = Math.min(window.devicePixelRatio || 1, 2);
+    let moving = full;
+    let dpr = full;
+    let sharpTimer: ReturnType<typeof setTimeout> | undefined;
 
     const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 140);
     const controls = new OrbitControls(camera, canvas);
@@ -126,17 +135,16 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
 
     // --- отрисовка по требованию ---
     let frame = 0;
-    let tween: { from: Pose; to: Pose; start: number; ms: number; done?: () => void } | null = null;
+    let tween: { from: Pose; to: Pose; at: number; ms: number; done?: () => void } | null = null;
     let last = 0;
     const slow: number[] = [];
     const render = (now: number) => {
       frame = 0;
       let more = false;
-      if (intro) {
-        introFrame(Math.min(1, (now - intro.start) / INTRO_MS));
-        more = true;
-      } else if (tween) {
-        const k = Math.min(1, (now - tween.start) / tween.ms);
+      const step = last ? Math.min(MAX_STEP, now - last) : 0;
+      if (tween) {
+        tween.at += step;
+        const k = Math.min(1, tween.at / tween.ms);
         const e = k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2;
         camera.position.lerpVectors(tween.from.pos, tween.to.pos, e);
         controls.target.lerpVectors(tween.from.target, tween.to.target, e);
@@ -158,7 +166,15 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
           controls.target.y = 0;
         }
       }
-      hall.setInside(camera.position.y < VENUE.wallHeight - 0.05 && !intro);
+      hall.setInside(camera.position.y < VENUE.wallHeight - 0.05);
+      clearTimeout(sharpTimer);
+      if (more) setDpr(moving);
+      else if (dpr < full) {
+        sharpTimer = setTimeout(() => {
+          setDpr(full);
+          invalidate();
+        }, 180);
+      }
       renderer.render(hall.scene, camera);
       if (more) {
         if (last) measure(now - last);
@@ -166,106 +182,82 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
         invalidate();
       } else last = 0;
     };
+    const setDpr = (next: number) => {
+      if (next === dpr) return;
+      dpr = next;
+      renderer.setPixelRatio(dpr);
+    };
     const invalidate = () => {
       if (!frame && cb.current.active) frame = requestAnimationFrame(render);
     };
 
-    // --- вступление: вечер у ворот → крыша поднимается → зал. Один раз на устройстве, пропускается нажатием ---
-    let intro: { start: number; ext: Exterior; sky: ReturnType<typeof skyDome>; path: THREE.CatmullRomCurve3; look: THREE.CatmullRomCurve3; end: Pose } | null = null;
+    // --- вступление: живой кадр церкви растворяется, камера влетает в зал. Один раз на устройстве, пропускается нажатием ---
+    let intro = false;
     let disposed = false;
-    const startIntro = (ext: Exterior) => {
+    const opened = performance.now();
+    const startIntro = () => {
       const end = overview();
-      const narrow = camera.aspect < 0.8;
-      const from = narrow ? new THREE.Vector3(-24, 2.6, -36) : new THREE.Vector3(-20.5, 2.6, -27);
-      intro = {
-        ext,
-        sky: skyDome(),
-        end,
-        start: performance.now(),
-        path: new THREE.CatmullRomCurve3([from, from.clone().add(new THREE.Vector3(2.5, 1.2, 5)), new THREE.Vector3(-21, 13, -6), new THREE.Vector3(-13, 21, 11), end.pos]),
-        look: new THREE.CatmullRomCurve3([new THREE.Vector3(-3.6, 4, 0), new THREE.Vector3(-3.6, 3.4, 0.5), new THREE.Vector3(-1.5, 1.2, 0), new THREE.Vector3(-0.5, 0.4, 0.2), end.target]),
-      };
+      const from = end.pos.clone().sub(end.target);
+      from.applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.75).multiplyScalar(0.62).setY(from.y * 0.55).add(end.target);
+      intro = true;
       controls.enabled = false;
-      hall.scene.add(ext.root, intro.sky);
-      introFrame(0);
-      setPhase("intro");
+      camera.position.copy(from);
+      camera.lookAt(end.target);
+      hall.setInside(false);
+      // Шейдеры, текстуры и сетки уходят в видеопамять, пока на экране ещё церковь: полёт начинается без рывка
+      const begin = () => {
+        if (disposed || !intro) return;
+        renderer.render(hall.scene, camera);
+        introTimer = setTimeout(
+          () => {
+            setPhase("intro");
+            last = 0;
+            tween = { from: { pos: from, target: end.target, fov: end.fov }, to: end, at: 0, ms: FLIGHT_MS, done: endIntro };
+            invalidate();
+          },
+          Math.max(0, CHURCH_MS - (performance.now() - opened)),
+        );
+      };
+      const limit = new Promise((r) => setTimeout(r, 3000));
+      Promise.race([renderer.compileAsync(hall.scene, camera), limit]).then(begin, begin);
     };
-    const introFrame = (k: number) => {
-      if (!intro) return;
-      const { ext, sky, path, look } = intro;
-      const e = k * k * (3 - 2 * k);
-      path.getPoint(e, camera.position);
-      look.getPoint(e, controls.target);
-      camera.lookAt(controls.target);
-      const roof = 1 - smooth(0.4, 0.62, k);
-      const walls = 1 - smooth(0.5, 0.7, k);
-      ext.roof.position.y = roofY(ext) + (1 - roof) * 2.4;
-      for (const m of ext.materials) {
-        const o = m === ext.roofMaterial ? roof : walls;
-        m.transparent = o < 1 || m instanceof THREE.PointsMaterial;
-        m.opacity = o;
-        m.visible = o > 0.004;
-      }
-      const night = smooth(0.35, 0.85, k);
-      sky.material.opacity = 1 - night;
-      sky.position.copy(camera.position).setY(0);
-      camera.fov = THREE.MathUtils.lerp(42, intro.end.fov, e);
-      camera.updateProjectionMatrix();
-      (hall.scene.background as THREE.Color).lerpColors(DUSK, NIGHT, night);
-      const fog = hall.scene.fog as THREE.Fog;
-      fog.color.copy(hall.scene.background as THREE.Color);
-      fog.near = THREE.MathUtils.lerp(44, 60, night);
-      fog.far = THREE.MathUtils.lerp(95, 120, night);
-      if (k >= 1) endIntro();
-    };
-    const roofBase = new WeakMap<THREE.Object3D, number>();
-    const roofY = (ext: Exterior) => {
-      if (!roofBase.has(ext.roof)) roofBase.set(ext.roof, ext.roof.position.y);
-      return roofBase.get(ext.roof)!;
-    };
+    let introTimer: ReturnType<typeof setTimeout> | undefined;
     const endIntro = () => {
       if (!intro) return;
-      const { ext, sky, end } = intro;
-      intro = null;
-      hall.scene.remove(ext.root, sky);
-      sky.geometry.dispose();
-      sky.material.dispose();
-      sky.traverse((o) => {
-        if (!(o instanceof THREE.Points)) return;
-        o.geometry.dispose();
-        o.material.dispose();
-      });
-      ext.root.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
-      for (const m of ext.materials) {
-        m.map?.dispose();
-        m.dispose();
-      }
-      (hall.scene.background as THREE.Color).copy(NIGHT);
-      const fog = hall.scene.fog as THREE.Fog;
-      fog.color.copy(NIGHT);
-      fog.near = 60;
-      fog.far = 120;
+      intro = false;
+      clearTimeout(introTimer);
+      try {
+        localStorage.setItem(INTRO_KEY, "1");
+      } catch {}
+      const end = overview();
+      tween = null;
       camera.position.copy(end.pos);
       controls.target.copy(end.target);
       camera.fov = end.fov;
       camera.updateProjectionMatrix();
+      camera.lookAt(end.target);
       controls.enabled = true;
       slow.length = 0;
       setPhase("ready");
       invalidate();
     };
+    skip.current = () => {
+      moved = true; // нажали, пока зал ещё грузится: вступления не будет, зал откроется сразу
+      if (intro) return endIntro();
+      try {
+        localStorage.setItem(INTRO_KEY, "1");
+      } catch {}
+    };
 
-    /** Сначала снижаем чёткость; если и так медленно — предлагаем 2D */
+    /** Сначала снижаем чёткость в движении; если и так медленно — предлагаем 2D */
     const measure = (ms: number) => {
-      if (ms > 1000) return; // вкладка была в фоне
+      if (ms > 1000 || intro) return; // вкладка была в фоне; на вступлении чёткость не трогаем
       slow.push(ms);
       if (slow.length < 24) return;
       const median = [...slow].sort((a, b) => a - b)[12];
       slow.length = 0;
-      if (median > 34 && dpr > 1) {
-        dpr = 1;
-        resize();
-      } else if (median > 110 && !cb.current.forced && !intro) cb.current.onFail("slow");
+      if (median > 34 && moving > 1) moving = Math.max(1, moving > 1.5 ? 1.5 : moving - 0.25);
+      else if (median > 110 && !cb.current.forced) cb.current.onFail("slow");
     };
 
     let moved = false;
@@ -274,7 +266,7 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
       endIntro();
       controls.enabled = false;
       const from = { pos: camera.position.clone(), target: controls.target.clone(), fov: camera.fov };
-      tween = { from, to, start: performance.now(), ms: reduced ? 1 : ms, done };
+      tween = { from, to, at: 0, ms: reduced ? 1 : ms, done };
       invalidate();
     };
 
@@ -389,33 +381,25 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
     canvas.addEventListener("webglcontextlost", onLost);
     canvas.addEventListener("webglcontextrestored", onRestored);
 
-    const skip = () => endIntro();
-    canvas.addEventListener("pointerdown", skip);
-
-    // Модель грузится один раз; вид снаружи — только тем, кто ещё не видел вступление
-    const wantIntro = cb.current.withIntro && !reduced && !introSeen();
     const timeout = new Promise<null>((r) => setTimeout(() => r(null), MODEL_TIMEOUT));
-    const venue = loadVenue().catch(() => null);
-    const outside = wantIntro ? loadExterior().catch(() => null) : Promise.resolve(null);
-    Promise.all([Promise.race([venue, timeout]), Promise.race([outside, timeout])]).then(([model, ext]) => {
+    Promise.race([loadVenue().catch(() => null), timeout]).then((model) => {
       if (disposed) return;
       if (model) hall.useModel(model);
       else hall.useSimple();
-      if (model && ext && !moved && cb.current.active) {
-        try {
-          localStorage.setItem(INTRO_KEY, "1");
-        } catch {}
-        startIntro(ext);
-      } else setPhase("ready");
-      invalidate();
+      if (model && church && !moved && cb.current.active) startIntro();
+      else {
+        setPhase("ready");
+        invalidate();
+      }
     });
 
     return () => {
       disposed = true;
-      endIntro();
+      clearTimeout(introTimer);
       api.current = null;
       cancelAnimationFrame(frame);
       clearTimeout(lostTimer);
+      clearTimeout(sharpTimer);
       ro.disconnect();
       controls.dispose();
       canvas.removeEventListener("webglcontextlost", onLost);
@@ -424,7 +408,7 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
       renderer.forceContextLoss();
       canvas.remove();
     };
-  }, []);
+  }, [church]);
 
   useEffect(() => {
     api.current?.hall.setStatuses(statuses, viewSeatId);
@@ -454,14 +438,19 @@ export default function Hall3D({ statuses, onSeatTap, focusSeatId, viewSeatId, r
   return (
     <>
       <div ref={host} role="img" aria-label="3D-зал" data-phase={phase} className={`h-full w-full transition-opacity duration-500 ${phase === "loading" ? "opacity-0" : ""}`} />
-      {phase === "loading" && (
+      {church && phase !== "ready" && (
+        <button type="button" aria-label="Пропустить вступление" onClick={() => skip.current()} className={`fixed inset-0 z-40 overflow-hidden bg-night ${phase === "intro" ? "church-out" : ""}`}>
+          <Image src="/winter.webp" alt="" width={1620} height={2008} priority unoptimized className="church-in absolute inset-0 h-full w-full object-cover object-[42%_50%]" />
+          <Snowfall className="absolute inset-0 h-full w-full" />
+          <span className="absolute inset-x-0 bottom-[calc(var(--safe-bottom)+28px)] text-center text-[13px] text-ivory/85">{phase === "loading" ? "Входим в зал…" : ""}</span>
+        </button>
+      )}
+      {!church && phase === "loading" && (
         <div role="status" className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 text-[14px] text-soft">
           <span aria-hidden className="h-7 w-7 animate-spin rounded-full border-2 border-ivory/15 border-t-gold" />
           Готовим зал…
         </div>
       )}
-      {phase === "intro" && <Snowfall className="absolute inset-0 h-full w-full" />}
-      {phase === "intro" && <p className="pointer-events-none absolute inset-x-0 bottom-5 text-center text-[13px] text-ivory/80">Нажмите, чтобы пропустить</p>}
     </>
   );
 }

@@ -15,11 +15,11 @@ export function Home({ me, seats, onOpen, onShowSeat }: { me: Me; seats: PublicS
   return (
     <div className="relative mx-auto flow-root max-w-xl px-4 pb-[calc(var(--tabbar)+24px)]">
       <div className="absolute inset-x-0 top-0 flow-root overflow-hidden sm:[mask-image:linear-gradient(90deg,transparent,#000_14%,#000_86%,transparent)]">
-        <Image src="/winter.webp" alt="Церковь «Спасение» зимним вечером, 3D-модель" width={1080} height={1296} priority unoptimized className="fade absolute inset-0 h-full w-full object-cover object-[60%_100%]" />
+        <Image src="/winter.webp" alt="Церковь «Спасение» зимним вечером" width={1620} height={2008} priority unoptimized className="fade absolute inset-0 h-full w-full object-cover object-[60%_100%]" />
         <div aria-hidden className="mt-[calc(var(--safe-top)*0.5)] aspect-[5/6]" />
         <div className="absolute inset-0 bg-linear-to-t from-night from-3% via-night/45 via-26% to-transparent to-42%" />
+        <Snowfall fade className="absolute inset-0 h-full w-full" />
       </div>
-      <Snowfall className="fixed inset-0 h-full w-full" />
       <Garland className="absolute -inset-x-1 -top-1.5" />
 
       <section className="rise relative px-2 pb-3">
@@ -131,7 +131,7 @@ function Countdown() {
   return (
     <p className="mt-4 grid grid-cols-3 gap-2" aria-label="До начала вечера">
       {parts.map(([n, label]) => (
-        <span key={label} className="glass flex flex-col items-center rounded-2xl py-2.5">
+        <span key={label} className="flex flex-col items-center rounded-2xl bg-surface/85 py-2.5 ring-1 ring-inset ring-ivory/8">
           <span className="font-display text-[26px] font-medium leading-none tabular-nums text-gold-light">{n}</span> <span className="mt-1.5 text-[12px] leading-none text-ivory/75">{label}</span>
         </span>
       ))}

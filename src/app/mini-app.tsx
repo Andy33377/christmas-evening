@@ -28,8 +28,9 @@ const INVITE_NOTICE: Record<string, string | null> = {
   already_linked: "Этот аккаунт уже привязан к другому участнику. Напишите организатору.",
 };
 
-/** Сколько самое меньшее видна заставка */
-const LAUNCH_MS = 1400;
+/** Сколько видна заставка после загрузки картинки и сколько самое большее ждём саму картинку */
+const LAUNCH_MS = 2200;
+const PICTURE_WAIT_MS = 5000;
 
 const errorScreen = (title: string, text: string): Access => ({ kind: "error", title, text });
 
@@ -91,24 +92,26 @@ export function MiniApp() {
     })();
   }, [router]);
 
-  const ready = access.kind === "ready";
+  // Заставка держится, пока человек не рассмотрел церковь: отсчёт идёт с загрузки картинки
+  const [picture, setPicture] = useState(false);
+  const [hold, setHold] = useState(true);
   useEffect(() => {
-    if (!ready) return;
-    const t = setTimeout(() => setLaunched(true), LAUNCH_MS + 550); // картинка успевает проявиться и гаснет за 0,55 с
+    const t = setTimeout(() => setHold(false), picture ? LAUNCH_MS : PICTURE_WAIT_MS);
     return () => clearTimeout(t);
-  }, [ready]);
-  const [hold, setHold] = useState(true); // заставка не мелькает, даже если ответ пришёл сразу
+  }, [picture]);
+  const leaving = access.kind === "ready" && !hold;
   useEffect(() => {
-    const t = setTimeout(() => setHold(false), LAUNCH_MS);
+    if (!leaving) return;
+    const t = setTimeout(() => setLaunched(true), 560); // гаснет за 0,55 с
     return () => clearTimeout(t);
-  }, []);
+  }, [leaving]);
 
   if (access.kind === "error") return <Centered title={access.title} text={access.text} />;
-  if (access.kind !== "ready" || hold) return <Launch status={access.kind === "checking" ? "Сейчас много желающих, ещё пара секунд" : ""} />;
   return (
     <>
-      <Shell initial={access.me} notice={access.notice} />
-      {!launched && <Launch status="" leaving />}
+      {access.kind === "ready" && !hold && <Shell initial={access.me} notice={access.notice} />}
+      {/* одно и то же место в дереве: заставка не создаётся заново, снег и наезд не прерываются */}
+      {!launched && <Launch status={access.kind === "checking" ? "Сейчас много желающих, ещё пара секунд" : ""} leaving={leaving} onPicture={() => setPicture(true)} />}
     </>
   );
 }

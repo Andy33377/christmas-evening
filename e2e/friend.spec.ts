@@ -83,21 +83,41 @@ const phase = (page: import("@playwright/test").Page) => page.getByLabel("3D-з�
 test("вступление показывается один раз и пропускается нажатием", async ({ page }) => {
   await openSeating(page, 301, { mode: "3d" });
   await expect(phase(page)).toHaveAttribute("data-phase", "intro", { timeout: 20_000 });
-  await phase(page).locator("canvas").tap();
+  await page.getByRole("button", { name: "Пропустить вступление" }).click({ force: true });
   await expect(phase(page)).toHaveAttribute("data-phase", "ready");
   await page.reload();
   await openTab(page, "Рассадка");
-  const outside: string[] = [];
-  page.on("request", (r) => r.url().includes("exterior.glb") && outside.push(r.url()));
   await expect(phase(page)).toHaveAttribute("data-phase", "ready", { timeout: 20_000 });
-  expect(outside).toEqual([]);
+  await expect(page.getByRole("button", { name: "Пропустить вступление" })).toHaveCount(0);
+});
+
+test("вступление не перескакивает, если телефон подвис", async ({ page }) => {
+  await openSeating(page, 301, { mode: "3d" });
+  await expect(phase(page)).toHaveAttribute("data-phase", "intro", { timeout: 20_000 });
+  await page.evaluate(() => {
+    const until = performance.now() + 9000;
+    while (performance.now() < until);
+    return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  });
+  await expect(phase(page)).toHaveAttribute("data-phase", "intro", { timeout: 1 });
+});
+
+test("стартовый экран появляется один раз и не начинается заново", async ({ page }) => {
+  await page.addInitScript(() => {
+    const seen = new Set<Element>();
+    Object.assign(window, { launches: seen });
+    new MutationObserver(() => document.querySelectorAll(".launch-zoom").forEach((e) => seen.add(e))).observe(document, { childList: true, subtree: true });
+  });
+  await openMiniApp(page, 301);
+  await expect(page.locator(".launch-zoom")).toHaveCount(0, { timeout: 10_000 });
+  expect(await page.evaluate(() => (window as unknown as { launches: Set<Element> }).launches.size)).toBe(1);
 });
 
 test("при уменьшенном движении вступления нет", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openSeating(page, 301, { mode: "3d" });
   await expect(phase(page)).toHaveAttribute("data-phase", "ready", { timeout: 20_000 });
-  expect(await page.evaluate(() => localStorage.getItem("venueIntro"))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem("venueIntro2"))).toBeNull();
 });
 
 for (const [name, handler] of [

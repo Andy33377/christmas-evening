@@ -5,11 +5,10 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { layoutHash } from "@/lib/venue";
 
 /**
- * Модели из Blender (scripts/blender: build_venue.py — зал, winter.py — церковь снаружи). Свет уже запечён в цвет,
+ * Модели из Blender (scripts/blender/build_venue.py). Свет уже запечён в цвет,
  * поэтому материалы без освещения и без тонмаппинга: на телефоне это дешевле всего.
  */
 export type VenueModel = { root: THREE.Object3D; /** колонны и комнаты: сверху показываются в разрезе */ inner: THREE.Material[]; top: THREE.Object3D[]; chair: THREE.BufferGeometry };
-export type Exterior = { root: THREE.Object3D; roof: THREE.Object3D; materials: (THREE.MeshBasicMaterial | THREE.PointsMaterial)[]; roofMaterial: THREE.MeshBasicMaterial };
 
 const HASH = layoutHash();
 const load = async (name: string, v = HASH) => (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`/models/${name}.glb?v=${v}`)).scene;
@@ -80,23 +79,4 @@ export async function loadVenue(): Promise<VenueModel | null> {
   const inner: THREE.Material[] = [];
   root.getObjectByName("INNER")?.traverse((o) => o instanceof THREE.Mesh && inner.push(o.material));
   return { root, chair: toCreasedNormals(chairGeo, 1), inner, top: root.children.filter((o) => o.name === "TOP" || o.name === "LIGHTS_TOP") };
-}
-
-export async function loadExterior(): Promise<Exterior> {
-  const root = await load("exterior", "winter");
-  const materials: Exterior["materials"] = flatten(root);
-  root.traverse((o) => {
-    if (!(o instanceof THREE.Points)) return;
-    const m = o.material as THREE.PointsMaterial; // гирлянды и ёлка видны издалека, поэтому крупнее
-    m.size = 0.34;
-    m.fog = false;
-    m.blending = THREE.AdditiveBlending;
-    m.depthWrite = false;
-    if (!materials.includes(m)) materials.push(m);
-  });
-  const roof = root.getObjectByName("ROOF") as THREE.Mesh;
-  // фасад стоит за сценой: окна с улицы справа, а из зала — слева, как на фотографиях
-  root.rotation.y = Math.PI;
-  root.position.y = -0.04; // пол зала чуть выше газона, чтобы поверхности не мерцали
-  return { root, roof, materials, roofMaterial: roof.material as THREE.MeshBasicMaterial };
 }

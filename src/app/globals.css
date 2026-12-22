@@ -116,6 +116,27 @@ body {
 .launch[data-closing] {
   animation: launch-out 0.55s ease both;
 }
+/* вступление перед залом: медленный наезд на церковь, потом кадр растворяется */
+@keyframes church-in {
+  to {
+    scale: 1.22;
+  }
+}
+@keyframes church-out {
+  to {
+    opacity: 0;
+    scale: 1.35;
+  }
+}
+.church-in {
+  transform-origin: 40% 52%;
+  animation: church-in 9s ease-out both;
+}
+.church-out {
+  transform-origin: 40% 52%;
+  pointer-events: auto;
+  animation: church-out 1.3s ease-in both;
+}
 /* меню и листы: въезжают и уезжают (data-closing) */
 @keyframes from-bottom {
   from {

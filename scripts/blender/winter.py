@@ -1,11 +1,10 @@
 """
-Зима вокруг церкви: картинка главного экрана, 3D-заставка перед залом и пихтовая гирлянда с огоньками.
-Запуск: npm run winter:build (--quick — быстрая проверка; --only=picture|model|garland — одна часть).
+Зима вокруг церкви: эскиз кадра для главного экрана и пихтовая гирлянда с огоньками.
+Запуск: npm run winter:build (--quick — быстрая проверка; --only=picture|garland — одна часть).
 Здание и двор берутся из build_venue.py; снег, ёлка, кусты и огоньки — украшение, а не факт о дворе.
 
 Результат:
-  public/winter.webp                      церковь в снегу
-  public/models/exterior.glb              то же для 3D-заставки (сжимается compress.mts)
+  assets/brand/winter-render.webp         церковь в снегу: по этому кадру сделана фотореалистичная public/winter.webp
   public/garland.webp                     гирлянда на прозрачном фоне
   src/components/app/garland-bulbs.json   где на гирлянде лампочки (доли ширины и высоты) — приложение зажигает их
 """
@@ -22,7 +21,6 @@ for name_, stop in (("основа", None), ("помещение", None), ("сц
     exec(SECTION[name_].split(stop)[0] if stop else SECTION[name_])
 
 ONLY = next((a[7:] for a in sys.argv if a.startswith("--only=")), None)
-MODEL = ONLY == "model"  # в модели для телефона деревья проще
 from bpy_extras.object_utils import world_to_camera_view
 
 snow_m = mat("snow_ext", 0xe9eef6, rough=0.95)
@@ -129,16 +127,16 @@ def bare_tree(x, z, h_, slim=False):
             nd = (d + (s1 * math.cos(a_) + s2 * math.sin(a_)) * spread + Vector((0, 0, 0.12))).normalized()
             limb(a + d * ln * (1 if k == 0 else wrng.uniform(0.55, 0.98)), nd, ln * wrng.uniform(0.62, 0.82), r * 0.58, depth - 1)
 
-    limb(P(x, -0.1, z), Vector((wrng.uniform(-0.05, 0.05), wrng.uniform(-0.05, 0.05), 1)).normalized(), h_ * (0.34 if slim else 0.3), h_ * 0.02, 3 if MODEL else 6)
+    limb(P(x, -0.1, z), Vector((wrng.uniform(-0.05, 0.05), wrng.uniform(-0.05, 0.05), 1)).normalized(), h_ * (0.34 if slim else 0.3), h_ * 0.02, 6)
     thin_ext.append(add("EXTERIOR", "tree_bare", v, f, bark))
 
 
 def bush(x, z, r):
     v, f = [], []
-    for _ in range(int((90 if MODEL else 900) * r)):
+    for _ in range(int(900 * r)):
         n = Vector((wrng.gauss(0, 1), wrng.gauss(0, 1), abs(wrng.gauss(0, 1)))).normalized()
         c = P(x, 0, z) + Vector((n.x, n.y, n.z * 0.85)) * r * wrng.uniform(0.75, 1.02)
-        k = 0.16 if MODEL else 0.055
+        k = 0.055
         i0 = len(v)
         v.extend(c + Vector([wrng.uniform(-k, k) for _ in range(3)]) for _ in range(3))
         f.append((i0, i0 + 1, i0 + 2))
@@ -150,8 +148,8 @@ def bush(x, z, r):
 def conifer(x, z, h_, r):
     """Туя: плотный конус из мелкой хвои, снег на концах веток."""
     v, f, mi = [], [], []
-    k = 0.3 if MODEL else 0.085
-    for _ in range(int(h_ * r * (45 if MODEL else 900))):
+    k = 0.085
+    for _ in range(int(h_ * r * 900)):
         t = wrng.random() ** 1.25
         a = wrng.uniform(0, 2 * math.pi)
         rr = r * 1.15 * min(1, 0.55 + t * 3) * (1 - t ** 2.1) ** 0.85 * (0.82 + 0.18 * math.sin(a * 5 + t * 23)) * math.sqrt(wrng.uniform(0.55, 1))
@@ -341,60 +339,11 @@ def stars(path):
 
 STAR = (500, 285)  # где звезда на кадре 1080×1296
 if ONLY in (None, "picture"):
-    out_ = os.path.join(ROOT, "public", "winter.webp")
+    out_ = os.path.join(ROOT, "assets", "brand", "winter-render.webp")
     render(camera("winter", P(15.6, 2.5, 31.2), P(2.7, 3.5, 0), 32), out_, 1080, 1296, 160)
     stars(out_)
 
-# ---------- модель для заставки ----------
-if MODEL:
-    mesh_of = lambda col: [o for o in COL[col].objects if o.type == "MESH" and not o.hide_render]
-    white = [o for o in mesh_of("EXTERIOR") + mesh_of("DOORS") if o.name.split(".")[0] in ("cap_snow", "gable_snow", "bush_snow", "awning_snow")] + [o for o in mesh_of("ROOF") if o.name.startswith(("gable_snow", "cap_snow"))]
-    for o in white:  # снег лежит лицом вверх, иначе запечётся изнутри чёрным
-        if sum(p.normal.z * p.area for p in o.data.polygons) < 0:
-            o.data.flip_normals()
-    fir = [o for o in set(bpy.data.objects) - before if o.type == "MESH" and o.name not in COL["LIGHTING"].objects]
-    glow = [o for o in mesh_of("LIGHTING") if o.name in ("tree_bulbs", "edge_bulbs")]
-    for o in glow:  # лампочки в модели — точки, приложение рисует их сиянием
-        bpy.data.objects.remove(o)
-    # из сборки зала нужны только функции запекания и выгрузки, без самого запекания зала
-    for sec in ("запекание", "выгрузка"):
-        body = [n for n in ast.parse(SECTION[sec]).body if isinstance(n, ast.FunctionDef) or (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") in ("EXPOSURE", "final"))]
-        exec(compile(ast.Module(body, []), sec, "exec"))
-    scene.cycles.samples = SAMPLES
-    scene.render.bake.margin = 6
-    EXT = join(solid_ext + ground, "BUILDING")
-    ROOF = join([roof, sn], "ROOF")
-    IRON = join(thin_ext + white + fir, "DETAILS")
-    unwrap(EXT, 0.002)
-    bake_texture(EXT, TEX)
-    for o in (ROOF, IRON):
-        o.data.color_attributes.active_color = o.data.color_attributes.new("bake", "FLOAT_COLOR", "CORNER")
-        bake_vertices(o)
-        # вершины снега, утопленные в бордюр и землю, запекаются чёрными: поднимаем до цвета соседнего снега
-        slots = [i for i, m in enumerate(o.data.materials) if m and m.name == snow_m.name]
-        if slots:
-            at = o.data.color_attributes["bake"]
-            c = np.empty(len(at.data) * 4, np.float32)
-            at.data.foreach_get("color", c)
-            c = c.reshape(-1, 4)
-            mi, n_ = np.empty(len(o.data.polygons), np.int32), np.empty(len(o.data.polygons), np.int32)
-            o.data.polygons.foreach_get("material_index", mi)
-            o.data.polygons.foreach_get("loop_total", n_)
-            on = np.isin(np.repeat(mi, n_), slots)
-            lum = c[:, :3].mean(1)
-            typical = np.median(lum[on])
-            low = on & (lum < typical * 0.6)
-            c[low, :3] = np.median(c[on, :3], axis=0) * 0.75
-            at.data.foreach_set("color", c.ravel())
-            log(f"{o.name}: снег, поправлено {low.sum()} из {on.sum()}")
-    lights_out = light_cloud("LIGHTS_YARD", pts + edge_pts)
-    for name, m in final.items():
-        o = bpy.data.objects[name]
-        o.data.materials.clear()
-        o.data.materials.append(m)
-        o.data.polygons.foreach_set("material_index", [0] * len(o.data.polygons))
-    export("exterior.glb", (EXT, ROOF, IRON, lights_out))
-if ONLY in ("model", "picture"):
+if ONLY == "picture":
     os._exit(0)
 
 # ---------- гирлянда ----------

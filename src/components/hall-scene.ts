@@ -109,38 +109,6 @@ function haloTexture() {
   return t;
 }
 
-/** Вечернее небо вступления: синий час со звёздами, как на картинке главной. */
-export function skyDome() {
-  const geo = new THREE.SphereGeometry(100, 24, 24);
-  const stops: [number, number][] = [[-1, 0x9a7f90], [0, 0x9a7f90], [0.09, 0x85778f], [0.24, 0x5b6a8e], [0.5, 0x2f4469], [1, 0x1a2947]];
-  const pos = geo.attributes.position;
-  const colors = new Float32Array(pos.count * 3);
-  const [a, b] = [new THREE.Color(), new THREE.Color()];
-  for (let i = 0; i < pos.count; i++) {
-    const h = pos.getY(i) / 100;
-    const k = Math.max(1, stops.findIndex((s) => s[0] >= h));
-    a.setHex(stops[k - 1][1]).lerp(b.setHex(stops[k][1]), (h - stops[k - 1][0]) / (stops[k][0] - stops[k - 1][0]));
-    a.multiplyScalar(0.85).toArray(colors, i * 3);
-  }
-  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-  const dome = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, toneMapped: false, transparent: true, depthWrite: false }));
-  // звёзды выше деревьев; гаснут вместе с небом
-  const xyz: number[] = [];
-  for (let i = 0; i < 420; i++) {
-    const y = 0.3 + 0.68 * ((i * 0.618034) % 1);
-    const a = i * 2.39996 + Math.sin(i * 12.9) * 1.7;
-    const r = Math.sqrt(1 - y * y);
-    xyz.push(Math.cos(a) * r * 95, y * 95, Math.sin(a) * r * 95);
-  }
-  const dots = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(xyz, 3));
-  const stars = new THREE.Points(dots, new THREE.PointsMaterial({ color: 0xe8eeff, size: 2, sizeAttenuation: false, fog: false, toneMapped: false, transparent: true, depthWrite: false }));
-  stars.onBeforeRender = () => {
-    stars.material.opacity = 0.8 * dome.material.opacity;
-  };
-  dome.add(stars);
-  return dome;
-}
-
 function shadowTexture() {
   const c = document.createElement("canvas");
   c.width = c.height = 128;
