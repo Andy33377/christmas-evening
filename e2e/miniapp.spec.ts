@@ -46,6 +46,41 @@ test("двойное нажатие «Занять это место» созд�
   expect(await sql(`SELECT count(*)::int AS n FROM "Booking"`)).toEqual([{ n: 1 }]);
 });
 
+test("одно место на человека: отменил бронь — выбрал другое", async ({ page }) => {
+  page.on("dialog", (d) => d.accept());
+  await openSeating(page, ME);
+  await pickSeat(page, "T04-S04");
+  await page.getByRole("button", { name: "Занять это место" }).click();
+  await expect(page.getByText("Ваше место")).toBeVisible();
+  await page.getByRole("button", { name: "Отменить бронь и выбрать другое место" }).click();
+  await expect(page.getByText("Бронь отменена. Выберите другое место.")).toBeVisible();
+  await expect(page.getByText("Ваше место")).toHaveCount(0);
+  await pickSeat(page, "T05-S02");
+  await page.getByRole("button", { name: "Занять это место" }).click();
+  await expect(page.getByText("Ваше место")).toBeVisible();
+  await expect(page.getByText("Стол 5 · Место 2")).toBeVisible();
+  expect(await sql(`SELECT "seatId" FROM "Booking"`)).toEqual([{ seatId: "T05-S02" }]);
+});
+
+test("рассадка открывается сама в назначенное время, приложение перезагружать не нужно", async ({ page }) => {
+  await resetDb("WAITING");
+  await sql(`UPDATE "EventSettings" SET "opensAt"='2099-12-25 17:00:00+02'`);
+  await openSeating(page, ME);
+  await expect(page.getByText(/Бронирование откроется: .*25 декабря, 17:00/)).toBeVisible();
+  await pickSeat(page, "T01-S01");
+  await expect(page.getByRole("button", { name: "Занять это место" })).toHaveCount(0);
+  await sql(`UPDATE "EventSettings" SET "opensAt"=now()`);
+  await expect(page.getByRole("button", { name: "Занять это место" })).toBeVisible({ timeout: 10_000 });
+});
+
+test("кнопка под постом в группе открывает сразу «Тайного друга»", async ({ page }) => {
+  await openMiniApp(page, ME, { startParam: "friend" });
+  const dock = page.getByRole("navigation", { name: "Разделы" });
+  await expect(dock.getByRole("button", { name: "Тайный друг" })).toHaveAttribute("aria-current", "page");
+  await openTab(page, "Рассадка");
+  await expect(page.getByRole("heading", { name: "Рассадка" })).toBeVisible();
+});
+
 test("до открытия рассадки выбрать место нельзя", async ({ page }) => {
   await resetDb("WAITING");
   await openSeating(page, ME);

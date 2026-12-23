@@ -384,7 +384,7 @@ export type HallScene = {
   /** персонаж прогулки вместе с тенью; null — убрать */
   setAvatar: (a: Avatar | null) => void;
   /** где персонаж и куда повёрнут; ground — высота пола под ним, feet — ступней: в прыжке тень остаётся на полу */
-  moveAvatar: (at: { x: number; z: number }, ground: number, yaw: number, visible: boolean, feet?: number) => void;
+  moveAvatar: (at: { x: number; z: number }, ground: number, yaw: number, own: boolean, feet?: number) => void;
   /** выключатели у операторской */
   switches: Switches;
   dispose: () => void;
@@ -477,6 +477,8 @@ export function createHallScene(): HallScene {
 
   // --- персонаж прогулки: настоящая тень от фигуры и мягкое пятно под ступнями ---
   let avatar: Avatar | null = null;
+  /** смотрим его же глазами */
+  let own = false;
   const shade = new THREE.Group();
   const cast = new THREE.Mesh(new THREE.PlaneGeometry(5, 5).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.42, color: 0x1a0f05 }));
   cast.receiveShadow = true;
@@ -574,9 +576,11 @@ export function createHallScene(): HallScene {
         for (const o of scene.children) if (o !== c.root && !(o as THREE.Light).isLight) o.visible = false;
         const mine = avatar ? [avatar.root, shade] : [];
         for (const o of mine) o.visible = true;
+        avatar?.headless(false);
         c.glow.visible = true;
         draw.apply(c.mirror, args);
         c.glow.visible = false;
+        avatar?.headless(own);
         scene.children.forEach((o, i) => (o.visible = seen[i]));
       };
     },
@@ -666,11 +670,14 @@ export function createHallScene(): HallScene {
       }
       avatar = next;
       key.castShadow = !!next;
+      // появится с первым шагом прогулки: пока камера летит к полу, фигуры в зале нет
+      if (next) next.root.visible = shade.visible = false;
       if (next) scene.add(next.root, shade);
     },
-    moveAvatar(at, ground, yaw, visible, feet = ground) {
+    moveAvatar(at, ground, yaw, mine, feet = ground) {
       if (!avatar) return;
-      avatar.root.visible = shade.visible = visible;
+      avatar.root.visible = shade.visible = true;
+      avatar.headless((own = mine));
       if (corridor) corridor.mirror.visible = at.z > D / 2 - 3.5; // из глубины зала его не видно
       avatar.root.position.set(at.x, feet, at.z);
       avatar.root.rotation.y = yaw;

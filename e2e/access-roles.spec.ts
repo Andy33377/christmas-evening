@@ -25,13 +25,13 @@ test("главный выдаёт доступ по username и убирает �
   expect((await request.get("/api/admin/guests", { headers: as(812, "test_two") })).status()).toBe(401);
 });
 
-test("полный доступ: всё, кроме пар Тайного друга и списка доступа", async ({ request }) => {
+test("полный доступ: всё, кроме списка доступа и файла с парами", async ({ request }) => {
   await sql(`INSERT INTO "AdminInvite"("username","role") VALUES ('test_full','ADMIN')`);
   const headers = as(820, "test_full");
   for (const path of ["overview", "stats", "guests", "friend", "comms", "announcements"]) expect((await request.get(`/api/admin/${path}`, { headers })).status(), path).toBe(200);
   expect((await request.get("/api/admin/access", { headers })).status()).toBe(403);
   expect((await request.post("/api/admin/access", { headers, data: { usernames: ["test_more"], role: "ADMIN" } })).status()).toBe(403);
-  expect((await request.post("/api/admin/friend/pairs", { headers })).status()).toBe(403);
+  expect((await request.post("/api/admin/friend/pairs", { headers })).status()).toBe(200);
   expect((await request.post("/api/admin/friend/export", { headers })).status()).toBe(403);
 });
 

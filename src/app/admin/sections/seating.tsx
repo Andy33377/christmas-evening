@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { Users } from "lucide-react";
+import { Clock, Users } from "lucide-react";
 import { Legend, SeatMap, type SeatVisual } from "@/components/seat-map";
 import { STATE_LABEL } from "@/components/ui";
 import type { BookingState } from "@/generated/prisma/enums";
 import type { Participant } from "@/lib/booking/admin";
 import { SEATS } from "@/lib/hall-layout";
-import { formatEventTime } from "@/lib/time";
+import { eventLocalToIso, formatEventTime, openingLabel } from "@/lib/time";
 import { confirmAction } from "@/lib/telegram/webapp-client";
 import { api } from "../api";
-import { Btn, Card, Group, Input, Line, Segmented, Stats, Switch, useAdmin } from "../kit";
+import { Btn, Card, Field, Group, Input, Line, Segmented, Stats, Switch, useAdmin } from "../kit";
 
 const Hall3D = dynamic(() => import("@/components/hall-3d"), { ssr: false });
 
@@ -46,6 +46,33 @@ export function OpenToAllLine() {
         }}
       />
     </Line>
+  );
+}
+
+/** Рассадка откроется сама в назначенное время. Показываем, пока она ждёт открытия. */
+function OpeningTime() {
+  const { overview, run } = useAdmin();
+  const [at, setAt] = useState("2026-12-25T17:00");
+  if (overview.state !== "WAITING") return null;
+  const save = (opensAt: string | null, ok: string) => run(() => api("state", "PATCH", { opensAt }), ok);
+  return overview.opensAt ? (
+    <Line Icon={Clock} title="Откроется сама" text={openingLabel(overview.opensAt)}>
+      <Btn onClick={() => save(null, "Автоматическое открытие отменено")}>Отменить</Btn>
+    </Line>
+  ) : (
+    <div className="space-y-2 px-4 py-3">
+      <Field label="Открыть автоматически (время Кишинёва)">
+        <Input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} />
+      </Field>
+      <Btn
+        onClick={() => {
+          const iso = eventLocalToIso(at);
+          if (iso) save(iso, `Рассадка откроется: ${openingLabel(iso)}`);
+        }}
+      >
+        Назначить
+      </Btn>
+    </div>
   );
 }
 
@@ -103,6 +130,7 @@ export function SeatingSection() {
       />
       <StateSwitch />
       <Group>
+        <OpeningTime />
         <OpenToAllLine />
       </Group>
 

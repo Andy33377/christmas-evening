@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 import { isKnownSeatId, SEATS, TOTAL_SEATS } from "@/lib/hall-layout";
 
 const SEAT_IDS = SEATS.map((s) => s.id);
-import { isUniqueViolation, lockSeats, readState, type SeatError } from "./common";
+import { audit, effectiveState, isUniqueViolation, lockSeats, readState, upcoming, type SeatError } from "./common";
 
 export type BookInput = { telegramId: number; firstName: string; lastName: string; seatId: string };
 export type BookError = SeatError | "not_open" | "already_booked";
@@ -58,10 +58,24 @@ export async function bookSeat(input: BookInput): Promise<BookResult> {
   }
 }
 
+/** Человек сам отменяет свою бронь, чтобы выбрать другое место. Только пока рассадка открыта. */
+export async function cancelOwnBooking(telegramId: number): Promise<{ ok: true } | { ok: false; error: "not_open" | "not_found" }> {
+  return prisma.$transaction(async (tx) => {
+    if ((await readState(tx)) !== "OPEN") return { ok: false, error: "not_open" } as const;
+    const booking = await tx.booking.findFirst({ where: { user: { telegramId: BigInt(telegramId) } } });
+    if (!booking) return { ok: false, error: "not_found" } as const;
+    const { count } = await tx.booking.deleteMany({ where: { id: booking.id } });
+    if (count) await audit(tx, telegramId, "cancel_own_booking", { seatId: booking.seatId });
+    return { ok: true } as const;
+  });
+}
+
 export type PublicSeatStatus = "free" | "taken" | "reserved" | "mine";
 
 export type PublicSeatMap = {
   state: BookingState;
+  /** когда рассадка откроется сама; null — время не назначено или уже прошло */
+  opensAt: string | null;
   /** name — только у занятых чужих мест и только для подтверждённых участников канала */
   seats: { id: string; status: PublicSeatStatus; name?: string }[];
   counts: { total: number; free: number; taken: number; reserved: number };
@@ -97,7 +111,7 @@ export async function getPublicSeatMap(telegramId: number, { withNames = false }
     }),
   ]);
 
-  const state = settings?.state ?? "WAITING";
+  const state = effectiveState(settings);
   const showNames = withNames && !!settings?.showNames;
   const counts = { total: TOTAL_SEATS, free: 0, taken: 0, reserved: 0 };
   const result = seats.map((s) => {
@@ -116,6 +130,7 @@ export async function getPublicSeatMap(telegramId: number, { withNames = false }
   const b = me?.booking;
   return {
     state,
+    opensAt: upcoming(settings),
     seats: result,
     counts,
     myBooking: b

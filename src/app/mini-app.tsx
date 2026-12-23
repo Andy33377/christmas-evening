@@ -117,7 +117,8 @@ export function MiniApp() {
 }
 
 function Shell({ initial, notice }: { initial: Me; notice: string | null }) {
-  const [tab, setTab] = useState<Tab>("home");
+  // Кнопка под постом в группе ведёт сразу в «Тайный друг»: t.me/<бот>/seats?startapp=friend
+  const [tab, setTab] = useState<Tab>(() => (getStartParam() === "friend" ? "friend" : "home"));
   const [seatingOpened, setSeatingOpened] = useState(false);
   const [focusMine, setFocusMine] = useState(0);
   const [immersed, setImmersed] = useState(false); // прогулка или вид с места: меню убирается

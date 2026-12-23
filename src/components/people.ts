@@ -73,8 +73,30 @@ export type Avatar = {
   root: THREE.Group;
   /** шаг анимации: way — пройдено метров, pace — скорость м/с, time — с; act — насколько человек сел, пригнулся, оторвался от пола и держится за спинку стула, 0…1 */
   pose(way: number, pace: number, time: number, act?: { sit: number; low: number; air: number; hold: number }): void;
+  /** чужими глазами человек виден целиком, своими — без головы: камера на её месте. Тень и отражение всегда полные */
+  headless(yes: boolean): void;
   dispose(): void;
 };
+
+/** Голову и шею можно не рисовать: доля вершины, которую они ведут, записана в атрибут */
+function beheadable(mesh: THREE.SkinnedMesh, neck: THREE.Object3D, off: { value: number }) {
+  const top = new Set<THREE.Object3D>();
+  neck.traverse((b) => void top.add(b));
+  const owns = mesh.skeleton.bones.map((b) => top.has(b));
+  const { skinIndex, skinWeight, position } = mesh.geometry.attributes;
+  const share = new Float32Array(position.count);
+  for (let i = 0; i < share.length; i++) for (let k = 0; k < 4; k++) if (owns[skinIndex.getComponent(i, k)]) share[i] += skinWeight.getComponent(i, k);
+  mesh.geometry.setAttribute("aHead", new THREE.BufferAttribute(share, 1));
+  const m = mesh.material as THREE.Material;
+  const lively = m.onBeforeCompile;
+  m.onBeforeCompile = (sh, renderer) => {
+    lively.call(m, sh, renderer);
+    sh.uniforms.uHeadless = off;
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float aHead;\nvarying float vHead;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvHead = aHead;");
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vHead;\nuniform float uHeadless;").replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\nif (vHead * uHeadless > 0.4) discard;");
+  };
+  m.customProgramCacheKey = () => "avatar";
+}
 
 const JOINTS = ["root", "spine03", "spine01", "neck01", "head", ...["L", "R"].flatMap((s) => ["upperarm01", "lowerarm01", "wrist", "upperleg01", "lowerleg01", "foot", "toe1-1"].map((b) => b + s))];
 
@@ -83,9 +105,11 @@ export async function loadAvatar(name: Hero): Promise<Avatar> {
   const root = new THREE.Group();
   const body = meshesOf(scene.getObjectByName(`walk_${name}`));
   const bone = Object.fromEntries(JOINTS.map((j) => [j, scene.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(j))!]));
+  const off = { value: 0 };
   for (const m of [...scene.children]) if (m.name.startsWith("sit_")) m.removeFromParent();
   for (const m of body) {
     m.material = dress(m.material as THREE.Material);
+    if (m instanceof THREE.SkinnedMesh) beheadable(m, bone.neck01, off);
     m.castShadow = !(m.material as THREE.Material).transparent;
     m.frustumCulled = false; // скелет выводит фигуру за рамки исходной позы
   }
@@ -95,8 +119,8 @@ export async function loadAvatar(name: Hero): Promise<Avatar> {
 
   const pose: Avatar["pose"] = (way, pace, time, { sit, low, air, hold } = { sit: 0, low: 0, air: 0, hold: 0 }) => {
     const go = Math.min(1, pace / 1.1) * (1 - air * 0.7);
-    const run = THREE.MathUtils.smoothstep(pace, 2.3, 3.4);
-    const a = (way / (1.42 + run * 0.95)) * Math.PI * 2;
+    const run = THREE.MathUtils.smoothstep(pace, 1.5, 2.2);
+    const a = (way / (1.42 + run * 0.6)) * Math.PI * 2;
     const swing = go * (0.4 + run * 0.28);
     let longest = 0;
     for (const [s, k] of [["L", 1], ["R", -1]] as const) {
@@ -130,6 +154,7 @@ export async function loadAvatar(name: Hero): Promise<Avatar> {
   return {
     root,
     pose,
+    headless: (yes) => void (off.value = yes ? 1 : 0),
     dispose() {
       for (const m of body) {
         m.geometry.dispose();

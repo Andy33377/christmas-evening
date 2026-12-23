@@ -53,6 +53,8 @@ export const friendActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("unexclude"), id }),
   z.object({ action: z.literal("tag"), ids: z.array(id).min(1).max(500), gender: z.enum(["MALE", "FEMALE"]) }),
   z.object({ action: z.literal("rule"), on: z.boolean() }),
+  z.object({ action: z.literal("trial"), giver: z.string().regex(/^\d{1,18}$/), receiver: z.string().regex(/^(\d{1,18}|@[a-z][a-z0-9_]{3,31})$/) }),
+  z.object({ action: z.literal("trial_end") }),
 ]);
 export const announcementSchema = z.object({ title: z.string().trim().min(1).max(100), body: z.string().trim().min(1).max(1000) });
 export const grantSchema = z.object({
@@ -61,6 +63,8 @@ export const grantSchema = z.object({
 });
 export const revokeSchema = z.union([z.object({ id: z.string().regex(/^\d{1,18}$/) }).strict(), z.object({ username: z.string().max(33) }).strict()]);
 export const settingsSchema = z.object({ showNames: z.boolean() }).or(z.object({ openToAll: z.boolean() }));
+export const opensAtSchema = z.object({ opensAt: z.iso.datetime().refine((v) => Date.parse(v) > Date.now()).nullable() });
+export const groupPostSchema = z.object({ to: z.enum(["me", "group"]), text: z.string().trim().min(1).max(4000) });
 
 /** Числовой id из адреса; null — некорректный. */
 export function parseId(raw: string): number | null {

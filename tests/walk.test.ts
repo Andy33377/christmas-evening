@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { SEATS, TABLES } from "@/lib/hall-layout";
 import { CORRIDOR, LAMPS, SWITCHES, toWorld } from "@/lib/venue";
-import { atSwitches, ceilingAt, chairAhead, clearance, floorAt, free, move, openCorridor, sitting, turn, WALK_START, type Spot } from "@/lib/walk";
+import { atSwitches, ceilingAt, chairAhead, clearance, floorAt, free, move, openCorridor, sitting, turn, WALK, WALK_START, type Spot } from "@/lib/walk";
 
 const STEP = 0.1;
 /** Все точки, куда можно дойти от начала прогулки */
@@ -23,6 +23,11 @@ function reachable() {
 
 describe("прогулка по залу", () => {
   afterEach(() => openCorridor(false));
+  it("человек ходит с человеческой скоростью", () => {
+    expect(WALK.speed).toBeGreaterThan(1);
+    expect(WALK.speed).toBeLessThanOrEqual(1.5);
+    expect(WALK.run).toBeLessThanOrEqual(2.5);
+  });
   it("начинается на свободном месте", () => expect(free(WALK_START)).toBe(true));
 
   it("камера за спиной не уходит за стену, но над столами ей ничто не мешает", () => {

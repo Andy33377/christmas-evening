@@ -10,7 +10,7 @@ export async function botApi(method: string, payload: Record<string, unknown>) {
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(8000),
     });
-    return (await res.json()) as { ok: boolean; error_code?: number; result?: unknown; parameters?: { retry_after?: number } };
+    return (await res.json()) as { ok: boolean; error_code?: number; result?: unknown; parameters?: { retry_after?: number; migrate_to_chat_id?: number } };
   } catch {
     return { ok: false, error_code: undefined, parameters: undefined };
   }

@@ -44,6 +44,8 @@ type Pose = { pos: THREE.Vector3; target: THREE.Vector3; fov: number };
 const BOOM = 2.5;
 /** …и на сколько она сдвинута вправо на каждый метр: фигура не закрывает сцену */
 const SHOULDER = 0.15;
+/** На сколько голова сидящего впереди туловища, м */
+const LEAN = 0.27;
 
 type Api = { focusTable: (n: number, seatId?: string) => void; stageView: (id: string) => void; walk: () => void; setHero: (h: Hero) => void; leaveStageView: () => void; reset: () => void; invalidate: () => void; hall: ReturnType<typeof createHallScene> };
 
@@ -314,7 +316,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         const [sin, cos] = [Math.sin(w.yaw), Math.cos(w.yaw)];
         const k = (w.pace * dt) / push;
         const next = move(w.at, (inp.side * cos - inp.ahead * sin) * k, (-inp.side * sin - inp.ahead * cos) * k, w.feet);
-        if (!w.air) w.way += Math.hypot(next.x - w.at.x, next.z - w.at.z);
+        if (!w.air) w.way += Math.hypot(next.x - w.at.x, next.z - w.at.z) * (own && inp.ahead < 0 ? -1 : 1); // пятясь, ноги шагают назад
         w.at = next;
       }
 
@@ -355,6 +357,8 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
           w.yaw += near(w.yaw, to) * (1 - Math.exp(-dt * 6));
           w.pitch = damp(w.pitch, early ? (own ? -0.75 : -0.2) : own ? -0.2 : -0.12, 5, dt);
         }
+        // сидя своими глазами назад сквозь себя не оглянуться
+        if (own && sit > 0.5) w.yaw = c.seat.yaw + clamp(near(c.seat.yaw, w.yaw), -1.9, 1.9);
         if (c.leaving && c.k === 0) w.chair = null;
       }
       const low = inp.low && !w.chair ? 1 : 0;
@@ -383,9 +387,14 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       const third = Math.min(1, w.boom / 0.75);
       // шаг виден глазами: голова чуть качается вверх-вниз и из стороны в сторону
       const sway = reduced || w.air ? 0 : Math.min(1, w.pace / WALK.speed) * (1 - third);
-      const bob = Math.sin(w.way * 8.4) * 0.02 * sway;
-      const side = SHOULDER * w.boom + Math.sin(w.way * 4.2) * 0.014 * sway;
+      const bob = Math.sin(w.way * 8.85) * 0.024 * sway;
+      const side = SHOULDER * w.boom + Math.sin(w.way * 4.42) * 0.014 * sway;
       camera.position.set(here.x + rx * side, eye + bob - 0.12 * third, here.z + rz * side).addScaledVector(heading, -w.boom);
+      if (own && w.chair) {
+        // сидя голова чуть впереди туловища
+        camera.position.x -= Math.sin(w.chair.seat.yaw) * LEAN * sit;
+        camera.position.z -= Math.cos(w.chair.seat.yaw) * LEAN * sit;
+      }
       const ground = floorAt(here);
       if (camera.position.y < ground + 0.35) camera.position.y = ground + 0.35;
       const high = Math.min(ceilingAt(camera.position), ceilingAt(here));
@@ -393,12 +402,14 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       controls.target.copy(camera.position).add(heading);
       camera.lookAt(controls.target);
       // на бегу обзор чуть шире: скорость чувствуется
-      const wide = w.fov + (running && w.pace > WALK.speed && !reduced ? 7 : 0);
+      const wide = w.fov + (running && w.pace > WALK.speed && !reduced ? 3 : 0);
       if (camera.fov !== wide) {
         camera.fov = Math.abs(camera.fov - wide) < 0.05 ? wide : damp(camera.fov, wide, 7, dt);
         camera.updateProjectionMatrix();
       }
-      hall.moveAvatar(here, ground, w.body, w.boom > 0.55, w.feet);
+      // своими глазами видно собственное тело: оно чуть позади камеры, иначе в кадр лезут плечи
+      const back = w.boom > 0.55 ? 0 : (0.29 + w.low * 0.06) * (1 - sit);
+      hall.moveAvatar({ x: here.x + Math.sin(w.yaw) * back, z: here.z + Math.cos(w.yaw) * back }, ground, w.body, w.boom <= 0.55, w.feet);
       const air = w.air ? clamp((w.feet - floor) / 0.25, 0, 1) : 0;
       avatar?.pose(w.way, w.pace, reduced ? 0 : performance.now() / 1000, { sit, low: Math.max(w.low, w.dip * 0.5) * (1 - air), air, hold });
       offer(w.chair ? (w.chair.leaving ? null : "stand") : !w.air && chairAhead(w.at, w.yaw, vacant) ? "sit" : null);
@@ -606,9 +617,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
             if (disposed || wanted !== name || !before) return next.dispose();
             avatar = next;
             hall.setAvatar(next);
-            const at = walker?.at ?? WALK_START;
             next.pose(0, 0, 0);
-            hall.moveAvatar(at, floorAt(at), walker?.body ?? 0, !!walker && !cb.current.ownEyes);
             invalidate();
           },
           () => {}, // без персонажа прогулка остаётся от первого лица

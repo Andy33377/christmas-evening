@@ -21,7 +21,7 @@ export type LampState = boolean[] | null;
 const REACH = 46;
 const TAP_PX = 8;
 /** Джойстик дотянут до упора вперёд — человек бежит */
-const RUN = 1.3;
+const RUN = 1.6;
 const KEYS: Record<string, [number, number]> = {
   KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1],
   KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0],
