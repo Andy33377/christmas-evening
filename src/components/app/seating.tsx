@@ -262,7 +262,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
                 <GlassButton aria-label="Смотреть своими глазами" aria-pressed={ownEyes} className={`pointer-events-auto w-11 px-0! ${ownEyes ? "bg-ivory/20!" : ""}`} onClick={() => setOwnEyes(!ownEyes)}>
                   <Eye size={18} aria-hidden />
                 </GlassButton>
-                <GlassButton aria-label={music.label} className="pointer-events-auto w-11 px-0!" onClick={music.toggle}>
+                <GlassButton data-music aria-label={music.label} className="pointer-events-auto w-11 px-0!" onClick={music.toggle}>
                   <music.Icon size={18} aria-hidden />
                 </GlassButton>
                 <GlassButton className="pointer-events-auto ml-auto" onClick={() => setWalking(false)}>

@@ -216,18 +216,44 @@ for (const [name, handler] of [
   });
 }
 
-test("музыка включается только кнопкой и не прерывается при переходе в другой раздел", async ({ page }) => {
-  const asked: string[] = [];
-  page.on("request", (r) => r.url().includes("/music/") && asked.push(r.url()));
+test("музыка включается сама, не прерывается между разделами; выключенная не включается снова", async ({ page }) => {
   await openMiniApp(page, 301);
+  const off = page.getByRole("button", { name: "Выключить музыку" });
   const on = page.getByRole("button", { name: "Включить музыку" });
+  await openTab(page, "Тайный друг"); // если звук без касания запрещён, хватает этого
+  await openTab(page, "Главная");
+  await expect(off).toBeVisible();
+  await off.click();
   await expect(on).toBeVisible();
-  expect(asked).toHaveLength(0);
-  const file = page.waitForResponse((r) => r.url().includes("/music/christmas.mp3") && r.ok());
-  await on.click();
-  await file;
+
+  await page.reload();
   await openTab(page, "Тайный друг");
   await openTab(page, "Главная");
-  await page.getByRole("button", { name: "Выключить музыку" }).click();
+  await page.waitForTimeout(1000);
   await expect(on).toBeVisible();
+  await on.click();
+  await expect(off).toBeVisible();
+});
+
+test("звук без касания запрещён: музыка ждёт первого касания, кнопка с первого раза включает", async ({ page }) => {
+  await page.addInitScript(() => {
+    const play = HTMLMediaElement.prototype.play;
+    let touched = false;
+    window.addEventListener("pointerup", () => void (touched = true), true);
+    HTMLMediaElement.prototype.play = function () {
+      return touched ? play.call(this) : Promise.reject(new DOMException("", "NotAllowedError"));
+    };
+  });
+  await openMiniApp(page, 301);
+  await page.waitForTimeout(500);
+  await page.getByRole("button", { name: "Включить музыку" }).click();
+  await expect(page.getByRole("button", { name: "Выключить музыку" })).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(page.getByRole("button", { name: "Выключить музыку" })).toBeVisible();
+
+  await page.reload();
+  await page.waitForTimeout(500);
+  await expect(page.getByRole("button", { name: "Включить музыку" })).toBeVisible();
+  await page.getByRole("heading", { name: "Рождественский" }).click();
+  await expect(page.getByRole("button", { name: "Выключить музыку" })).toBeVisible();
 });

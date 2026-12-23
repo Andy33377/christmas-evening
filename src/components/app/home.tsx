@@ -47,7 +47,7 @@ export function Home({ me, seats, onOpen, onShowSeat }: { me: Me; seats: PublicS
           <a href={MAP_URL} target="_blank" rel="noopener noreferrer" onClick={() => haptic("tap")} className="press inline-flex h-11 items-center gap-2 rounded-xl bg-ivory px-5 text-[15px] font-medium text-night">
             <Navigation size={16} strokeWidth={1.5} aria-hidden /> Как добраться
           </a>
-          <button type="button" aria-label={music.label} onClick={music.toggle} className="press inline-flex h-11 items-center gap-2 rounded-xl bg-raised px-4 text-[15px] font-medium text-ivory">
+          <button type="button" data-music aria-label={music.label} onClick={music.toggle} className="press inline-flex h-11 items-center gap-2 rounded-xl bg-raised px-4 text-[15px] font-medium text-ivory">
             <music.Icon size={16} strokeWidth={1.5} aria-hidden /> Музыка
           </button>
         </div>
