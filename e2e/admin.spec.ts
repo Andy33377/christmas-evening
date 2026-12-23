@@ -232,3 +232,18 @@ test("меню: общие показатели, все разделы, закр
   await openTab(page, "Настройки");
   await expect(page.getByRole("heading", { name: "Настройки", level: 1 })).toBeVisible();
 });
+
+test("Тайный друг: видно, кто ещё не открыл, и одним нажатием готовится напоминание", async ({ page }) => {
+  await sql(`INSERT INTO "Participant"("id","fullName","username","telegramId","link","registration","game","updatedAt") VALUES
+    (1,'Андрей Новиков','andrey_n',301,'LINKED','CONFIRMED','PARTICIPATING',now()),
+    (2,'Мария Смирнова','maria_s',302,'LINKED','CONFIRMED','PARTICIPATING',now())`);
+  await sql(`INSERT INTO "SecretFriendRound"("id","status","publishedAt") VALUES (1,'PUBLISHED',now())`);
+  await sql(`INSERT INTO "SecretFriendAssignment"("roundId","giverId","receiverId","viewedAt") VALUES (1,1,2,now()),(1,2,1,NULL)`);
+  await login(page, "Тайный друг");
+  await expect(page.getByText("Открыли 1 из 2")).toBeVisible();
+  await expect(page.getByText("@maria_s")).toBeVisible();
+  await page.screenshot({ path: "test-results/friend-not-opened.png", fullPage: true });
+  await page.getByRole("button", { name: "Напомнить им" }).click();
+  await expect(page.getByRole("combobox").filter({ hasText: "Ещё не открыли Тайного друга (1)" })).toBeVisible();
+  await expect(page.getByText(/Ты ещё не посмотрел\(а\), кому готовишь подарок/).first()).toBeVisible();
+});

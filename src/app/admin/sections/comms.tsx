@@ -25,6 +25,7 @@ const AUDIENCES: { id: string; label: string; test: (g: Guest) => boolean }[] = 
   { id: "noseat", label: "Подтверждены, но без места", test: (g) => g.registration === "CONFIRMED" && !g.seat },
   { id: "pending", label: "Регистрация ожидает", test: (g) => g.registration === "PENDING" },
   { id: "friend", label: "Участники Тайного друга", test: (g) => g.registration === "CONFIRMED" && g.game === "PARTICIPATING" },
+  { id: "friend_closed", label: "Ещё не открыли Тайного друга", test: (g) => g.friendOpened === false },
 ];
 
 /** Очередь UserBot. В рабочем режиме включение спрашивает подтверждение: сообщения уйдут настоящим людям. */
@@ -52,9 +53,19 @@ export function CommsSection() {
   const { data, offline, refresh } = useData<CommsState>("comms", 5000);
   const guests = useData<Guest[]>("guests");
   const [channel, setChannel] = useState<Channel>("USERBOT");
-  const [template, setTemplate] = useState<TemplateKey>("invite");
+  // «Напомнить им» в разделе Тайного друга открывает сразу нужный список и шаблон
+  const [preset] = useState(() => {
+    try {
+      const v = sessionStorage.getItem("comms-audience");
+      sessionStorage.removeItem("comms-audience");
+      return v;
+    } catch {
+      return null;
+    }
+  });
+  const [template, setTemplate] = useState<TemplateKey>(preset === "friend_closed" ? "friend_reminder" : "invite");
   const [edited, setEdited] = useState<string | null>(null);
-  const [audience, setAudience] = useState("unlinked");
+  const [audience, setAudience] = useState(preset ?? "unlinked");
   const [picked, setPicked] = useState<Set<number> | null>(null);
   const [query, setQuery] = useState("");
   const [skipped, setSkipped] = useState<Record<string, number> | null>(null);
@@ -170,6 +181,10 @@ export function CommsSection() {
               onChange={(e) => {
                 setAudience(e.target.value);
                 setPicked(null);
+                if (e.target.value === "friend_closed") {
+                  setTemplate("friend_reminder");
+                  setEdited(null);
+                }
               }}
             >
               {AUDIENCES.map((a) => (

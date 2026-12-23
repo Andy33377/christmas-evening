@@ -1,6 +1,6 @@
 import { EVENT_CHECKIN_LABEL, EVENT_DATE_LABEL, EVENT_TIME_LABEL } from "@/lib/time";
 
-export const TEMPLATE_KEYS = ["invite", "finish_registration", "seating_open", "friend_published", "reminder", "custom"] as const;
+export const TEMPLATE_KEYS = ["invite", "finish_registration", "seating_open", "friend_published", "friend_reminder", "reminder", "custom"] as const;
 export type TemplateKey = (typeof TEMPLATE_KEYS)[number];
 
 export const TEMPLATES: Record<TemplateKey, { title: string; body: string }> = {
@@ -14,6 +14,10 @@ export const TEMPLATES: Record<TemplateKey, { title: string; body: string }> = {
   },
   seating_open: { title: "Открытие рассадки", body: "Всё готово к рождественскому вечеру. Выбери своё место в интерактивном зале:\n{ссылка}" },
   friend_published: { title: "Тайный друг", body: "Твой Тайный друг уже определён. Открой приложение, чтобы узнать, кому ты подготовишь подарок:\n{ссылка}" },
+  friend_reminder: {
+    title: "Тайный друг: ещё не открыл",
+    body: "Привет! Ты ещё не посмотрел(а), кому готовишь подарок в «Тайном друге». Тебя тоже кто-то ждёт с подарком {дата}, так что загляни заранее:\n{ссылка}",
+  },
   reminder: { title: "Напоминание", body: "Напоминаем: рождественский вечер {дата} в {время}, регистрация гостей с {сбор}. Твоё место и билет в приложении:\n{ссылка}" },
   custom: { title: "Своё сообщение", body: "" },
 };

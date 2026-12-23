@@ -11,9 +11,10 @@ import {
   publishRound,
   setExclusion,
   setNoMalePairs, tagUnmarked,
+  revealPairs,
   withdrawPlayer,
 } from "@/lib/friend/service";
-import { updateGuest } from "@/lib/guests/service";
+import { listGuests, updateGuest } from "@/lib/guests/service";
 import { ADMIN_ID, resetDb } from "./helpers/db";
 
 const range = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
@@ -76,6 +77,25 @@ describe("жеребьёвка", () => {
     expect(await openMyFriend(user(2))).toEqual({ status: "opened", recipient: `Гость ${p.receiverId}` });
     expect(await getMyFriend(user(2))).toEqual({ status: "opened", recipient: `Гость ${p.receiverId}` });
     expect(await openMyFriend({ id: 777 })).toEqual({ status: "unknown" });
+  });
+
+  it("видно, кто ещё не открыл получателя, — для напоминания, без раскрытия пар", async () => {
+    await seed(4);
+    await generateRound(ADMIN_ID);
+    expect((await getFriendAdminState()).notOpened).toEqual([]);
+    expect((await listGuests()).every((g) => g.friendOpened === null)).toBe(true);
+    await publishRound(ADMIN_ID);
+    await openMyFriend(user(1));
+    const state = await getFriendAdminState();
+    expect(state.counts.viewed).toBe(1);
+    expect(state.notOpened.map((x) => x.fullName).sort()).toEqual(["Гость 2", "Гость 3", "Гость 4"]);
+    expect(JSON.stringify(state.notOpened)).not.toContain("receiver");
+    const guests = await listGuests();
+    expect(guests.find((g) => g.fullName === "Гость 1")!.friendOpened).toBe(true);
+    expect(guests.filter((g) => g.friendOpened === false)).toHaveLength(3);
+    const all = await revealPairs(ADMIN_ID);
+    expect(all.find((x) => x.giver === "Гость 1")!.opened).toBe(true);
+    expect(all.filter((x) => !x.opened)).toHaveLength(3);
   });
 
   it("неподтверждённая привязка не даёт результата", async () => {
