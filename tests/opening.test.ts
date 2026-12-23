@@ -70,7 +70,7 @@ describe("одно место на человека", () => {
 describe("пост в группу", () => {
   const add = (from: number, text = "/start@TestBot post") => ({ message: { chat: { id: -100777, type: "supergroup", title: "Молодёжь" }, from: { id: from }, text } });
   const telegram = (...answers: object[]) => {
-    const sent: { chat_id: number; text: string }[] = [];
+    const sent: { chat_id: number; text: string; reply_markup: { inline_keyboard: { url: string }[][] } }[] = [];
     vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
       sent.push(JSON.parse(init.body as string));
       const answer = answers.shift() ?? { ok: true };
@@ -92,12 +92,25 @@ describe("пост в группу", () => {
     expect(call).toHaveBeenCalledWith("sendMessage", expect.objectContaining({ chat_id: ADMIN_ID })); // ответ — лично, не в группу
   });
 
+  it("назначили бота админом — группа подключилась сама; чужой админ группы и личный чат не считаются", async () => {
+    const call = vi.fn(async () => ({ ok: true }));
+    await prisma.admin.create({ data: { telegramId: BigInt(ADMIN_ID) } });
+    const promoted = (from: number, status = "administrator", type = "supergroup") => ({ my_chat_member: { chat: { id: -100777, type, title: "Молодёжь" }, from: { id: from }, new_chat_member: { status } } });
+    for (const update of [promoted(1), promoted(ADMIN_ID, "left"), promoted(ADMIN_ID, "member", "private")]) await handleBotUpdate(update, call, "TestBot");
+    expect((await prisma.eventSettings.findUnique({ where: { id: 1 } }))?.groupChatId).toBeNull();
+    await handleBotUpdate(promoted(ADMIN_ID, "member"), call, "TestBot");
+    await handleBotUpdate(promoted(ADMIN_ID), call, "TestBot");
+    expect((await getGroupPost()).group).toBe("Молодёжь");
+    expect(call).toHaveBeenCalledTimes(1); // повторное событие о той же группе — без второго сообщения
+  });
+
   it("двойное нажатие отправляет один пост; отказ Telegram не мешает повторить, молчание — мешает", async () => {
     await prisma.eventSettings.update({ where: { id: 1 }, data: { groupChatId: BigInt(-100777) } });
     let sent = telegram();
     const both = await Promise.all([sendGroupPost(ADMIN_ID, "Привет"), sendGroupPost(ADMIN_ID, "Привет")]);
     expect(both.filter((r) => r.ok)).toHaveLength(1);
     expect(sent.map((m) => m.chat_id)).toEqual([-100777]);
+    expect(sent[0].reply_markup.inline_keyboard.map(([b]) => b.url.split("startapp=")[1])).toEqual(["friend"]);
 
     const later = () => prisma.eventSettings.update({ where: { id: 1 }, data: { groupPostedAt: minutes(-2) } });
     await later();

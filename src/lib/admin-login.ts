@@ -51,23 +51,36 @@ export async function pollLoginRequest(nonce: string): Promise<{ status: "pendin
 
 // ---------- обработка сообщений бота ----------
 
+type Chat = { id: number; type: string; title?: string };
 type Update = {
-  message?: { chat: { id: number; type: string; title?: string }; from?: { id: number; username?: string }; text?: string };
+  message?: { chat: Chat; from?: { id: number; username?: string }; text?: string };
+  my_chat_member?: { chat: Chat; from: { id: number; username?: string }; new_chat_member: { status: string } };
   callback_query?: { id: string; from: { id: number; username?: string }; data?: string; message?: { chat: { id: number }; message_id: number } };
 };
 
 type BotCall = (method: string, payload: Record<string, unknown>) => Promise<unknown>;
 
+const isGroup = (chat: Chat) => chat.type === "group" || chat.type === "supergroup";
+
+/** Подключает группу, только если действие совершил наш администратор с полным доступом. В чужих группах бот молчит. */
+async function groupAdded(chat: Chat, from: { id: number; username?: string }, call: BotCall) {
+  if (!isGroup(chat)) return;
+  const role = await resolveRole(from);
+  if (role !== "ADMIN" && role !== "SUPERADMIN") return;
+  if (!(await connectGroup(from.id, chat.id, chat.title ?? ""))) return;
+  await call("sendMessage", { chat_id: from.id, text: `Группа «${chat.title ?? ""}» подключена. Чтобы отправить пост, откройте в админке раздел «Объявления».` });
+}
+
 export async function handleBotUpdate(update: Update, call: BotCall, botUsername: string) {
   const msg = update.message;
-  // Бота добавили в группу по ссылке из админки: Telegram сам пишет там «/start@бот post» от имени того, кто добавил
-  if (msg?.text && (msg.chat.type === "group" || msg.chat.type === "supergroup") && msg.from) {
+  // Группа для постов: бота добавили туда или назначили админом, либо Telegram прислал «/start@бот post» по ссылке из админки
+  const joined = update.my_chat_member;
+  if (joined && (joined.new_chat_member.status === "administrator" || joined.new_chat_member.status === "member")) {
+    return groupAdded(joined.chat, joined.from, call);
+  }
+  if (msg?.text && isGroup(msg.chat) && msg.from) {
     const [command, arg] = msg.text.trim().split(/\s+/, 2);
-    if (command.toLowerCase() !== `/start@${botUsername.toLowerCase()}` || arg !== GROUP_LINK_ARG) return;
-    const role = await resolveRole(msg.from);
-    if (role !== "ADMIN" && role !== "SUPERADMIN") return; // в чужой группе молчим
-    await connectGroup(msg.from.id, msg.chat.id, msg.chat.title ?? "");
-    await call("sendMessage", { chat_id: msg.from.id, text: `Группа «${msg.chat.title ?? ""}» подключена. Вернитесь в админку, раздел «Объявления», чтобы отправить пост.` });
+    if (command.toLowerCase() === `/start@${botUsername.toLowerCase()}` && arg === GROUP_LINK_ARG) await groupAdded(msg.chat, msg.from, call);
     return;
   }
   if (msg?.text && msg.chat.type === "private" && msg.from) {

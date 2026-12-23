@@ -72,6 +72,14 @@ test("рассадка открывается сама в назначенное
   await expect(page.getByRole("button", { name: "Занять это место" })).toBeVisible({ timeout: 10_000 });
 });
 
+test("кнопка под постом в группе открывает сразу «Тайного друга»", async ({ page }) => {
+  await openMiniApp(page, ME, { startParam: "friend" });
+  const dock = page.getByRole("navigation", { name: "Разделы" });
+  await expect(dock.getByRole("button", { name: "Тайный друг" })).toHaveAttribute("aria-current", "page");
+  await openTab(page, "Рассадка");
+  await expect(page.getByRole("heading", { name: "Рассадка" })).toBeVisible();
+});
+
 test("до открытия рассадки выбрать место нельзя", async ({ page }) => {
   await resetDb("WAITING");
   await openSeating(page, ME);
