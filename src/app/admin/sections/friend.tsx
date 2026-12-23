@@ -68,7 +68,7 @@ function Steps({ f, untagged }: { f: FriendAdminState; untagged: number }) {
 
 export function FriendSection() {
   const { run, overview } = useAdmin();
-  const { data: f, offline, refresh } = useData<FriendAdminState>("friend");
+  const { data: f, offline, refresh } = useData<FriendAdminState & { me: string }>("friend");
   const [person, setPerson] = useState("");
   const [a, setA] = useState("");
   const [b, setB] = useState("");
@@ -82,6 +82,7 @@ export function FriendSection() {
     refresh();
     return done;
   };
+  const testerId = tester || f.me;
   const chosen = f.players.find((p) => p.id === Number(person));
   const published = f.status === "PUBLISHED";
   const untagged = f.players.filter((p) => p.playing && !p.gender);
@@ -248,28 +249,35 @@ export function FriendSection() {
       )}
 
       {!published && (
-        <Card title="Проверить на одном человеке" hint="Подарок увидит только он, с пометкой «Проверка». На настоящую жеребьёвку это не влияет.">
+        <Card title="Проверить на администраторе" hint="Здесь только администраторы. Подарок увидит один проверяющий, с пометкой «Проверка». Гости и настоящая жеребьёвка не затронуты.">
           {f.trial ? (
             <>
               <p className="mb-3 text-[14px] leading-relaxed">
                 {f.trial.giver} → {f.trial.receiver}
                 <span className="block text-soft">
-                  {f.trial.viewed ? "Подарок открыт, всё работает." : f.trial.linked ? "Подарок ждёт в приложении, вкладка «Тайный друг»." : "Пусть откроет приложение, затем подтвердите аккаунт в разделе «Участники»."}
+                  {f.trial.viewed ? "Подарок открыт, всё работает." : "Подарок ждёт в приложении, вкладка «Тайный друг»."}
                 </span>
               </p>
               <Btn onClick={() => act({ action: "trial_end" }, "Проба закончена")}>Закончить пробу</Btn>
             </>
           ) : (
             <div className="flex flex-wrap gap-2">
-              <Select aria-label="Кто проверяет" value={tester} onChange={(e) => setTester(e.target.value)} className="flex-1 basis-44">
-                <option value="">Кто проверяет</option>
-                {options()}
+              <Select aria-label="Кто проверяет" value={testerId} onChange={(e) => setTester(e.target.value)} className="flex-1 basis-44">
+                {f.admins.filter((p) => p.entered).map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.id === f.me ? `${p.name} (вы)` : p.name}
+                  </option>
+                ))}
               </Select>
               <Select aria-label="Кто ему попадётся" value={shown} onChange={(e) => setShown(e.target.value)} className="flex-1 basis-44">
                 <option value="">Кто ему попадётся</option>
-                {options()}
+                {f.admins.filter((p) => p.id !== testerId).map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
               </Select>
-              <Btn disabled={!tester || !shown || tester === shown} onClick={() => act({ action: "trial", giverId: Number(tester), receiverId: Number(shown) }, "Проба запущена")}>
+              <Btn disabled={!shown || testerId === shown} onClick={() => act({ action: "trial", giver: testerId, receiver: shown }, "Проба запущена")}>
                 Запустить пробу
               </Btn>
             </div>

@@ -53,7 +53,7 @@ export const friendActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("unexclude"), id }),
   z.object({ action: z.literal("tag"), ids: z.array(id).min(1).max(500), gender: z.enum(["MALE", "FEMALE"]) }),
   z.object({ action: z.literal("rule"), on: z.boolean() }),
-  z.object({ action: z.literal("trial"), giverId: id, receiverId: id }),
+  z.object({ action: z.literal("trial"), giver: z.string().regex(/^\d{1,18}$/), receiver: z.string().regex(/^(\d{1,18}|@[a-z][a-z0-9_]{3,31})$/) }),
   z.object({ action: z.literal("trial_end") }),
 ]);
 export const announcementSchema = z.object({ title: z.string().trim().min(1).max(100), body: z.string().trim().min(1).max(1000) });

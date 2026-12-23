@@ -30,11 +30,14 @@ enum AdminRole {
 }
 
 model Admin {
-  telegramId BigInt    @id
+  telegramId     BigInt    @id
   /// SUPERADMIN дополнительно выдаёт доступ и выгружает пары Тайного друга файлом
-  role       AdminRole @default(ADMIN)
-  username   String? // каким он был при выдаче доступа, только для списка
-  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  role           AdminRole @default(ADMIN)
+  username       String? // каким он был при выдаче доступа, только для списка
+  /// Проба Тайного друга до публикации: чьё имя показать этому администратору
+  trialRecipient String?
+  trialOpenedAt  DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
 }
 
 /// Доступ выдан по @username, человек ещё не заходил. При входе превращается в Admin.
@@ -185,7 +188,6 @@ enum RoundStatus {
 }
 
 /// Одновременно может существовать только одна GENERATED/PUBLISHED жеребьёвка (частичный индекс в миграции).
-/// DRAFT — проба организатора: одна пара, видит только проверяющий, при публикации удаляется.
 model SecretFriendRound {
   id          Int                      @id @default(autoincrement())
   status      RoundStatus              @default(DRAFT)

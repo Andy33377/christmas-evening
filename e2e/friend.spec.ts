@@ -36,23 +36,25 @@ test("три раздела; до публикации — ожидание, п�
   await expect(page.getByTestId("recipient")).toHaveText("Мария Смирнова");
 });
 
-test("проба организатора: подарок открывается у одного человека с пометкой", async ({ page, request }) => {
-  const admin = (data: object) => request.post("/api/admin/friend", { headers: tma(E2E.adminId), data });
-  expect((await request.post("/api/admin/friend", { headers: tma(301), data: { action: "trial", giverId: 1, receiverId: 2 } })).status()).toBe(401);
+test("проба: в списках только администраторы, подарок открывается у проверяющего", async ({ page, request }) => {
+  await sql(`INSERT INTO "AdminInvite"("username","role") VALUES ('second_admin','ADMIN')`);
+  expect((await request.post("/api/admin/friend", { headers: tma(301), data: { action: "trial", giver: "301", receiver: "@second_admin" } })).status()).toBe(401);
   await openMiniApp(page, E2E.adminId, { startParam: "admin" });
   await openTab(page, "Тайный друг");
-  await page.getByLabel("Кто проверяет").selectOption({ label: "Андрей Новиков" });
-  await page.getByLabel("Кто ему попадётся").selectOption({ label: "Мария Смирнова" });
+  await expect(page.getByLabel("Кто проверяет").getByRole("option")).toHaveText([/\(вы\)$/]);
+  await expect(page.getByLabel("Кто ему попадётся").getByRole("option")).toHaveText(["Кто ему попадётся", "@second_admin"]);
+  await page.getByLabel("Кто ему попадётся").selectOption("@second_admin");
   await page.getByRole("button", { name: "Запустить пробу" }).click();
-  await expect(page.getByText("Андрей Новиков → Мария Смирнова")).toBeVisible();
+  await expect(page.getByText("Подарок ждёт в приложении")).toBeVisible();
 
-  await openMiniApp(page, 301);
+  await openMiniApp(page, E2E.adminId);
   await openTab(page, "Тайный друг");
   await expect(page.getByText("Это не настоящий Тайный друг")).toBeVisible();
   await page.getByRole("button", { name: "Открыть подарок" }).click();
-  await expect(page.getByTestId("recipient")).toHaveText("Мария Смирнова");
-  expect((await admin({ action: "trial_end" })).status()).toBe(200);
+  await expect(page.getByTestId("recipient")).toHaveText("@second_admin");
   expect(await (await request.get("/api/friend", { headers: tma(301) })).json()).toEqual({ status: "waiting" });
+  expect((await request.post("/api/admin/friend", { headers: tma(E2E.adminId), data: { action: "trial_end" } })).status()).toBe(200);
+  expect(await (await request.get("/api/friend", { headers: tma(E2E.adminId) })).json()).toEqual({ status: "unknown" });
 });
 
 test("чужой результат получить нельзя", async ({ request }) => {

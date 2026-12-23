@@ -8,8 +8,29 @@ import { draw, isValidDraw, shuffle, type Pair } from "./draw";
 const PLAYING = { registration: "CONFIRMED", game: "PARTICIPATING" } as const;
 const ACTIVE = { status: { in: ["GENERATED", "PUBLISHED"] as ("GENERATED" | "PUBLISHED")[] } };
 
-/** Проба: одна пара, которую видит только проверяющий. Настоящую жеребьёвку не трогает */
-const TRIAL = { status: "DRAFT" } as const;
+/** Закончить пробу. Раньше она хранилась как черновик жеребьёвки, такие черновики тоже убираем */
+async function clearTrial(tx: Tx) {
+  const { count } = await tx.admin.updateMany({ where: { trialRecipient: { not: null } }, data: { trialRecipient: null, trialOpenedAt: null } });
+  await tx.secretFriendRound.deleteMany({ where: { status: "DRAFT" } });
+  return count;
+}
+
+export type TrialPerson = { id: string; name: string; /** уже входил, значит, может проверять */ entered: boolean };
+
+/** Кто может участвовать в пробе: только администраторы. Приглашённых, но ещё не входивших, можно лишь показать */
+async function trialPeople(tx: Tx | typeof prisma): Promise<TrialPerson[]> {
+  const [admins, invites] = await Promise.all([tx.admin.findMany({ orderBy: { createdAt: "asc" } }), tx.adminInvite.findMany({ orderBy: { createdAt: "asc" } })]);
+  const ids = { telegramId: { in: admins.map((a) => a.telegramId) } };
+  const [guests, users] = await Promise.all([tx.participant.findMany({ where: { ...ids, link: "LINKED" } }), tx.user.findMany({ where: ids })]);
+  return [
+    ...admins.map((a) => {
+      const user = users.find((u) => u.telegramId === a.telegramId);
+      const name = guests.find((g) => g.telegramId === a.telegramId)?.fullName ?? (user ? `${user.firstName} ${user.lastName}`.trim() : null);
+      return { id: a.telegramId.toString(), name: name ?? (a.username ? `@${a.username}` : `Администратор ${a.telegramId}`), entered: true };
+    }),
+    ...invites.map((i) => ({ id: `@${i.username}`, name: `@${i.username}`, entered: false })),
+  ];
+}
 
 const playerIds = async (tx: Tx) => (await tx.participant.findMany({ where: PLAYING, select: { id: true }, orderBy: { id: "asc" } })).map((p) => p.id);
 const activeRound = (tx: Tx) => tx.secretFriendRound.findFirst({ where: ACTIVE, include: { assignments: true } });
@@ -65,23 +86,25 @@ export async function publishRound(adminId: number): Promise<{ ok: true } | Fail
     const { noMalePairs, forbidden } = await rules(tx);
     if (noMalePairs && (await genderMissing(tx))) return { ok: false, error: "gender_missing" } as const;
     if (!isValidDraw(await playerIds(tx), round.assignments, forbidden)) return { ok: false, error: "stale" } as const;
-    await tx.secretFriendRound.deleteMany({ where: TRIAL }); // проба не должна пересечься с настоящим результатом
+    await clearTrial(tx); // проба не должна закрыть настоящий результат
     await tx.secretFriendRound.update({ where: { id: round.id }, data: { status: "PUBLISHED", publishedAt: new Date() } });
     await audit(tx, adminId, "friend_publish", { roundId: round.id });
     return { ok: true } as const;
   });
 }
 
-/** Проверить открытие подарка на одном человеке до публикации. Новая проба заменяет прежнюю. */
-export async function startTrial(adminId: number, giverId: number, receiverId: number): Promise<{ ok: true } | Fail<"published" | "same" | "not_found">> {
-  if (giverId === receiverId) return { ok: false, error: "same" };
+/** Проверить открытие подарка на одном администраторе до публикации. Новая проба заменяет прежнюю. */
+export async function startTrial(adminId: number, giver: string, receiver: string): Promise<{ ok: true } | Fail<"published" | "same" | "not_found">> {
+  if (giver === receiver) return { ok: false, error: "same" };
   return prisma.$transaction(async (tx) => {
     await lockFriend(tx);
     if ((await activeRound(tx))?.status === "PUBLISHED") return { ok: false, error: "published" } as const;
-    if ((await tx.participant.count({ where: { id: { in: [giverId, receiverId] } } })) !== 2) return { ok: false, error: "not_found" } as const;
-    await tx.secretFriendRound.deleteMany({ where: TRIAL });
-    await tx.secretFriendRound.create({ data: { ...TRIAL, assignments: { create: { giverId, receiverId } } } });
-    await audit(tx, adminId, "friend_trial", { giverId, receiverId });
+    const people = await trialPeople(tx);
+    const shown = people.find((p) => p.id === receiver);
+    if (!shown || !people.some((p) => p.id === giver && p.entered)) return { ok: false, error: "not_found" } as const;
+    await clearTrial(tx);
+    await tx.admin.update({ where: { telegramId: BigInt(giver) }, data: { trialRecipient: shown.name } });
+    await audit(tx, adminId, "friend_trial", { giver, receiver });
     return { ok: true } as const;
   });
 }
@@ -89,8 +112,7 @@ export async function startTrial(adminId: number, giverId: number, receiverId: n
 export async function endTrial(adminId: number): Promise<{ ok: true }> {
   return prisma.$transaction(async (tx) => {
     await lockFriend(tx);
-    const { count } = await tx.secretFriendRound.deleteMany({ where: TRIAL });
-    if (count) await audit(tx, adminId, "friend_trial_end", {});
+    if (await clearTrial(tx)) await audit(tx, adminId, "friend_trial_end", {});
     return { ok: true } as const;
   });
 }
@@ -220,20 +242,22 @@ export type FriendAdminState = {
   publishedAt: string | null;
   players: { id: number; fullName: string; playing: boolean; assigned: boolean; gender: "MALE" | "FEMALE" | null }[];
   exclusions: { id: number; giver: string; receiver: string }[];
-  /** идёт проба: кто проверяет, кого ему показали, вошёл ли он и открыл ли подарок */
-  trial: { giver: string; receiver: string; linked: boolean; viewed: boolean } | null;
+  /** администраторы для пробы и сама проба: кто проверяет, кого ему показали, открыл ли он подарок */
+  admins: TrialPerson[];
+  trial: { giver: string; receiver: string; viewed: boolean } | null;
   history: { action: string; at: string; adminId: string }[];
 };
 
 /** Состояние игры для админки. Имён пар здесь нет намеренно. */
 export async function getFriendAdminState(): Promise<FriendAdminState> {
-  const [round, people, exclusions, log, settings, trial] = await Promise.all([
+  const [round, people, exclusions, log, settings, tester, admins] = await Promise.all([
     prisma.secretFriendRound.findFirst({ where: ACTIVE, include: { assignments: true } }),
     prisma.participant.findMany({ orderBy: { fullName: "asc" } }),
     prisma.secretFriendExclusion.findMany({ include: { giver: true, receiver: true }, orderBy: { id: "asc" } }),
     prisma.auditLog.findMany({ where: { action: { startsWith: "friend_" } }, orderBy: { id: "desc" }, take: 20 }),
     prisma.eventSettings.findUnique({ where: { id: 1 }, select: { noMalePairs: true } }),
-    prisma.secretFriendAssignment.findFirst({ where: { round: TRIAL }, include: { giver: true, receiver: true } }),
+    prisma.admin.findFirst({ where: { trialRecipient: { not: null } } }),
+    trialPeople(prisma),
   ]);
   const noMalePairs = settings?.noMalePairs ?? true;
   const males = noMalePairs ? people.filter((p) => p.gender === "MALE").map((p) => p.id) : [];
@@ -254,7 +278,8 @@ export async function getFriendAdminState(): Promise<FriendAdminState> {
     publishedAt: round?.publishedAt?.toISOString() ?? null,
     players: people.map((p) => ({ id: p.id, fullName: p.fullName, playing: playing.includes(p), assigned: assigned.has(p.id), gender: p.gender })),
     exclusions: exclusions.map((e) => ({ id: e.id, giver: e.giver.fullName, receiver: e.receiver.fullName })),
-    trial: trial && { giver: trial.giver.fullName, receiver: trial.receiver.fullName, linked: trial.giver.link === "LINKED", viewed: !!trial.viewedAt },
+    admins,
+    trial: tester && { giver: admins.find((a) => a.id === tester.telegramId.toString())?.name ?? "", receiver: tester.trialRecipient!, viewed: !!tester.trialOpenedAt },
     history: log.map((l) => ({ action: l.action, at: l.createdAt.toISOString(), adminId: l.adminTelegramId.toString() })),
   };
 }
@@ -276,30 +301,29 @@ export type MyFriend =
   | { status: "ready"; trial?: true }
   | { status: "opened"; recipient: string; trial?: true };
 
-/** Что видит участник: опубликованный результат или проба, которую на нём проверяет организатор */
-const VISIBLE = { status: { in: ["PUBLISHED", "DRAFT"] as ("PUBLISHED" | "DRAFT")[] } };
-
 /** Только собственный результат. Имя отдаётся лишь после открытия подарка. */
 export async function getMyFriend(user: TelegramUser): Promise<MyFriend> {
-  const me = await findOrClaim(user);
+  const [me, tester] = await Promise.all([findOrClaim(user), prisma.admin.findUnique({ where: { telegramId: BigInt(user.id) } })]);
+  if (tester?.trialRecipient) return tester.trialOpenedAt ? { status: "opened", recipient: tester.trialRecipient, trial: true } : { status: "ready", trial: true };
   if (!me) return { status: "unknown" };
   if (me.link !== "LINKED") return { status: "verification" };
   const mine = await prisma.secretFriendAssignment.findFirst({
-    where: { giverId: me.id, round: VISIBLE },
-    include: { receiver: { select: { fullName: true } }, round: { select: { status: true } } },
+    where: { giverId: me.id, round: { status: "PUBLISHED" } },
+    include: { receiver: { select: { fullName: true } } },
   });
-  const trial = mine?.round.status === "DRAFT" ? { trial: true as const } : {};
-  if (mine) return mine.viewedAt ? { status: "opened", recipient: mine.receiver.fullName, ...trial } : { status: "ready", ...trial };
+  if (mine) return mine.viewedAt ? { status: "opened", recipient: mine.receiver.fullName } : { status: "ready" };
   if (me.game === "DECLINED" || me.registration === "CANCELLED") return { status: "not_playing" };
   if (me.registration === "PENDING" || me.game === "PENDING") return { status: "registration_pending" };
   return { status: "waiting" };
 }
 
 export async function openMyFriend(user: TelegramUser): Promise<MyFriend> {
+  const trial = await prisma.admin.updateMany({ where: { telegramId: BigInt(user.id), trialRecipient: { not: null } }, data: { trialOpenedAt: new Date() } });
+  if (trial.count) return getMyFriend(user);
   const me = await prisma.participant.findUnique({ where: { telegramId: BigInt(user.id) } });
   if (me?.link === "LINKED") {
     await prisma.secretFriendAssignment.updateMany({
-      where: { giverId: me.id, viewedAt: null, round: VISIBLE },
+      where: { giverId: me.id, viewedAt: null, round: { status: "PUBLISHED" } },
       data: { viewedAt: new Date() },
     });
   }

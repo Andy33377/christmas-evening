@@ -60,27 +60,33 @@ describe("жеребьёвка", () => {
   const pairs = () => prisma.secretFriendAssignment.findMany({ where: { round: { status: { in: ["GENERATED", "PUBLISHED"] } } } });
   const user = (i: number) => ({ id: 1000 + i });
 
-  it("проба: подарок видит только проверяющий, настоящая жеребьёвка идёт своим чередом", async () => {
+  it("проба идёт только на администраторах, настоящая жеребьёвка — своим чередом", async () => {
     await seed(4);
-    expect(await startTrial(ADMIN_ID, 1, 1)).toEqual({ ok: false, error: "same" });
-    expect(await startTrial(ADMIN_ID, 1, 99)).toEqual({ ok: false, error: "not_found" });
-    expect(await startTrial(ADMIN_ID, 1, 2)).toEqual({ ok: true });
-    expect(await getMyFriend(user(1))).toEqual({ status: "ready", trial: true });
-    expect(await openMyFriend(user(1))).toEqual({ status: "opened", recipient: "Гость 2", trial: true });
-    for (const i of [2, 3, 4]) expect(await openMyFriend(user(i))).toEqual({ status: "waiting" });
-    expect(await getFriendAdminState()).toMatchObject({ status: "DRAFT", counts: { assigned: 0, viewed: 0 }, trial: { giver: "Гость 1", receiver: "Гость 2", viewed: true } });
+    await prisma.admin.create({ data: { telegramId: BigInt(ADMIN_ID), role: "SUPERADMIN" } });
+    await prisma.admin.create({ data: { telegramId: BigInt(1001), username: "helper" } }); // администратор, который ещё и играет
+    await prisma.adminInvite.create({ data: { username: "new_admin", role: "VIEWER" } });
+    const boss = String(ADMIN_ID);
+    expect((await getFriendAdminState()).admins.map((a) => [a.name, a.entered])).toEqual([[`Администратор ${ADMIN_ID}`, true], ["Гость 1", true], ["@new_admin", false]]);
+    expect(await startTrial(ADMIN_ID, boss, boss)).toEqual({ ok: false, error: "same" });
+    expect(await startTrial(ADMIN_ID, boss, "1002"), "гостя показать нельзя").toEqual({ ok: false, error: "not_found" });
+    expect(await startTrial(ADMIN_ID, "1002", boss), "гость не проверяет").toEqual({ ok: false, error: "not_found" });
+    expect(await startTrial(ADMIN_ID, boss, "@new_admin")).toEqual({ ok: true });
+    // администратора нет в списке участников, но пробу он видит
+    expect(await getMyFriend({ id: ADMIN_ID })).toEqual({ status: "ready", trial: true });
+    expect(await openMyFriend({ id: ADMIN_ID })).toEqual({ status: "opened", recipient: "@new_admin", trial: true });
+    for (const i of range(4)) expect(await openMyFriend(user(i))).toEqual({ status: "waiting" });
+    expect(await getFriendAdminState()).toMatchObject({ status: "DRAFT", counts: { assigned: 0, viewed: 0 }, trial: { receiver: "@new_admin", viewed: true } });
     await endTrial(ADMIN_ID);
-    expect(await getMyFriend(user(1))).toEqual({ status: "waiting" });
+    expect(await getMyFriend({ id: ADMIN_ID })).toEqual({ status: "unknown" });
 
-    await startTrial(ADMIN_ID, 1, 2);
+    await startTrial(ADMIN_ID, "1001", boss);
     await setNoMalePairs(ADMIN_ID, false);
     expect(await generateRound(ADMIN_ID)).toMatchObject({ ok: true, count: 4 });
-    expect(await getMyFriend(user(1))).toEqual({ status: "ready", trial: true });
+    expect(await openMyFriend(user(1))).toMatchObject({ status: "opened", trial: true });
     await publishRound(ADMIN_ID);
     // проба исчезла: у всех настоящий, ещё не открытый результат
     for (const i of range(4)) expect(await getMyFriend(user(i))).toEqual({ status: "ready" });
-    expect(await prisma.secretFriendRound.count()).toBe(1);
-    expect(await startTrial(ADMIN_ID, 1, 2)).toEqual({ ok: false, error: "published" });
+    expect(await startTrial(ADMIN_ID, "1001", boss)).toEqual({ ok: false, error: "published" });
   });
 
   it("ожидающие не участвуют; до публикации результата не видно", async () => {

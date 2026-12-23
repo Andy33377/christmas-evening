@@ -3,7 +3,7 @@ import * as friend from "@/lib/friend/service";
 import { fail, json } from "@/lib/http";
 import { friendActionSchema } from "@/lib/validation";
 
-export const GET = adminRoute(async () => json(await friend.getFriendAdminState()));
+export const GET = adminRoute(async (_req, adminId) => json({ ...(await friend.getFriendAdminState()), me: String(adminId) }));
 
 export const POST = adminRoute(async (req, adminId) => {
   const parsed = friendActionSchema.safeParse(await req.json().catch(() => null));
@@ -30,7 +30,7 @@ export const POST = adminRoute(async (req, adminId) => {
       case "rule":
         return friend.setNoMalePairs(adminId, a.on);
       case "trial":
-        return friend.startTrial(adminId, a.giverId, a.receiverId);
+        return friend.startTrial(adminId, a.giver, a.receiver);
       case "trial_end":
         return friend.endTrial(adminId);
     }
