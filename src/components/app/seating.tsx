@@ -9,6 +9,7 @@ import { confirmAction, haptic, tmaFetch } from "@/lib/telegram/webapp-client";
 import { formatEventTime, openingLabel } from "@/lib/time";
 import { VENUE } from "@/lib/venue";
 import { HEROES, type Hero } from "@/lib/walk";
+import { useMusic } from "./music";
 import type { Me } from "./types";
 
 // Three.js не попадает в основной бандл: грузится, только когда открыта рассадка
@@ -59,6 +60,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
   const [walking, setWalking] = useState(false);
   const [hero, setHero] = useState<Hero>("a");
   const [ownEyes, setOwnEyes] = useState(true);
+  const music = useMusic();
   const [resetKey, setResetKey] = useState(0);
   const [released, setReleased] = useState<string | null>(null); // место, от которого человек только что отказался
   const [firstName, setFirstName] = useState(me.firstName);
@@ -259,6 +261,9 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
                 </GlassButton>
                 <GlassButton aria-label="Смотреть своими глазами" aria-pressed={ownEyes} className={`pointer-events-auto w-11 px-0! ${ownEyes ? "bg-ivory/20!" : ""}`} onClick={() => setOwnEyes(!ownEyes)}>
                   <Eye size={18} aria-hidden />
+                </GlassButton>
+                <GlassButton aria-label={music.label} className="pointer-events-auto w-11 px-0!" onClick={music.toggle}>
+                  <music.Icon size={18} aria-hidden />
                 </GlassButton>
                 <GlassButton className="pointer-events-auto ml-auto" onClick={() => setWalking(false)}>
                   <X size={17} aria-hidden /> Выйти

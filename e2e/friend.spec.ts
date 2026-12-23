@@ -215,3 +215,19 @@ for (const [name, handler] of [
     expect(errors).toEqual([]);
   });
 }
+
+test("музыка включается только кнопкой и не прерывается при переходе в другой раздел", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("request", (r) => r.url().includes("/music/") && asked.push(r.url()));
+  await openMiniApp(page, 301);
+  const on = page.getByRole("button", { name: "Включить музыку" });
+  await expect(on).toBeVisible();
+  expect(asked).toHaveLength(0);
+  const file = page.waitForResponse((r) => r.url().includes("/music/christmas.mp3") && r.ok());
+  await on.click();
+  await file;
+  await openTab(page, "Тайный друг");
+  await openTab(page, "Главная");
+  await page.getByRole("button", { name: "Выключить музыку" }).click();
+  await expect(on).toBeVisible();
+});

@@ -5,6 +5,7 @@ import type { PublicSeatMap } from "@/lib/booking/service";
 import { EVENT_CHECKIN_LABEL, EVENT_DATE_LABEL, EVENT_START, EVENT_TIME_LABEL, openingLabel, plural } from "@/lib/time";
 import { haptic } from "@/lib/telegram/webapp-client";
 import type { Tab } from "./glass-tab-bar";
+import { useMusic } from "./music";
 import type { Me } from "./types";
 import { Snowfall } from "./winter";
 
@@ -13,6 +14,7 @@ const MAP_URL = "https://maps.app.goo.gl/gN1rXZqWVoKm4YvK8";
 /** Приглашение: небо со звездой и названием, под ним церковь; дальше — зал, подарок и объявления. */
 export function Home({ me, seats, onOpen, onShowSeat }: { me: Me; seats: PublicSeatMap | null; onOpen: (t: Tab) => void; onShowSeat: () => void }) {
   const booking = seats?.myBooking;
+  const music = useMusic();
   const open = (tab: Tab) => () => {
     haptic("tap");
     onOpen(tab);
@@ -41,9 +43,14 @@ export function Home({ me, seats, onOpen, onShowSeat }: { me: Me; seats: PublicS
         </p>
         <p className="mt-1 text-[16px] text-ivory/80">Регистрация гостей с {EVENT_CHECKIN_LABEL}</p>
         <Countdown />
-        <a href={MAP_URL} target="_blank" rel="noopener noreferrer" onClick={() => haptic("tap")} className="press mt-4 inline-flex h-11 items-center gap-2 rounded-xl bg-ivory px-5 text-[15px] font-medium text-night">
-          <Navigation size={16} strokeWidth={1.5} aria-hidden /> Как добраться
-        </a>
+        <div className="mt-4 flex justify-center gap-2">
+          <a href={MAP_URL} target="_blank" rel="noopener noreferrer" onClick={() => haptic("tap")} className="press inline-flex h-11 items-center gap-2 rounded-xl bg-ivory px-5 text-[15px] font-medium text-night">
+            <Navigation size={16} strokeWidth={1.5} aria-hidden /> Как добраться
+          </a>
+          <button type="button" aria-label={music.label} onClick={music.toggle} className="press inline-flex h-11 items-center gap-2 rounded-xl bg-raised px-4 text-[15px] font-medium text-ivory">
+            <music.Icon size={16} strokeWidth={1.5} aria-hidden /> Музыка
+          </button>
+        </div>
         <p className="mt-3 text-[14px] text-soft">{"Церковь «Спасение», Бендеры, ул.\u00a0Клары\u00a0Цеткин,\u00a02"}</p>
       </section>
 
