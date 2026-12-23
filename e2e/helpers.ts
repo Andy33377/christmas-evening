@@ -19,7 +19,7 @@ export async function sql(query: string, params: unknown[] = []) {
 }
 
 export async function resetDb(state: State = "OPEN") {
-  await sql(`TRUNCATE "Booking","User","Admin","AdminInvite","AuditLog","EventSettings","Seat","LoginRequest","Participant","SecretFriendRound","Announcement","MessageTemplate" RESTART IDENTITY CASCADE`);
+  await sql(`TRUNCATE "Booking","User","Admin","AdminInvite","AuditLog","EventSettings","Seat","LoginRequest","Participant","SecretFriendRound","Announcement","MessageTemplate","TithePayment" RESTART IDENTITY CASCADE`);
   const values = SEATS.map((s, i) => `($${i * 3 + 1},$${i * 3 + 2},$${i * 3 + 3})`).join(",");
   await sql(
     `INSERT INTO "Seat"("id","tableNumber","seatNumber") VALUES ${values}`,

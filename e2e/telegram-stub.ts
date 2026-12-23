@@ -6,7 +6,7 @@ const server = createServer((req, res) => {
   if (!req.url?.includes("/getChatMember")) {
     req.resume(); // sendDocument, sendMessage, answerCallbackQuery… — просто «успех»
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ ok: true, result: { message_id: 1 } }));
+    res.end(JSON.stringify({ ok: true, result: req.url?.endsWith("/createInvoiceLink") ? "https://t.me/$e2e" : { message_id: 1 } }));
     return;
   }
   const userId = Number(new URL(req.url ?? "", "http://x").searchParams.get("user_id"));

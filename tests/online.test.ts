@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
+import { wrap } from "@/components/others";
 import { createPace } from "@/components/pace";
-import { pack, unpack, type FromRelay, type Pose } from "@/lib/online/protocol";
+import { CHAT, pack, unpack, type FromRelay, type Pose } from "@/lib/online/protocol";
 import { createTicket, displayName } from "@/lib/online/ticket";
 import { Track } from "@/lib/online/track";
-import { readTicket, startRelay } from "../server/online/relay.mjs";
+import { cleanText, readTicket, startRelay } from "../server/online/relay.mjs";
 
 const SECRET = "s".repeat(40);
 const STAND: Pose = { x: 0, z: 0, feet: 0, yaw: 0, sit: 0, low: 0, pray: 0, hold: 0, air: false, seat: -1, out: 0 };
@@ -66,6 +67,19 @@ describe("движение других людей", () => {
     t.push(0, { ...STAND, yaw: 3.1 }, 0);
     t.push(100, { ...STAND, yaw: -3.1 }, 100);
     expect(Math.abs(t.at(250)!.pose.yaw)).toBeGreaterThan(3.09);
+  });
+});
+
+describe("текст сообщения", () => {
+  it("лишнее обрезается, составные эмодзи целы", () => {
+    expect(cleanText("я".repeat(300))).toHaveLength(CHAT.max);
+    expect(cleanText("👨‍👩‍👧 ok")).toBe("👨‍👩‍👧 ok");
+    expect(cleanText("e" + "\u0301".repeat(50)).length).toBeLessThan(5);
+  });
+  it("над головой переносится по словам, слово без пробелов режется", () => {
+    expect(wrap("Привет")).toEqual(["Привет"]);
+    expect(wrap("Рождество Христово, всем мира и добра")).toEqual(["Рождество Христово, всем", "мира и добра"]);
+    expect(wrap("а".repeat(50)).map((l) => l.length)).toEqual([24, 24, 2]);
   });
 });
 
@@ -135,6 +149,33 @@ describe("сервер прогулки", () => {
     const closed = new Promise((r) => ws.on("close", r));
     ws.on("open", () => ws.send(JSON.stringify(["t", "нет.такого", "a"])));
     expect(await closed).toBe(4003);
+  });
+
+  it("чат: сообщение доходит до остальных чистым, слишком частые не проходят", async () => {
+    const a = await join(11);
+    const b = await join(12);
+    expect(a.got.find((m) => m.hi)!.v).toBe(2);
+    for (const bad of ["", "  \n ", "\u200b\u202e", 5, null, { a: 1 }]) a.say(["m", bad]);
+    a.say(["m", " Всем\n\u202e привет! "]);
+    await expect.poll(() => b.got.find((m) => m.m)?.m).toEqual([a.got.find((m) => m.hi)!.hi, "Всем привет!"]);
+    for (let i = 0; i < 30; i++) a.say(["m", `спам ${i}`]);
+    a.say(["p", 0]);
+    await expect.poll(() => b.got.some((m) => m.p)).toBe(true);
+    expect(b.got.filter((m) => m.m)).toHaveLength(8);
+    expect(a.got.some((m) => m.m)).toBe(false); // себя не слышит
+    a.ws.close();
+    b.ws.close();
+  });
+
+  it("самое длинное сообщение проходит целиком, даже из одних эмодзи", async () => {
+    const a = await join(13);
+    const b = await join(14);
+    const long = "🎄".repeat(CHAT.max / 2); // поле ввода считает эмодзи за два знака
+    a.say(["m", long]);
+    await expect.poll(() => b.got.find((m) => m.m)?.m?.[1]).toBe(long);
+    expect(a.code()).toBe(0);
+    a.ws.close();
+    b.ws.close();
   });
 
   it("50 человек: каждый получает движение всех остальных", async () => {

@@ -19,8 +19,9 @@ if (VERCEL_ENV !== "production") {
       body: JSON.stringify({
         url: `https://${VERCEL_PROJECT_PRODUCTION_URL}/api/telegram/webhook`,
         secret_token: secret,
-        allowed_updates: ["message", "callback_query", "my_chat_member"],
-        drop_pending_updates: true,
+        allowed_updates: ["message", "callback_query", "my_chat_member", "pre_checkout_query"],
+        // накопившееся не выбрасываем: среди него может быть сообщение об оплате
+        drop_pending_updates: false,
       }),
     });
     const body = (await res.json()) as { ok: boolean; description?: string };

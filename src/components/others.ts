@@ -1,6 +1,5 @@
 import * as THREE from "three";
 import type { Online, Other } from "@/lib/online/client";
-import { PHRASES } from "@/lib/online/protocol";
 import { SEATS } from "@/lib/hall-layout";
 import { floorAt, type Hero } from "@/lib/walk";
 import { footShadow, type HallScene } from "./hall-scene";
@@ -16,7 +15,10 @@ export type Others = {
   dispose(): void;
 };
 
-const SPEECH_MS = 4500;
+/** Сколько висит сообщение: длинное дольше */
+const speechMs = (text: string) => 4000 + text.length * 60;
+/** Строка сообщения над головой, знаков */
+const LINE = 24;
 const WAVE_MS = 1700;
 /** Подробная фигура — нескольким ближайшим, не дальше этого */
 const NEAR_M = 4;
@@ -26,6 +28,18 @@ const NAME_M = 9;
 /** Ближе этого надписи больше не растут на экране */
 const TEXT_M = 3;
 
+/** Длинное сообщение — в несколько строк; слово длиннее строки режется */
+export function wrap(text: string, most = LINE): string[] {
+  const lines = [""];
+  for (const word of text.split(" ").flatMap((w) => [...w].reduce<string[]>((a, c) => (([...a[a.length - 1]].length < most ? (a[a.length - 1] += c) : a.push(c)), a), [""]))) {
+    const last = lines.length - 1;
+    if (!lines[last]) lines[last] = word;
+    else if ([...lines[last]].length + 1 + [...word].length <= most) lines[last] += ` ${word}`;
+    else lines.push(word);
+  }
+  return lines;
+}
+
 /** Надпись на плашке, всегда лицом к камере */
 function caption(text: string, speech: boolean): THREE.Sprite {
   const px = 44;
@@ -33,22 +47,25 @@ function caption(text: string, speech: boolean): THREE.Sprite {
   const ctx = c.getContext("2d")!;
   const font = `600 ${px}px system-ui, sans-serif`;
   ctx.font = font;
-  c.width = Math.ceil(ctx.measureText(text).width) + px * 1.3;
-  c.height = px * 1.7;
+  const lines = speech ? wrap(text) : [text];
+  const row = px * 1.2;
+  c.width = Math.ceil(Math.max(...lines.map((l) => ctx.measureText(l).width))) + px * 1.3;
+  c.height = Math.ceil(px * 0.5 + row * lines.length);
   ctx.font = font;
   ctx.fillStyle = speech ? "#f6efe0" : "rgba(16,23,19,.72)";
   ctx.beginPath();
-  ctx.roundRect(0, 0, c.width, c.height, c.height / 2);
+  ctx.roundRect(0, 0, c.width, c.height, px * 0.85);
   ctx.fill();
   ctx.fillStyle = speech ? "#101713" : "#f6efe0";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(text, c.width / 2, c.height * 0.53);
+  lines.forEach((l, i) => ctx.fillText(l, c.width / 2, px * 0.28 + row * (i + 0.5)));
   const map = new THREE.CanvasTexture(c);
   map.colorSpace = THREE.SRGBColorSpace;
   const o = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, toneMapped: false, fog: false }));
-  const h = speech ? 0.17 : 0.12;
+  const h = (speech ? 0.17 : 0.12) * (c.height / (px * 1.7));
   o.userData = { w: (h * c.width) / c.height, h };
+  o.center.set(0.5, 0); // растёт вверх от головы
   o.renderOrder = 6;
   return o;
 }
@@ -153,12 +170,11 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
         if (o.said !== b.phrase) {
           if (b.speech) discard(b.speech);
           b.phrase = o.said;
-          const text = o.said && PHRASES[o.said.phrase];
-          b.speech = text ? caption(text, true) : null;
+          b.speech = o.said && caption(o.said.text, true);
           if (b.speech) b.group.add(b.speech);
         }
         const heard = o.said ? now - o.said.at : Infinity;
-        if (b.speech && heard > SPEECH_MS) {
+        if (b.speech && heard > speechMs(o.said?.text ?? "")) {
           discard(b.speech);
           b.speech = null;
         }
@@ -178,10 +194,10 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
         const text = Math.min(1, far / TEXT_M);
         for (const s of [b.name, b.speech]) s?.scale.set(s.userData.w * text, s.userData.h * text, 1);
         if (b.name) {
-          b.name.position.y = top;
+          b.name.position.y = top - 0.06 * text;
           b.name.visible = far < NAME_M;
         }
-        if (b.speech) b.speech.position.y = top + (b.name ? 0.17 : 0.03) * text;
+        if (b.speech) b.speech.position.y = top + (b.name ? 0.085 : -0.055) * text;
         const wave = heard < WAVE_MS && pose.pray < 0.1 ? THREE.MathUtils.smoothstep(Math.min(heard, WAVE_MS - heard), 0, 300) : 0;
         b.figure.pose(b.way, b.pace, now / 1000 + o.id * 1.7, { sit: pose.sit, low: pose.low * (pose.air ? 0 : 1), air: pose.air ? 1 : 0, hold: pose.hold, pray: pose.pray, wave });
       }

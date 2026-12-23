@@ -1,5 +1,5 @@
 import { HALL, PILLARS, ROOMS, SEATS, SIZES, STAGE, TABLES } from "./hall-layout";
-import { chairYaw, CORRIDOR, SWITCHES, toWorld, VENUE } from "./venue";
+import { chairYaw, CORRIDOR, SWITCHES, TITHE, toWorld, VENUE } from "./venue";
 
 /**
  * Прогулка по залу и коридору от первого лица: где можно пройти и на какой высоте пол.
@@ -66,6 +66,7 @@ const BLOCKS: Block[] = [
   ...SEATS.map((s) => ({ s, p: toWorld(s.x, s.y) })).map(({ s, p }) => block(p.x, p.z, s.width / 100, s.height / 100, s.rotation)),
   ...PILLARS.map((p) => toWorld(p.x + p.size / 2, p.y + p.size / 2)).map((p) => block(p.x, p.z, 0.44, 0.44)),
   ...ROOMS.map((r) => ({ r, p: toWorld(r.x + r.width / 2, r.y + r.height / 2) })).map(({ r, p }) => block(p.x, p.z, r.width / 100, r.height / 100)),
+  block(TITHE.x, TITHE.z, TITHE.w, TITHE.d),
   // на сцене: верхняя ступень со снегом и ёлками, рояль с банкеткой, стол с книгами, кафедра, мониторы (как в build_venue.py)
   block(stage.x, back + upperD / 2 + 0.15, upperW + 0.5, upperD + 0.3),
   block(stage.x - 3.85, stage.z + 0.65, 1.5, 2.3),
@@ -133,12 +134,15 @@ export const turn = (view: { yaw: number; pitch: number }, dx: number, dy: numbe
   pitch: Math.min(limit, Math.max(-limit, view.pitch - dy * TURN)),
 });
 
-/** Человек стоит у выключателей и смотрит в их сторону */
-export function atSwitches(at: Spot, yaw: number): boolean {
-  const [dx, dz] = [SWITCHES.x - at.x, SWITCHES.z - at.z];
+const facing = (thing: Spot, reach: number) => (at: Spot, yaw: number): boolean => {
+  const [dx, dz] = [thing.x - at.x, thing.z - at.z];
   const d = Math.hypot(dx, dz);
-  return d < 1.7 && (-dx * Math.sin(yaw) - dz * Math.cos(yaw)) / d > 0.6;
-}
+  return d < reach && (-dx * Math.sin(yaw) - dz * Math.cos(yaw)) / d > 0.6;
+};
+/** Человек стоит у выключателей и смотрит в их сторону */
+export const atSwitches = facing(SWITCHES, 1.7);
+/** То же у ящика для десятины */
+export const atTithe = facing(TITHE, 1.7);
 
 export type Chair = Spot & { id: string; yaw: number };
 const CHAIRS: Chair[] = SEATS.map((s) => ({ id: s.id, ...toWorld(s.x, s.y), yaw: chairYaw(s) }));

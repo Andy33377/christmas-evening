@@ -90,6 +90,10 @@ export async function handleBotUpdate(update: Update, call: BotCall, botUsername
       await call("sendMessage", { chat_id: msg.chat.id, text: "Больше не будем присылать сообщения. Приложение по-прежнему доступно." });
       return;
     }
+    if (command === "/paysupport") {
+      await call("sendMessage", { chat_id: msg.chat.id, text: "Вопрос по десятине или звёзды списались по ошибке? Напишите организатору вечера: он проверит платёж." });
+      return;
+    }
     if (command !== "/start") return;
 
     if (arg.startsWith("login_")) {

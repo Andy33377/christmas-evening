@@ -49,6 +49,8 @@ export const LAMPS = {
 } as const;
 /** gap — ширина одной клавиши */
 export const SWITCHES = { x: 4.27, y: 1.35, z: HALL.height / 200, gap: 0.09 } as const;
+/** Ящик для десятины у задней стены, справа от двери в коридор, если выходить из зала. Размеры в метрах */
+export const TITHE = { x: -3.5, z: HALL.height / 200 - 0.24, w: 0.38, d: 0.3, h: 1.08 } as const;
 export const WINDOWS_RIGHT = [-5.8, -2.3, 1.2, 4.7] as const;
 
 /** Сантиметры плана → метры сцены; центр зала в начале координат, сцена в сторону −Z. */

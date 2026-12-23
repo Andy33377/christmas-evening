@@ -1,16 +1,17 @@
 import { tmaFetch } from "@/lib/telegram/webapp-client";
 import type { Hero } from "@/lib/walk";
-import { isHero, pack, unpack, type Card, type FromRelay, type Pose } from "./protocol";
+import { isHero, PHRASES, pack, unpack, type Card, type FromRelay, type Pose } from "./protocol";
 import { Track } from "./track";
 
-/** said — последняя фраза и когда она прозвучала (performance.now) */
-export type Other = { id: number; hero: Hero; name: string; track: Track; said: { phrase: number; at: number } | null };
+/** said — что человек сказал последним и когда (performance.now) */
+export type Other = { id: number; hero: Hero; name: string; track: Track; said: { text: string; at: number } | null };
 
 export type Online = {
   others: Map<number, Other>;
   /** моя поза; уходит не чаще SEND_MS и только если изменилась */
   send(pose: Pose): void;
-  say(phrase: number): void;
+  /** готовая фраза (её номер) или своё сообщение */
+  say(what: number | string): void;
   setHero(hero: Hero): void;
   leave(): void;
 };
@@ -23,9 +24,10 @@ const MOVED = 4001;
 
 /**
  * Войти в общую прогулку. Не получилось — человек просто гуляет один, а подключение тихо повторяется.
- * onCount — сколько людей в зале вместе со мной (null — связи нет), onChange — пора нарисовать кадр.
+ * onCount — сколько людей в зале вместе со мной (null — связи нет), onChat — сервер понимает свои сообщения,
+ * onHear — кто-то сказал, onChange — пора нарисовать кадр.
  */
-export function joinHall({ hero, onCount, onChange }: { hero: Hero; onCount: (n: number | null) => void; onChange: () => void }): Online {
+export function joinHall({ hero, onCount, onChat, onHear, onChange }: { hero: Hero; onCount: (n: number | null) => void; onChat: (yes: boolean) => void; onHear: (name: string, text: string) => void; onChange: () => void }): Online {
   const others: Online["others"] = new Map();
   let ws: WebSocket | null = null;
   let inside = false;
@@ -71,6 +73,7 @@ export function joinHall({ hero, onCount, onChange }: { hero: Hero; onCount: (n:
       sent = "";
       others.clear();
       m.all?.forEach(add);
+      onChat((m.v ?? 1) >= 2);
       flush();
       count();
     }
@@ -85,8 +88,12 @@ export function joinHall({ hero, onCount, onChange }: { hero: Hero; onCount: (n:
     m.s?.forEach(([id, ...row]) => state(id, row));
     const changed = m.h && others.get(m.h[0]);
     if (changed && isHero(m.h![1])) changed.hero = m.h![1];
-    const talker = m.p && others.get(m.p[0]);
-    if (talker) talker.said = { phrase: m.p![1], at: performance.now() };
+    const [who, text] = m.m ?? (m.p ? [m.p[0], PHRASES[m.p[1]]] : []);
+    const talker = who && others.get(who);
+    if (talker && text) {
+      talker.said = { text, at: performance.now() };
+      onHear(talker.name, text);
+    }
     onChange();
   };
 
@@ -160,7 +167,7 @@ export function joinHall({ hero, onCount, onChange }: { hero: Hero; onCount: (n:
       pose = next;
       if (!later) flush();
     },
-    say: (phrase) => void post(["p", phrase]),
+    say: (what) => void post([typeof what === "number" ? "p" : "m", what]),
     setHero(next) {
       if (next === hero) return;
       hero = next;

@@ -11,6 +11,11 @@ const TICK_MS = 50;
 const MAX_PEOPLE = 100;
 const MAX_WAITING = 200;
 const HERO = /^[ab]$/;
+/** Что умеет сервер: 2 — свои сообщения в чате. По нему телефон решает, показывать ли поле ввода */
+const VERSION = 2;
+/** Сообщение чата: самое длинное и сколько штук за 10 секунд */
+const TEXT = 120;
+const TEXTS = 8;
 /** границы полей состояния: время, x, z, высота (см), поворот (сотые радиана), поза, стул, на сколько он отодвинут (см) */
 const LIMITS = [[0, 1e12], [-3000, 3000], [-3000, 3000], [-100, 600], [-100000, 100000], [0, 99999], [-1, 999], [0, 60]];
 
@@ -30,6 +35,10 @@ export function readTicket(ticket, secret, now = Date.now()) {
     return null;
   }
 }
+
+/** Текст сообщения: без управляющих и невидимых знаков (склейка эмодзи остаётся), без нагромождения значков над буквой */
+export const cleanText = (v) =>
+  typeof v !== "string" ? "" : [...v.replace(/(?!\u200d)\p{C}|\p{Z}/gu, " ").replace(/(\p{M}{2})\p{M}+/gu, "$1").replace(/ +/g, " ").trim()].slice(0, TEXT).join("");
 
 const isState = (s) => Array.isArray(s) && s.length === LIMITS.length && s.every((v, i) => Number.isInteger(v) && v >= LIMITS[i][0] && v <= LIMITS[i][1]);
 
@@ -55,7 +64,7 @@ export function startRelay({ secret, port = 8080, host }) {
     if (people.size >= MAX_PEOPLE) return ws.close(1013, "зал полон");
     const me = { ...pass, ws, id: ++lastId, hero, state: null, fresh: false };
     people.set(me.id, me);
-    ws.send(JSON.stringify({ hi: me.id, all: [...people.values()].filter((p) => p !== me && p.user !== me.user).map((p) => card(p, me)) }));
+    ws.send(JSON.stringify({ hi: me.id, v: VERSION, all: [...people.values()].filter((p) => p !== me && p.user !== me.user).map((p) => card(p, me)) }));
     others(me, (p) => ({ in: card(me, p) }));
     return me;
   };
@@ -64,6 +73,8 @@ export function startRelay({ secret, port = 8080, host }) {
     if (wss.clients.size > MAX_PEOPLE + MAX_WAITING) return ws.close(1013);
     let me = null;
     let left = 40;
+    let texts = TEXTS;
+    const allow = setInterval(() => (texts = TEXTS), 10_000);
     const refill = setInterval(() => (left = 40), 1000);
     const late = setTimeout(() => me || ws.close(4003, "нет пропуска"), 5000);
     ws.alive = true;
@@ -88,9 +99,14 @@ export function startRelay({ secret, port = 8080, host }) {
         me.hero = a;
         others(me, () => ({ h: [me.id, a] }));
       } else if (kind === "p" && Number.isInteger(a) && a >= 0 && a < 16) others(me, () => ({ p: [me.id, a] }));
+      else if (kind === "m") {
+        const text = cleanText(a);
+        if (text && --texts >= 0) others(me, () => ({ m: [me.id, text] }));
+      }
     });
     ws.on("close", () => {
       clearInterval(refill);
+      clearInterval(allow);
       clearTimeout(late);
       if (me && people.delete(me.id)) others(me, () => ({ out: me.id }));
     });

@@ -110,6 +110,15 @@ model LoginRequest {
   createdAt  DateTime @default(now()) @db.Timestamptz(3)
 }
 
+/// Десятина звёздами Telegram: одна строка — один успешный платёж. Кто сколько положил, в админке не показываем.
+model TithePayment {
+  id         Int      @id @default(autoincrement())
+  chargeId   String   @unique // номер платежа в Telegram: по нему звёзды можно вернуть
+  telegramId BigInt
+  stars      Int
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+}
+
 // ---------- Участники и Тайный друг ----------
 
 enum RegistrationStatus {

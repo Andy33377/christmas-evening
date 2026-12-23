@@ -13,7 +13,7 @@ export function OverviewSection() {
   const { data, offline } = useData<Stats>("stats");
   if (!data) return <Loading offline={offline} />;
 
-  const { guests, messages, friend: f } = data;
+  const { guests, messages, friend: f, tithe } = data;
   const viewer = overview.role === "VIEWER";
   // календарные дни, как на главной: полночь 26 декабря — за 16,5 часов до начала
   // eslint-disable-next-line react-hooks/purity -- «осталось дней» обновляется при каждой перерисовке
@@ -75,6 +75,12 @@ export function OverviewSection() {
         <Widget Icon={Gift} label="Тайный друг" value={f.counts.playing} sub={FRIEND_STATUS[f.status]} onClick={open("friend")} />
         <Widget Icon={MessageCircle} label="Сообщения" value={messages.sent} sub={messages.waiting ? `${messages.waiting} ${plural(messages.waiting, ["ждёт", "ждут", "ждут"])} отправки` : "отправлено"} onClick={open("comms")} />
       </div>
+
+      {tithe.count > 0 && (
+        <Group title="Десятина">
+          <Line title="Собрано" text={`${tithe.count} ${plural(tithe.count, ["платёж", "платежа", "платежей"])}. Звёзды лежат на балансе бота`} value={`${tithe.stars} ★`} />
+        </Group>
+      )}
 
       {viewer ? (
         <>

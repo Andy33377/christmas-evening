@@ -1,18 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Armchair, ArrowBigUp, ChevronsDown, ChevronsUp, HandsFolded, Lightbulb, LightbulbOff, MessageCircle, PersonStanding, Smartphone, type LucideIcon } from "lucide-react";
+import { Armchair, ArrowBigUp, ChevronsDown, ChevronsUp, HandCoins, HandsFolded, Lightbulb, LightbulbOff, MessageCircle, PersonStanding, Smartphone, type LucideIcon } from "lucide-react";
 import { LAMPS } from "@/lib/venue";
-import { PHRASES } from "@/lib/online/protocol";
 import { haptic } from "@/lib/telegram/webapp-client";
 
 /**
  * Что человек просит сделать в прогулке. side и ahead (−1…1) — куда идти, run и low — бежать и красться; остальное
  * копится до ближайшего кадра: поворот головы (px вправо и вниз), приближение камеры (во сколько раз), прыжок, сесть
- * или встать, начать или закончить молитву, сказать фразу (её номер), нажатая кнопка света и нажатие на экран (доли экрана, 0…1): им можно щёлкнуть выключателем.
+ * или встать, начать или закончить молитву, сказать фразу (её номер) или своё сообщение, нажатая кнопка света, звёзды положены в ящик и нажатие на экран (доли экрана, 0…1): им можно щёлкнуть выключателем.
  */
-export type WalkInput = { side: number; ahead: number; run: boolean; low: boolean; lookX: number; lookY: number; zoom: number; jump: boolean; act: boolean; pray: boolean; lamp: number | null; say: number | null; tap: { x: number; y: number } | null };
-export const stillInput = (): WalkInput => ({ side: 0, ahead: 0, run: false, low: false, lookX: 0, lookY: 0, zoom: 1, jump: false, act: false, pray: false, lamp: null, say: null, tap: null });
+export type WalkInput = { side: number; ahead: number; run: boolean; low: boolean; lookX: number; lookY: number; zoom: number; jump: boolean; act: boolean; pray: boolean; lamp: number | null; say: number | string | null; gave: boolean; tap: { x: number; y: number } | null };
+export const stillInput = (): WalkInput => ({ side: 0, ahead: 0, run: false, low: false, lookX: 0, lookY: 0, zoom: 1, jump: false, act: false, pray: false, lamp: null, say: null, gave: false, tap: null });
 /** Что предложить у стула: сесть, встать или ничего */
 export type ChairAct = "sit" | "stand" | null;
 
@@ -51,7 +50,7 @@ function PadButton({ label, Icon, onPress, pressed, className = "", text }: { la
 }
 
 /** Управление как в играх от первого лица: джойстик слева, обзор пальцем, кнопки справа; на компьютере — мышь и клавиши. */
-export function WalkPad({ onInput, chair, lights, praying, together, aim }: { onInput: (change: (input: WalkInput) => void) => void; chair: ChairAct; lights: LampState; praying: boolean; /** в зале есть связь с другими людьми */ together: boolean; aim: boolean }) {
+export function WalkPad({ onInput, chair, lights, praying, together, chatting, onChat, tithe, onTithe, aim }: { onInput: (change: (input: WalkInput) => void) => void; chair: ChairAct; lights: LampState; praying: boolean; /** в зале есть связь с другими людьми */ together: boolean; chatting: boolean; onChat: (open: boolean) => void; /** рядом ящик для десятины */ tithe: boolean; onTithe: () => void; aim: boolean }) {
   const base = useRef<HTMLDivElement>(null);
   const knob = useRef<HTMLDivElement>(null);
   const touches = useRef(new Map<number, Touch>());
@@ -60,8 +59,6 @@ export function WalkPad({ onInput, chair, lights, praying, together, aim }: { on
   const dragged = useRef(0);
   const [low, setLow] = useState(false);
   const [hint, setHint] = useState(true);
-  const [talking, setTalking] = useState(false);
-  const [said, setSaid] = useState<string | null>(null);
   const changed = useRef(onInput);
   useEffect(() => {
     changed.current = onInput;
@@ -90,20 +87,18 @@ export function WalkPad({ onInput, chair, lights, praying, together, aim }: { on
     haptic("tap");
     send({ lamp: i });
   };
-  const say = (i: number) => {
+  /** курсор нужен, чтобы печатать и нажимать кнопки окна */
+  const openWindow = (open: () => void) => {
     haptic("tap");
-    setTalking(false);
-    setSaid(PHRASES[i]);
-    send({ say: i });
+    if (document.pointerLockElement) document.exitPointerLock();
+    open();
   };
+  const chat = () => together && openWindow(() => onChat(!chatting));
+  const give = () => openWindow(onTithe);
+  const interact = () => (tithe && !chair ? give() : act());
+  const keys = useRef({ jump, act: interact, pray, chat, crouch: () => crouch(!low) });
   useEffect(() => {
-    if (!said) return;
-    const t = setTimeout(() => setSaid(null), 2500);
-    return () => clearTimeout(t);
-  }, [said]);
-  const keys = useRef({ jump, act, pray, crouch: () => crouch(!low) });
-  useEffect(() => {
-    keys.current = { jump, act, pray, crouch: () => crouch(!low) };
+    keys.current = { jump, act: interact, pray, chat, crouch: () => crouch(!low) };
   });
 
   useEffect(() => {
@@ -124,10 +119,10 @@ export function WalkPad({ onInput, chair, lights, praying, together, aim }: { on
       changed.current((i) => Object.assign(i, { side: sum[0] / n, ahead: sum[1] / n, run }));
     };
     const down = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return;
       const digit = Number(/^Digit([1-3])$/.exec(e.code)?.[1]);
       if (digit) return e.repeat ? undefined : changed.current((i) => Object.assign(i, { lamp: digit - 1 }));
-      const once = { Space: "jump", KeyE: "act", KeyF: "pray", KeyC: "crouch" }[e.code] as keyof typeof keys.current | undefined;
+      const once = { Space: "jump", KeyE: "act", KeyF: "pray", KeyT: "chat", KeyC: "crouch" }[e.code] as keyof typeof keys.current | undefined;
       if (!once && !(e.code in KEYS) && !e.code.startsWith("Shift")) return;
       if (!e.code.startsWith("Shift")) e.preventDefault();
       if (e.repeat) return;
@@ -221,8 +216,8 @@ export function WalkPad({ onInput, chair, lights, praying, together, aim }: { on
   /** Щелчок мышью прячет курсор: дальше голова поворачивается вслед за мышью, Esc возвращает курсор */
   const grab = (e: React.MouseEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget || (e.nativeEvent as PointerEvent).pointerType !== "mouse") return;
-    if (document.pointerLockElement === e.currentTarget) return chair || lights ? act() : undefined;
-    if (dragged.current > 6 || lights) return;
+    if (document.pointerLockElement === e.currentTarget) return chair || lights || tithe ? interact() : undefined;
+    if (dragged.current > 6 || lights || tithe) return;
     try {
       void Promise.resolve(e.currentTarget.requestPointerLock?.()).catch(() => {});
     } catch {}
@@ -246,25 +241,14 @@ export function WalkPad({ onInput, chair, lights, praying, together, aim }: { on
       )}
       <div className="pointer-events-none absolute bottom-[calc(var(--safe-bottom)+22px)] right-4 flex flex-col items-end gap-3 *:pointer-events-auto">
         {chair && <PadButton label={chair === "sit" ? "Сесть на стул" : "Встать"} text={chair === "sit" ? "Сесть" : "Встать"} Icon={chair === "sit" ? Armchair : PersonStanding} onPress={act} className="fade h-12 px-5" />}
-        {together && talking && (
-          <div role="group" aria-label="Что сказать" className="fade flex max-w-56 flex-wrap justify-end gap-2">
-            {PHRASES.map((text, i) => (
-              <PadButton key={text} label={`Сказать: ${text}`} text={text} onPress={() => say(i)} className="h-10 px-3.5" />
-            ))}
-          </div>
-        )}
-        {together && <PadButton label="Сказать" Icon={MessageCircle} pressed={talking} onPress={() => setTalking(!talking)} className="mr-2 h-13 w-13" />}
+        {tithe && !chair && <PadButton label="Положить десятину" text="Десятина" Icon={HandCoins} onPress={give} className="fade h-12 px-5" />}
+        {together && <PadButton label="Чат" Icon={MessageCircle} pressed={chatting} onPress={chat} className="mr-2 h-13 w-13" />}
         <PadButton label="Помолиться" Icon={HandsFolded} pressed={praying} onPress={pray} className="mr-2 h-13 w-13" />
         <div className="flex items-end gap-3">
           <PadButton label="Пригнуться" Icon={ChevronsDown} pressed={low} onPress={() => crouch(!low)} className="h-13 w-13" />
           <PadButton label="Прыгнуть" Icon={ArrowBigUp} onPress={jump} className="h-17 w-17" />
         </div>
       </div>
-      {said && (
-        <p role="status" className="fade pointer-events-none absolute inset-x-6 top-[calc(var(--safe-top)+112px)] mx-auto w-fit rounded-2xl bg-night/75 px-4 py-2 text-[13px] text-ivory/85">
-          Вы сказали: {said}
-        </p>
-      )}
       {/* телефон держат вертикально: повёрнутый сразу убирает подсказку */}
       {hint && (
         <div role="note" className="fade pointer-events-none absolute inset-x-8 top-[38%] mx-auto flex w-fit max-w-72 -translate-y-1/2 items-center gap-4 rounded-3xl bg-night/80 px-5 py-4 text-ivory landscape:hidden pointer-fine:hidden">
@@ -282,7 +266,7 @@ export function WalkPad({ onInput, chair, lights, praying, together, aim }: { on
           ) : (
             <>
               <span className="pointer-fine:hidden">Слева идти, справа смотреть. Джойстик до упора вперёд — бег</span>
-              <span className="hidden pointer-fine:inline">Щёлкните, чтобы смотреть мышью. WASD — идти, Shift — бег, пробел — прыжок, C — пригнуться, E — сесть или щёлкнуть выключателем, F — помолиться</span>
+              <span className="hidden pointer-fine:inline">Щёлкните, чтобы смотреть мышью. WASD — идти, Shift — бег, пробел — прыжок, C — пригнуться, E — сесть или щёлкнуть выключателем, F — помолиться, T — чат</span>
             </>
           )}
         </p>

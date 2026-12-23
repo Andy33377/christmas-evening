@@ -14,6 +14,7 @@ type WebApp = {
   setBackgroundColor?: (color: string) => void;
   setBottomBarColor?: (color: string) => void;
   openTelegramLink?: (url: string) => void;
+  openInvoice?: (url: string, cb: (status: "paid" | "cancelled" | "failed" | "pending") => void) => void;
   showConfirm?: (message: string, cb: (ok: boolean) => void) => void;
   HapticFeedback?: { 
     notificationOccurred: (t: "success" | "error" | "warning") => void;
@@ -76,6 +77,19 @@ export function confirmAction(message: string): Promise<boolean> {
   const wa = getWebApp();
   if (wa?.initData && wa.showConfirm) return new Promise((resolve) => wa.showConfirm!(message, resolve));
   return Promise.resolve(window.confirm(message));
+}
+
+/** Окно оплаты Telegram. "unsupported" — приложение открыто не в Telegram или версия старая. */
+export function payInvoice(link: string): Promise<"paid" | "cancelled" | "failed" | "pending" | "unsupported"> {
+  const wa = getWebApp();
+  if (!wa?.initData || !wa.openInvoice || !wa.isVersionAtLeast?.("6.1")) return Promise.resolve("unsupported");
+  return new Promise((resolve) => {
+    try {
+      wa.openInvoice!(link, resolve);
+    } catch {
+      resolve("failed");
+    }
+  });
 }
 
 /** Профиль в Telegram: внутри Mini App открывается поверх него, в браузере — в новой вкладке. */

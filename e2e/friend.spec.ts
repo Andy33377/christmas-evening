@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { E2E } from "./env";
-import { openMiniApp, openSeating, openTab, resetDb, sql, tma } from "./helpers";
+import { adminLogin, botUpdate, openMiniApp, openSeating, openTab, resetDb, sql, tma } from "./helpers";
 
 test.beforeEach(async () => {
   await resetDb("OPEN");
@@ -261,7 +261,7 @@ test("звук без касания запрещён: музыка ждёт п�
   await expect(page.getByRole("button", { name: "Выключить музыку" })).toBeVisible();
 });
 
-test("общая прогулка: двое видят друг друга, фразы и уход", async ({ browser }) => {
+test("общая прогулка: двое видят друг друга, чат и уход", async ({ browser }) => {
   test.setTimeout(150_000);
   const enter = async (id: number) => {
     const page = await (await browser.newContext({ baseURL: E2E.baseURL, viewport: { width: 390, height: 664 }, reducedMotion: "reduce" })).newPage();
@@ -275,11 +275,39 @@ test("общая прогулка: двое видят друг друга, фр
   const boris = await enter(302);
   await expect(boris.getByLabel("Людей в зале: 2")).toBeVisible({ timeout: 20_000 });
   await expect(anna.getByLabel("Людей в зале: 2")).toBeVisible({ timeout: 20_000 });
-  await boris.getByRole("button", { name: "Сказать", exact: true }).click();
+  const chat = boris.getByRole("button", { name: "Чат", exact: true });
+  await chat.click();
   await boris.getByRole("button", { name: "Сказать: С Рождеством!" }).click();
-  await expect(boris.getByText("Вы сказали: С Рождеством!")).toBeVisible();
+  await expect(boris.getByRole("log")).toContainText("Вы: С Рождеством!");
+  await expect(anna.getByRole("log")).toContainText("С Рождеством!", { timeout: 20_000 });
+  // своё сообщение: буквы в поле не двигают человека, Enter отправляет
+  await chat.click();
+  const field = boris.getByRole("textbox", { name: "Сообщение" });
+  await field.pressSequentially("Мир вам, wasd ft");
+  await field.press("Enter");
+  await expect(field).toHaveValue("");
+  await expect(boris.getByRole("dialog", { name: "Чат" })).toContainText("Вы: Мир вам, wasd ft");
+  await expect(boris.getByRole("button", { name: "Помолиться" })).toHaveAttribute("aria-pressed", "false");
+  await expect(anna.getByRole("log")).toContainText("Мир вам, wasd ft", { timeout: 20_000 });
+  await field.press("Escape");
+  await expect(boris.getByRole("dialog", { name: "Чат" })).toHaveCount(0);
   await boris.getByRole("button", { name: "Выйти" }).click();
   await expect(anna.getByLabel("Людей в зале: 1")).toBeVisible({ timeout: 20_000 });
   await anna.context().close();
   await boris.context().close();
+});
+
+test("десятина: счёт в звёздах, запись оплаты и общая сумма для организатора", async ({ request }) => {
+  const ask = (stars: unknown, headers: Record<string, string> = tma(301)) => request.post("/api/tithe", { data: { stars }, headers });
+  expect((await ask(100, {})).status()).toBe(401);
+  for (const bad of [0, -1, 1.5, "100", 10_001]) expect((await ask(bad)).status()).toBe(400);
+  expect(await (await ask(100)).json()).toEqual({ link: "https://t.me/$e2e" });
+
+  const paid = { update_id: 1, message: { chat: { id: 301, type: "private" }, from: { id: 301 }, successful_payment: { currency: "XTR", total_amount: 100, invoice_payload: "tithe", telegram_payment_charge_id: "e2e" } } };
+  expect((await botUpdate(request, paid, "wrong")).ok()).toBe(false);
+  for (let i = 0; i < 2; i++) expect((await botUpdate(request, paid)).ok()).toBe(true);
+  expect(await sql(`SELECT "stars" FROM "TithePayment"`)).toEqual([{ stars: 100 }]);
+
+  await adminLogin(request);
+  expect((await (await request.get("/api/admin/stats")).json()).tithe).toEqual({ stars: 100, count: 1 });
 });

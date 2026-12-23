@@ -73,6 +73,25 @@ body {
 .fade {
   animation: fade 0.3s ease both;
 }
+/* сообщение в зале: повисело и погасло */
+@keyframes chat-line {
+  0% {
+    opacity: 0;
+    translate: 0 8px;
+  }
+  3%,
+  92% {
+    opacity: 1;
+    translate: 0 0;
+  }
+  100% {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+.chat-line {
+  animation: chat-line 10s ease both;
+}
 /* подсказка «переверните телефон» */
 @keyframes tilt {
   0%,

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { createTitheBox, type TitheBox } from "./tithe-box";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { HALL, PILLARS, ROOMS, SEATS, SIZES, STAGE, TABLES } from "@/lib/hall-layout";
 import { chairYaw, toWorld, VENUE, settingPose } from "@/lib/venue";
@@ -397,6 +398,8 @@ export type HallScene = {
   setAvatar: (a: Avatar | null) => void;
   /** где персонаж и куда повёрнут; ground — высота пола под ним, feet — ступней: в прыжке тень остаётся на полу */
   moveAvatar: (at: { x: number; z: number }, ground: number, yaw: number, own: boolean, feet?: number) => void;
+  /** ящик для десятины у двери */
+  tithe: TitheBox;
   /** выключатели у операторской */
   switches: Switches;
   dispose: () => void;
@@ -556,7 +559,8 @@ export function createHallScene(): HallScene {
   let shut: THREE.Object3D | null = null;
   let corridor: Corridor | null = null;
   const switches = createSwitches();
-  scene.add(switches.group);
+  const tithe = createTitheBox();
+  scene.add(switches.group, tithe.group);
   const haze = createHaze();
   haze.group.visible = false;
   const cutPlane = [new THREE.Plane(new THREE.Vector3(0, -1, 0), CUT)];
@@ -659,7 +663,7 @@ export function createHallScene(): HallScene {
       if (corridor) corridor.root.visible = inside;
       haze.group.visible = inside;
       halo.visible = !inside;
-      switches.group.visible = inside;
+      switches.group.visible = tithe.group.visible = inside;
       labels.visible = !inside; // с места номер на столе только мешает
     },
     pullChair(id, out) {
@@ -707,7 +711,9 @@ export function createHallScene(): HallScene {
     tableHits,
     setStatuses,
     switches,
+    tithe,
     dispose() {
+      tithe.dispose();
       switches.reset();
       hitMat.dispose();
       for (const hit of [seatHits, tableHits]) {

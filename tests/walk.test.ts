@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { SEATS, TABLES } from "@/lib/hall-layout";
-import { CORRIDOR, LAMPS, SWITCHES, toWorld } from "@/lib/venue";
-import { atSwitches, ceilingAt, chairAhead, clearance, floorAt, free, move, openCorridor, sitting, turn, WALK, WALK_START, type Spot } from "@/lib/walk";
+import { CORRIDOR, LAMPS, SWITCHES, TITHE, toWorld } from "@/lib/venue";
+import { atSwitches, atTithe, ceilingAt, chairAhead, clearance, floorAt, free, move, openCorridor, sitting, turn, WALK, WALK_START, type Spot } from "@/lib/walk";
 
 const STEP = 0.1;
 /** Все точки, куда можно дойти от начала прогулки */
@@ -51,6 +51,24 @@ describe("прогулка по залу", () => {
     expect(atSwitches(p, Math.atan2(p.x - SWITCHES.x, p.z - SWITCHES.z) + Math.PI)).toBe(false);
     expect(atSwitches(WALK_START, Math.PI)).toBe(false);
     expect(LAMPS.groups).toHaveLength(3);
+  });
+
+  it("к ящику для десятины можно подойти, сквозь него не пройти, дверь в коридор он не загораживает", () => {
+    const near = reachable().filter((p) => atTithe(p, Math.atan2(p.x - TITHE.x, p.z - TITHE.z)));
+    expect(near.length).toBeGreaterThan(10);
+    expect(free(TITHE)).toBe(false);
+    // откуда бы ни подошёл, рука достаёт до щели (0,83 м — ARM с запасом в hall-3d.tsx)
+    const stuck = near.filter((from) => {
+      let p = from;
+      for (let i = 0; i < 60; i++) p = move(p, (TITHE.x - p.x) * 0.05, (TITHE.z - p.z) * 0.05);
+      return Math.hypot(TITHE.x - p.x, TITHE.z - p.z) > 0.83;
+    });
+    expect(stuck).toEqual([]);
+    expect(atTithe(near[0], Math.atan2(near[0].x - TITHE.x, near[0].z - TITHE.z) + Math.PI)).toBe(false);
+    openCorridor(true);
+    expect(reachable().some((p) => p.z > TITHE.z + 1.5)).toBe(true);
+    const doorEdge = CORRIDOR.door.x + CORRIDOR.door.w / 2;
+    expect(TITHE.x - TITHE.w / 2 - doorEdge).toBeGreaterThan(0.2);
   });
 
   it("сквозь столы, стулья и стены не пройти", () => {
