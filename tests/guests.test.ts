@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { parseGuestList, parseLine } from "@/lib/guests/parse";
 import { importGuests, listGuests, previewImport, updateGuest } from "@/lib/guests/service";
-import { confirmLink, confirmMatchingLinks, createInvitation, findOrClaim, issueInvite, redeemInvitation, unlink } from "@/lib/guests/link";
+import { claimByName, confirmLink, confirmMatchingLinks, createInvitation, findOrClaim, issueInvite, redeemInvitation, unlink } from "@/lib/guests/link";
 import { ADMIN_ID, resetDb } from "./helpers/db";
 
 beforeEach(() => resetDb());
@@ -133,11 +133,38 @@ describe("привязка Telegram", () => {
     expect(await redeemInvitation(await createInvitation(b.id), { id: 1, username: "ivan_iv" })).toBe("already_linked");
   });
 
-  it("совпадение username без ссылки — заявка, подтверждается одной кнопкой", async () => {
-    await add();
-    expect(await findOrClaim({ id: 1, username: "IVAN_iv" })).toMatchObject({ link: "VERIFICATION_REQUIRED" });
+  it("username совпал со списком — привязан сразу, без ссылки и подтверждения", async () => {
+    const p = await add();
     expect(await findOrClaim({ id: 3, username: "nobody" })).toBeNull();
-    expect(await confirmMatchingLinks(ADMIN_ID)).toMatchObject({ count: 1 });
+    expect(await findOrClaim({ id: 1, username: "IVAN_iv" })).toMatchObject({ id: p.id, link: "LINKED" });
+    expect(await findOrClaim({ id: 2, username: "ivan_iv" })).toBeNull(); // место занято
+  });
+
+  it("заявка, ждавшая подтверждения с тем же username, привязывается сама; спорная — ждёт организатора", async () => {
+    const p = await add();
+    await prisma.participant.update({ where: { id: p.id }, data: { telegramId: 1n, telegramUsername: "ivan_iv", link: "VERIFICATION_REQUIRED" } });
+    expect(await findOrClaim({ id: 1, username: "ivan_iv" })).toMatchObject({ link: "LINKED" });
+    await add({ username: "petr", reviewReason: "Несколько телефонов" });
+    expect(await findOrClaim({ id: 5, username: "petr" })).toMatchObject({ link: "VERIFICATION_REQUIRED" });
+  });
+
+  it("совпали имя и фамилия — только заявка; владелец username её вытесняет", async () => {
+    const p = await add();
+    expect(await claimByName({ id: 7, first_name: "Иван" })).toBe(false);
+    expect(await claimByName({ id: 7, first_name: "Иван", last_name: "Иванов" })).toBe(true);
+    expect(await findOrClaim({ id: 7, username: "other" })).toMatchObject({ id: p.id, link: "VERIFICATION_REQUIRED" });
+    expect(await claimByName({ id: 8, first_name: "Иван", last_name: "Иванов" })).toBe(false);
+    expect(await findOrClaim({ id: 1, username: "ivan_iv" })).toMatchObject({ id: p.id, link: "LINKED", telegramId: 1n });
+    expect(await findOrClaim({ id: 7, username: "other" })).toBeNull();
+  });
+
+  it("имя берём и из брони; тёзок не угадываем", async () => {
+    const p = await add();
+    await prisma.user.create({ data: { telegramId: 7n, firstName: "Иван", lastName: "Иванов" } });
+    expect(await claimByName({ id: 7, first_name: "Vanya" })).toBe(true);
+    await unlink(ADMIN_ID, p.id);
+    await add({ username: "ivan_two" });
+    expect(await claimByName({ id: 7, first_name: "Иван", last_name: "Иванов" })).toBe(false);
   });
 
   it("отказавшемуся от сообщений ссылку не выдаём", async () => {

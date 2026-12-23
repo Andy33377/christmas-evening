@@ -1,14 +1,16 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { Participant } from "@/generated/prisma/client";
+import type { Participant, Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { audit, isUniqueViolation, type Tx } from "@/lib/booking/common";
+import { normalizeName } from "./parse";
 import type { TelegramUser } from "@/lib/telegram/init-data";
 
 /**
  * Привязка человека из списка к аккаунту Telegram.
  *  - персональная ссылка + username совпал (или в списке его нет) → LINKED;
  *  - ссылку открыл другой username → VERIFICATION_REQUIRED, решает организатор;
- *  - без ссылки, но username из списка совпал → VERIFICATION_REQUIRED (подтверждается одной кнопкой на всех).
+ *  - без ссылки, но username из списка точно совпал → LINKED: username в Telegram уникален и подписан самим Telegram;
+ *  - совпали только имя и фамилия → VERIFICATION_REQUIRED: имя в Telegram любой меняет сам, решает организатор.
  * Пока не LINKED, результат Тайного друга не отдаётся.
  */
 export const INVITE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
@@ -73,23 +75,56 @@ export async function redeemInvitation(token: string, user: TelegramUser): Promi
   }
 }
 
-/** Участник этого аккаунта. Если аккаунт ещё не привязан, но username есть в списке, — заявка организатору. */
-export async function findOrClaim(user: TelegramUser): Promise<Participant | null> {
+/** Привязать аккаунт к человеку из списка. null — его уже занял кто-то подтверждённый. */
+async function attach(user: TelegramUser, id: number, where: Prisma.ParticipantWhereInput, link: "LINKED" | "VERIFICATION_REQUIRED"): Promise<Participant | null> {
   const telegramId = BigInt(user.id);
-  const mine = await prisma.participant.findUnique({ where: { telegramId } });
-  if (mine || !user.username) return mine;
-  const matches = await prisma.participant.findMany({ where: { username: user.username.toLowerCase(), telegramId: null }, take: 2 });
-  if (matches.length !== 1) return null;
   try {
     const { count } = await prisma.participant.updateMany({
-      where: { id: matches[0].id, telegramId: null },
-      data: { ...telegramFields(user), link: "VERIFICATION_REQUIRED" },
+      where: { id, ...where },
+      data: { ...telegramFields(user), link, ...(link === "LINKED" ? { invite: "ACCEPTED" as const } : {}) },
     });
-    return count ? prisma.participant.findUnique({ where: { telegramId } }) : null;
+    if (count && link === "LINKED") await prisma.invitation.updateMany({ where: { participantId: id, usedAt: null }, data: { usedAt: new Date() } });
   } catch (e) {
-    if (isUniqueViolation(e)) return prisma.participant.findUnique({ where: { telegramId } });
-    throw e;
+    if (!isUniqueViolation(e)) throw e; // параллельный запрос успел раньше
   }
+  return prisma.participant.findUnique({ where: { telegramId } });
+}
+
+/** Участник этого аккаунта. Новый аккаунт узнаём по username из списка: совпал точно — привязан сразу. */
+export async function findOrClaim(user: TelegramUser): Promise<Participant | null> {
+  const mine = await prisma.participant.findUnique({ where: { telegramId: BigInt(user.id) } });
+  const username = user.username?.toLowerCase();
+  if (!username || mine?.link === "LINKED") return mine;
+  if (mine && mine.username !== username) return mine;
+  // чужая неподтверждённая заявка (например, по имени) владельцу username не мешает
+  const matches = mine ? [mine] : await prisma.participant.findMany({ where: { username, link: { not: "LINKED" } }, take: 2 });
+  if (matches.length !== 1) return mine;
+  const [p] = matches;
+  if (p.reviewReason) return mine ?? attach(user, p.id, { telegramId: null }, "VERIFICATION_REQUIRED");
+  return attach(user, p.id, { username, reviewReason: null, link: { not: "LINKED" } }, "LINKED");
+}
+
+/** «Иван Иванов» и «Иванов Иван» — одно и то же. Одного слова мало. */
+const nameKey = (name: string) => {
+  const words = normalizeName(name).split(" ").filter(Boolean);
+  return words.length < 2 ? null : words.sort().join(" ");
+};
+
+/**
+ * Заявка по имени и фамилии: из брони, а если её нет — из Telegram. Вызывать только для участников канала.
+ * Это лишь подсказка организатору: до подтверждения результата человек не видит.
+ */
+export async function claimByName(user: TelegramUser): Promise<boolean> {
+  const booked = await prisma.user.findUnique({ where: { telegramId: BigInt(user.id) } });
+  const keys = [booked && `${booked.firstName} ${booked.lastName}`, `${user.first_name ?? ""} ${user.last_name ?? ""}`].map((n) => n && nameKey(n)).filter((k) => !!k);
+  if (!keys.length) return false;
+  const people = await prisma.participant.findMany({ select: { id: true, fullName: true, telegramId: true } });
+  for (const key of keys) {
+    const same = people.filter((p) => nameKey(p.fullName) === key);
+    if (same.length !== 1 || same[0].telegramId) continue; // тёзки или уже занято — не угадываем
+    return !!(await attach(user, same[0].id, { telegramId: null }, "VERIFICATION_REQUIRED"));
+  }
+  return false;
 }
 
 export async function confirmLink(adminId: number, id: number) {
