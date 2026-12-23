@@ -49,8 +49,13 @@ export const LAMPS = {
 } as const;
 /** gap — ширина одной клавиши */
 export const SWITCHES = { x: 4.27, y: 1.35, z: HALL.height / 200, gap: 0.09 } as const;
+/**
+ * Братская: открытая дверь в боковой стене (от задней стены зала до середины проёма) и стол со стульями у стены зала.
+ * wall — толщина стен комнаты. Метры.
+ */
+export const BRETHREN = { wall: 0.1, door: { back: 0.64, w: 0.9 }, table: { right: 0.92, back: 0.77, w: 1.2, d: 0.56 } } as const;
 /** Ящик для десятины у задней стены, справа от двери в коридор, если выходить из зала. Размеры в метрах */
-export const TITHE = { x: -3.5, z: HALL.height / 200 - 0.24, w: 0.38, d: 0.3, h: 1.08 } as const;
+export const TITHE = { x: -5.8, z: HALL.height / 200 - 0.24, w: 0.38, d: 0.3, h: 1.08 } as const;
 export const WINDOWS_RIGHT = [-5.8, -2.3, 1.2, 4.7] as const;
 
 /** Сантиметры плана → метры сцены; центр зала в начале координат, сцена в сторону −Z. */
@@ -89,6 +94,7 @@ export function venueLayout() {
     stage: { ...rect(STAGE), h: VENUE.stageHeight, upper: { w: VENUE.stageUpper.width, d: VENUE.stageUpper.depth, h: VENUE.stageUpper.height } },
     pillars: PILLARS.map((p) => rect({ x: p.x, y: p.y, width: p.size, height: p.size })),
     rooms: ROOMS.map((r) => rect(r)),
+    brethren: BRETHREN,
     table: { w: SIZES.table.w / 100, d: SIZES.table.h / 100, h: VENUE.tableHeight },
     tables: TABLES.map((t) => ({ number: t.number, ...toWorld(t.x, t.y), yaw: (-t.rotation * Math.PI) / 180 })),
     seats: SEATS.map((s) => ({ id: s.id, ...toWorld(s.x, s.y), yaw: chairYaw(s) })),

@@ -12,7 +12,7 @@ const H = VENUE.wallHeight;
 const D2 = HALL.height / 200;
 const stage = toWorld(STAGE.x + STAGE.width / 2, STAGE.y + STAGE.height / 2);
 const [SW, SD] = [STAGE.width / 200, STAGE.height / 200];
-/** комната матери и ребёнка: внутри своя лампа */
+/** братская: внутри своя лампа */
 const nursery = ROOMS.filter((r) => !r.open).map((r) => ({ a: toWorld(r.x, r.y), b: toWorld(r.x + r.width, r.y + r.height) }))[0];
 const booth = ROOMS.filter((r) => r.open).map((r) => ({ a: toWorld(r.x, r.y), b: toWorld(r.x + r.width, r.y + r.height) }))[0];
 const { first, step, count } = LAMPS.rows;
@@ -116,6 +116,8 @@ export type Switches = {
   /** где на стене клавиша: сюда тянется палец */
   keyAt(i: number): THREE.Vector3;
   toggle(i: number): void;
+  /** какие ряды горят: так решил кто-то другой в зале */
+  set(next: boolean[]): void;
   /** включить всё сразу, без перехода */
   reset(): void;
   state(): boolean[];
@@ -171,6 +173,10 @@ export function createSwitches(): Switches {
     keyAt: (i) => new THREE.Vector3(SWITCHES.x - (i - 1) * gap, SWITCHES.y - 0.01, SWITCHES.z - 0.02),
     reset,
     state: () => [...on],
+    set(next) {
+      on.forEach((_, i) => (on[i] = next[i] ?? on[i]));
+      show();
+    },
     toggle(i) {
       on[i] = !on[i];
       show();

@@ -1,7 +1,41 @@
 import { createHash } from "node:crypto";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { E2E } from "./env";
 import { adminLogin, botUpdate, openMiniApp, openSeating, openTab, resetDb, sql, tma } from "./helpers";
+
+/** Кнопки и сообщения прогулки, которые наехали друг на друга или вышли за экран, — на разных телефонах, с шапкой Telegram */
+async function crossed(page: Page) {
+  const size = page.viewportSize()!;
+  const bad: string[] = [];
+  for (const [width, height] of [[844, 390], [740, 360], [667, 375], [568, 320], [390, 664], [360, 640], [320, 568]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate((side) => {
+      document.documentElement.style.setProperty("--tg-content-safe-area-inset-top", "46px");
+      document.documentElement.style.setProperty("--tg-safe-area-inset-left", side);
+      document.documentElement.style.setProperty("--tg-safe-area-inset-right", side);
+    }, width > 800 ? "47px" : "0px");
+    const look = () => page.evaluate(() => {
+      const all = [...document.querySelectorAll<HTMLElement>("button, [role=status], [role=log], [aria-label='Прогулка по залу'] > .group")]
+        .filter((e) => e.checkVisibility({ visibilityProperty: true }) && !e.closest("[inert]") && e.getBoundingClientRect().width)
+        .map((e) => ({ name: e.getAttribute("aria-label") ?? e.textContent ?? "джойстик", r: e.getBoundingClientRect() }));
+      const out = all.filter(({ r }) => r.left < 0 || r.top < 46 || r.right > innerWidth || r.bottom > innerHeight).map((e) => `${e.name} за краем (${[e.r.left, e.r.top, e.r.right, e.r.bottom].map(Math.round)} из ${innerWidth}×${innerHeight})`);
+      all.forEach((a, i) => all.slice(i + 1).forEach((b) => {
+        if (a.r.left < b.r.right && b.r.left < a.r.right && a.r.top < b.r.bottom && b.r.top < a.r.bottom) out.push(`${a.name} × ${b.name}`);
+      }));
+      return all.length < 8 ? [...out, `видно только ${all.length}`] : out;
+    });
+    // без видеокарты новые размеры применяются не сразу: ждём, пока раскладка установится
+    let found = await look();
+    for (let i = 0; i < 12 && found.length; i++) {
+      await page.waitForTimeout(500);
+      found = await look();
+    }
+    bad.push(...found.map((f) => `${width}×${height}: ${f}`));
+  }
+  await page.evaluate(() => document.documentElement.removeAttribute("style"));
+  await page.setViewportSize(size);
+  return bad;
+}
 
 test.beforeEach(async () => {
   await resetDb("OPEN");
@@ -157,21 +191,34 @@ test("по залу можно пройтись и вернуться", async ({
   await page.keyboard.down("KeyA");
   await expect(sit).toBeVisible({ timeout: 20_000 });
   await page.keyboard.up("KeyA");
+  expect(await crossed(page)).toEqual([]);
   await sit.click();
   await expect(page.getByRole("button", { name: "Встать" })).toBeVisible({ timeout: 10_000 });
   await expect(page.getByText("Место этим не занято")).toBeVisible();
   await page.keyboard.press("Space");
   await expect(page.getByRole("button", { name: "Встать" })).toHaveCount(0, { timeout: 10_000 });
   expect(await sql(`SELECT 1 FROM "Booking"`)).toHaveLength(0);
+  // круг действий: всё помещается на любом телефоне
+  const actions = page.getByRole("button", { name: "Действия", exact: true });
+  const wheel = page.getByRole("dialog", { name: "Действия" });
+  await actions.click();
+  await expect(wheel.getByRole("button", { name: "Кольцо: купить за 50 звёзд" })).toBeVisible();
+  expect(await crossed(page)).toEqual([]);
   // молитва заканчивается первым шагом
-  const pray = page.getByRole("button", { name: "Помолиться" });
-  await expect(async () => {
-    await pray.click();
-    await expect(pray).toHaveAttribute("aria-pressed", "true", { timeout: 3000 });
-  }).toPass({ timeout: 20_000 });
+  const amen = page.getByRole("button", { name: "Закончить молитву" });
+  await wheel.getByRole("button", { name: "Помолиться" }).click();
+  await expect(amen).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator("[data-eyes=shut]")).toHaveCount(1); // глаза закрыты
   await page.keyboard.down("KeyW");
-  await expect(pray).toHaveAttribute("aria-pressed", "false", { timeout: 10_000 });
+  await expect(amen).toHaveCount(0, { timeout: 10_000 });
+  await expect(page.locator("[data-eyes=open]")).toHaveCount(1);
   await page.keyboard.up("KeyW");
+  // на коленях — тоже с закрытыми глазами; встают кнопкой «Аминь»
+  await actions.click();
+  await wheel.getByRole("button", { name: "На колени" }).click();
+  await expect(page.locator("[data-eyes=shut]")).toHaveCount(1, { timeout: 10_000 });
+  await amen.click();
+  await expect(page.locator("[data-eyes=open]")).toHaveCount(1, { timeout: 10_000 });
   // сразу вид от первого лица, но можно посмотреть на своего персонажа и сменить его
   const eyes = page.getByRole("button", { name: "Смотреть своими глазами" });
   await expect(eyes).toHaveAttribute("aria-pressed", "true");
@@ -283,18 +330,41 @@ test("общая прогулка: двое видят друг друга, ча
   // своё сообщение: буквы в поле не двигают человека, Enter отправляет
   await chat.click();
   const field = boris.getByRole("textbox", { name: "Сообщение" });
+  expect(await boris.evaluate(() => document.pointerLockElement)).toBeNull(); // мышь свободна
   await field.pressSequentially("Мир вам, wasd ft");
   await field.press("Enter");
   await expect(field).toHaveValue("");
   await expect(boris.getByRole("dialog", { name: "Чат" })).toContainText("Вы: Мир вам, wasd ft");
-  await expect(boris.getByRole("button", { name: "Помолиться" })).toHaveAttribute("aria-pressed", "false");
+  await expect(boris.getByRole("button", { name: "Выйти" })).toBeHidden(); // под окном лишних кнопок нет
   await expect(anna.getByRole("log")).toContainText("Мир вам, wasd ft", { timeout: 20_000 });
-  await field.press("Escape");
+  await boris.getByRole("button", { name: "Закрыть чат" }).click();
   await expect(boris.getByRole("dialog", { name: "Чат" })).toHaveCount(0);
+  expect(await crossed(boris)).toEqual([]);
+  // обнять можно только с согласия: оба стоят у входа, рядом
+  await boris.getByRole("button", { name: "Действия", exact: true }).click();
+  await boris.getByRole("dialog", { name: "Действия" }).getByRole("button", { name: "Обнять" }).click();
+  const invite = anna.getByRole("alertdialog", { name: "Приглашение обняться" });
+  await expect(invite).toBeVisible({ timeout: 20_000 });
+  await invite.getByRole("button", { name: "Обнять" }).click();
+  await expect(invite).toHaveCount(0);
   await boris.getByRole("button", { name: "Выйти" }).click();
   await expect(anna.getByLabel("Людей в зале: 1")).toBeVisible({ timeout: 20_000 });
   await anna.context().close();
   await boris.context().close();
+});
+
+test("вещи за звёзды: счёт, оплата и что куплено", async ({ request }) => {
+  const owned = async () => ((await (await request.get("/api/shop", { headers: tma(301) })).json()) as { owned: number }).owned;
+  expect((await request.get("/api/shop")).status()).toBe(401);
+  expect((await request.post("/api/shop", { data: { item: "crown" }, headers: tma(301) })).status()).toBe(400);
+  expect(await owned()).toBe(0);
+  expect(await (await request.post("/api/shop", { data: { item: "ring" }, headers: tma(301) })).json()).toEqual({ link: "https://t.me/$e2e" });
+  const paid = { update_id: 2, message: { chat: { id: 301, type: "private" }, from: { id: 301 }, successful_payment: { currency: "XTR", total_amount: 50, invoice_payload: "item:ring", telegram_payment_charge_id: "e2e-ring" } } };
+  for (let i = 0; i < 2; i++) expect((await botUpdate(request, paid)).ok()).toBe(true);
+  expect(await owned()).toBe(1);
+  expect(await sql(`SELECT 1 FROM "Purchase"`)).toHaveLength(1);
+  // купленное второй раз не продаётся: вместо счёта сервер напоминает, что вещь уже есть
+  expect(await (await request.post("/api/shop", { data: { item: "ring" }, headers: tma(301) })).json()).toEqual({ owned: 1 });
 });
 
 test("десятина: счёт в звёздах, запись оплаты и общая сумма для организатора", async ({ request }) => {

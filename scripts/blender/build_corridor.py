@@ -213,6 +213,21 @@ icon = mat("icon", 0x33363b)
 small.append(tube("WALLS", "icon", [P(dx, 1.83, Z3 - 0.058), P(dx, 1.83, Z3 - 0.061)], 0.022, 14, icon))
 for x_, y_, w_, h_ in ((0, 1.745, 0.07, 0.1), (-0.046, 1.735, 0.014, 0.1), (0.046, 1.735, 0.014, 0.1), (-0.017, 1.645, 0.026, 0.1), (0.017, 1.645, 0.026, 0.1)):
     small.append(box("WALLS", "icon", w_, h_, 0.003, dx + x_, y_, Z3 - 0.0595, icon))
+# женская дверь — такая же, на боковой стене площадки; на ней фигурка в платье
+wz = Z2 + 1.12
+side = Wall(lambda u, y, q=0.0: P(LOBBY["x1"] - q, y, u), True)
+ws = lambda nm, u, y, w, h_, q, m, bev=0.004: side.slab(small, nm, u - w / 2, u + w / 2, y - h_ / 2, y + h_ / 2, q - 0.015, q + 0.015, m, bev)
+ws("wc_frame", wz, 1.06, 0.96, 2.12, 0.016, plastic)
+ws("wc_leaf", wz, 1.03, 0.8, 2.0, 0.034, mat("wc_leaf", 0xe9ebe8))
+for y, h_ in ((0.42, 0.6), (1.08, 0.56), (1.7, 0.5)):
+    ws("wc_panel", wz, y, 0.62, h_, 0.042, plastic, 0.01)
+ws("wc_handle", wz - 0.33, 1.02, 0.12, 0.02, 0.09, steel)
+on_door = lambda u, y: P(LOBBY["x1"] - 0.0605, y, wz + u)
+small.append(tube("WALLS", "icon", [P(LOBBY["x1"] - 0.058, 1.835, wz), P(LOBBY["x1"] - 0.061, 1.835, wz)], 0.022, 14, icon))
+small.append(flat_to("WALLS", "icon", [on_door(*q) for q in ((-0.024, 1.8), (0.024, 1.8), (0.066, 1.675), (-0.066, 1.675))], icon, lm))
+for k in (-1, 1):  # руки в стороны от платья и ноги из-под подола
+    small.append(flat_to("WALLS", "icon", [on_door(k * u, y) for u, y in ((0.032, 1.798), (0.046, 1.798), (0.074, 1.705), (0.06, 1.7))], icon, lm))
+    small.append(flat_to("WALLS", "icon", [on_door(k * u, y) for u, y in ((0.008, 1.674), (0.03, 1.674), (0.03, 1.595), (0.008, 1.595))], icon, lm))
 shard = [(-3.75, 0.4), (-3.98, 0.42), (-4.1, 0.95), (-4.02, 1.5), (-4.06, 1.92), (-3.82, 1.95), (-3.72, 1.3)]
 small.append(flat_to("WALLS", "shard", [P(x, y, Z3 - 0.012) for x, y in shard], mat("shard", 0xb9c2c6), lm))
 for k in range(8):

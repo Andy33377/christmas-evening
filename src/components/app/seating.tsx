@@ -257,7 +257,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
                 </GlassButton>
               </div>
             ) : walking ? (
-              <div className="fade fixed inset-x-4 top-[calc(var(--safe-top)+10px)] flex items-center gap-2">
+              <div className="fade fixed left-[calc(var(--safe-left)+16px)] right-[calc(var(--safe-right)+16px)] top-[calc(var(--safe-top)+10px)] flex items-center gap-2 group-has-data-window:invisible">
                 <GlassButton aria-label="Сменить персонажа" className="pointer-events-auto w-11 px-0!" onClick={() => setHero(HEROES[(HEROES.indexOf(hero) + 1) % HEROES.length])}>
                   <UserRound size={18} aria-hidden />
                 </GlassButton>
@@ -272,8 +272,8 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
                     <Users size={16} aria-hidden /> {company}
                   </span>
                 )}
-                <GlassButton className={`pointer-events-auto ${company ? "" : "ml-auto"}`} onClick={() => setWalking(false)}>
-                  <X size={17} aria-hidden /> Выйти
+                <GlassButton aria-label="Выйти" className={`pointer-events-auto ${company ? "" : "ml-auto"}`} onClick={() => setWalking(false)}>
+                  <X size={17} aria-hidden /> <span className="max-[359px]:hidden">Выйти</span>
                 </GlassButton>
               </div>
             ) : (

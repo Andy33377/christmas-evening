@@ -45,16 +45,17 @@ export function TitheSheet({ onPaid, onClose }: { onPaid: () => void; onClose: (
     <section
       role="dialog"
       aria-label="Десятина"
+      data-window
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key === "Escape") onClose();
       }}
-      className="fade fixed inset-x-3 top-[calc(var(--safe-top)+8px)] z-30 mx-auto max-w-md space-y-3 rounded-3xl bg-night p-4"
+      className="fade fixed inset-x-3 top-[calc(var(--safe-top)+8px)] z-30 mx-auto max-w-md space-y-3 rounded-3xl bg-night p-4 tiny:p-3"
     >
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="font-display text-[20px] font-medium">{thanks ? "Спасибо!" : "Десятина"}</h2>
-          <p className="mt-0.5 text-[14px] leading-snug text-soft">{thanks ? `Вы положили ${stars(thanks)}.` : "Сколько звёзд Telegram положить? Гости в зале сумму не увидят."}</p>
+          <p className="mt-0.5 text-[14px] tiny:hidden leading-snug text-soft">{thanks ? `Вы положили ${stars(thanks)}.` : "Сколько звёзд Telegram положить? Гости в зале сумму не увидят."}</p>
         </div>
         <button type="button" aria-label="Закрыть" onClick={onClose} className="press grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-ivory/8 text-ivory">
           <X size={20} aria-hidden />
@@ -62,7 +63,7 @@ export function TitheSheet({ onPaid, onClose }: { onPaid: () => void; onClose: (
       </div>
       {!thanks && (
         <form onSubmit={pay} className="space-y-3">
-          <div className="flex gap-2">
+          <div className="flex gap-2 tiny:hidden">
             {TITHE_STARS.quick.map((n) => (
               <button key={n} type="button" aria-pressed={amount === n} onClick={() => setValue(String(n))} className={`press h-10 flex-1 rounded-full text-[15px] font-medium tabular-nums ${amount === n ? "bg-ivory/85 text-night" : "bg-ivory/10 text-ivory"}`}>
                 {n}

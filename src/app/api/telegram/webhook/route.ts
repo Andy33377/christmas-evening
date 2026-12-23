@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { handleBotUpdate } from "@/lib/admin-login";
 import { env } from "@/lib/env";
+import { handleShopPayment } from "@/lib/shop/service";
 import { handlePayment } from "@/lib/tithe/service";
 import { botApi, isValidWebhookSecret } from "@/lib/telegram/bot-api";
 
@@ -13,7 +14,8 @@ export async function POST(req: NextRequest) {
   if (update) {
     // не записали оплату — отвечаем ошибкой, и Telegram пришлёт её снова
     try {
-      if (await handlePayment(update, botApi)) return new Response("ok");
+      // сначала вещи: десятина отказывает всем чужим счетам
+      if ((await handleShopPayment(update, botApi)) || (await handlePayment(update, botApi))) return new Response("ok");
     } catch (e) {
       console.error("[webhook] оплата", e instanceof Error ? e.message : e);
       return new Response("retry", { status: 500 });

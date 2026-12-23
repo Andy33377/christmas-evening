@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { SEATS, TABLES } from "@/lib/hall-layout";
-import { CORRIDOR, LAMPS, SWITCHES, TITHE, toWorld } from "@/lib/venue";
+import { BRETHREN, CORRIDOR, LAMPS, SWITCHES, TITHE, toWorld } from "@/lib/venue";
 import { atSwitches, atTithe, ceilingAt, chairAhead, clearance, floorAt, free, move, openCorridor, sitting, turn, WALK, WALK_START, type Spot } from "@/lib/walk";
 
 const STEP = 0.1;
@@ -23,6 +23,14 @@ function reachable() {
 
 describe("прогулка по залу", () => {
   afterEach(() => openCorridor(false));
+  it("в братскую можно зайти через открытую дверь, но не сквозь стену", () => {
+    const steps = (from: Spot, dx: number, dz: number, count: number) => Array.from({ length: count }).reduce<Spot>((at) => move(at, dx, dz, 0), from);
+    const door = SWITCHES.z - BRETHREN.door.back;
+    const inside = steps({ x: 4.9, z: door }, 0.05, 0, 40);
+    expect(inside.x).toBeGreaterThan(6.2); // прошёл в дверь
+    expect(inside.x).toBeLessThan(6.7); // дальше стол
+    expect(steps({ x: 6.2, z: 5.4 }, 0, 0.02, 30).z).toBeLessThan(5.9); // стена с окнами
+  });
   it("человек ходит с человеческой скоростью", () => {
     expect(WALK.speed).toBeGreaterThan(1);
     expect(WALK.speed).toBeLessThanOrEqual(1.5);
@@ -67,8 +75,9 @@ describe("прогулка по залу", () => {
     expect(atTithe(near[0], Math.atan2(near[0].x - TITHE.x, near[0].z - TITHE.z) + Math.PI)).toBe(false);
     openCorridor(true);
     expect(reachable().some((p) => p.z > TITHE.z + 1.5)).toBe(true);
-    const doorEdge = CORRIDOR.door.x + CORRIDOR.door.w / 2;
-    expect(TITHE.x - TITHE.w / 2 - doorEdge).toBeGreaterThan(0.2);
+    // стоит справа от двери, если смотреть из зала (там x меньше)
+    const doorEdge = CORRIDOR.door.x - CORRIDOR.door.w / 2;
+    expect(doorEdge - (TITHE.x + TITHE.w / 2)).toBeGreaterThan(0.2);
   });
 
   it("сквозь столы, стулья и стены не пройти", () => {

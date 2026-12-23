@@ -22,15 +22,17 @@ describe("hall layout", () => {
     expect(glb.length).toBeLessThan(5_000_000);
   });
 
-  it("у персонажей есть формы кистей: сложенные ладони и указательный палец (иначе: npm run people:hands)", () => {
-    for (const hero of ["a", "b"]) {
-      const glb = readFileSync(`public/models/person_${hero}.glb`);
-      const model = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString()) as { meshes: { name: string; extras?: { targetNames?: string[]; palm?: number; tip?: number[] }; primitives: { targets?: unknown[] }[] }[] };
+  it("у персонажей есть формы кистей: сложенные ладони, указательный палец, хват и закрытые глаза, и место для кольца (иначе: npm run people:hands)", () => {
+    for (const hero of ["a", "b", "c", "d", "e", "f"]) {
+      const glb = readFileSync(`public/models/${hero < "c" ? "person" : "walk"}_${hero}.glb`);
+      const model = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString()) as { meshes: { name: string; extras?: { targetNames?: string[]; palm?: number; tip?: number[]; ring?: { at: number[][]; r: number } }; primitives: { targets?: unknown[] }[] }[] };
       const walk = model.meshes.find((m) => m.name === `walk_${hero}`)!;
-      expect(walk.extras?.targetNames).toEqual(["palm", "point"]);
+      expect(walk.extras?.targetNames).toEqual(["palm", "point", "lids", "grip"]);
       expect(walk.extras?.palm).toBeGreaterThan(0.02);
       expect(walk.extras?.tip).toHaveLength(3);
-      expect(walk.primitives.some((p) => p.targets?.length === 2)).toBe(true);
+      expect(walk.extras?.ring?.at).toHaveLength(4);
+      expect(walk.extras?.ring?.r).toBeLessThan(0.012); // толщина пальца, а не ладони
+      expect(walk.primitives.some((p) => p.targets?.length === 4)).toBe(true);
     }
   });
 

@@ -9,7 +9,7 @@
   walk_<имя>       фигура со скелетом в спокойной стойке, ступни на полу, смотрит в −Z
   sit_<имя>        сидит на стуле из модели зала, подробная
   sit_<имя>_far    то же издалека
-Формы кисти для прогулки (ладони вместе, указательный палец) пишутся в .cache/hands_<имя>.json, в модель их
+Формы для прогулки (ладони вместе, указательный палец, закрытые глаза) пишутся в .cache/hands_<имя>.json, в модель их
 добавляет compress.mts. Обновить только их: npm run people:hands.
 """
 import gzip, io, json, math, os, struct, sys, time
@@ -29,10 +29,10 @@ log = lambda m: print(f"[{time.time() - t0:5.1f}s] {m}", flush=True)
 PEOPLE = {
     "a": dict(sex="male", tall=0.48, skin="young_caucasian_male", tone=(226, 178, 150), hair="short01", color=(62, 46, 36), outfit="male_casualsuit02", knit="wine", trousers=(40, 46, 62), shoes="shoes04", brow="008", face={"head/head-oval": 0.5, "nose/nose-scale-horiz-decr": 0.4, "chin/chin-width-decr": 0.2}, eyes="brown", look=20, hands="clasp", beard=0.16, walk=True),
     "b": dict(sex="female", tall=0.5, skin="young_caucasian_female", tone=(238, 197, 174), hair="long01", color=(66, 45, 35), outfit="male_casualsuit02", knit="cream", skirt=(104, 34, 42), shoes="shoes03", brow="011", face={"head/head-oval": 0.7, "chin/chin-width-decr": 0.5, "nose/nose-scale-horiz-decr": 0.5, "nose/nose-point-up": 0.3, "mouth/mouth-lowerlip-volume-incr": 0.2}, eyes="brown", look=-22, hands="knees", walk=True),
-    "c": dict(sex="male", tall=0.5, skin="young_caucasian_male2", tone=(230, 184, 158), hair="short04", color=(104, 78, 56), outfit="male_casualsuit02", knit="grey", trousers=(46, 48, 58), shoes="shoes04", brow="012", face={"head/head-oval": 0.4, "nose/nose-hump-decr": 0.4, "nose/nose-scale-horiz-decr": 0.3}, eyes="grey", look=-30, hands="one", beard=0.08),
-    "d": dict(sex="female", tall=0.55, skin="young_caucasian_female2", tone=(236, 192, 168), hair="toigo_curled_under_bob", color=(96, 66, 46), outfit="male_casualsuit02", knit="fir", skirt=(60, 56, 60), shoes="shoes03", brow="010", face={"head/head-oval": 0.4, "chin/chin-width-decr": 0.5, "nose/nose-scale-horiz-decr": 0.5, "nose/nose-scale-vert-decr": 0.3}, eyes="brownlight", look=26, hands="clasp"),
-    "e": dict(sex="male", tall=0.52, skin="young_caucasian_male", tone=(226, 180, 152), hair="short02", color=(38, 31, 28), outfit="male_casualsuit05", shoes="shoes01", brow="004", face={"head/head-oval": 0.3, "nose/nose-scale-horiz-decr": 0.2}, eyes="darkbrown", look=10, hands="one", beard=0.85),
-    "f": dict(sex="female", tall=0.56, skin="young_caucasian_female", tone=(240, 200, 178), hair="ponytail01", color=(134, 98, 66), outfit="male_casualsuit02", knit="blue", skirt=(44, 54, 78), shoes="shoes03", brow="011", face={"head/head-oval": 0.6, "chin/chin-width-decr": 0.4, "nose/nose-point-up": 0.4, "nose/nose-scale-horiz-decr": 0.5}, eyes="blue", look=-12, hands="knees"),
+    "c": dict(sex="male", tall=0.5, skin="young_caucasian_male2", tone=(230, 184, 158), hair="short04", color=(104, 78, 56), outfit="male_casualsuit02", knit="grey", trousers=(46, 48, 58), shoes="shoes04", brow="012", face={"head/head-oval": 0.4, "nose/nose-hump-decr": 0.4, "nose/nose-scale-horiz-decr": 0.3}, eyes="grey", look=-30, hands="one", beard=0.08, walk=True, apart=True),
+    "d": dict(sex="female", tall=0.55, skin="young_caucasian_female2", tone=(236, 192, 168), hair="toigo_curled_under_bob", color=(96, 66, 46), outfit="male_casualsuit02", knit="fir", skirt=(60, 56, 60), shoes="shoes03", brow="010", face={"head/head-oval": 0.4, "chin/chin-width-decr": 0.5, "nose/nose-scale-horiz-decr": 0.5, "nose/nose-scale-vert-decr": 0.3}, eyes="brownlight", look=26, hands="clasp", walk=True, apart=True),
+    "e": dict(sex="male", tall=0.52, skin="young_caucasian_male", tone=(226, 180, 152), hair="short02", color=(38, 31, 28), outfit="male_casualsuit05", shoes="shoes01", brow="004", face={"head/head-oval": 0.3, "nose/nose-scale-horiz-decr": 0.2}, eyes="darkbrown", look=10, hands="one", beard=0.85, walk=True, apart=True),
+    "f": dict(sex="female", tall=0.56, skin="young_caucasian_female", tone=(240, 200, 178), hair="ponytail01", color=(134, 98, 66), outfit="male_casualsuit02", knit="blue", skirt=(44, 54, 78), shoes="shoes03", brow="011", face={"head/head-oval": 0.6, "chin/chin-width-decr": 0.4, "nose/nose-point-up": 0.4, "nose/nose-scale-horiz-decr": 0.5}, eyes="blue", look=-12, hands="knees", walk=True, apart=True),
 }
 # одежда скромная: у девушек свитер и юбка почти до пола, у парней рубашка или свитер и брюки; коротких и открытых вещей нет
 # у всех чуть полнее щёки и крупнее глаза: у заготовок впалые лица
@@ -840,14 +840,16 @@ class Glb:
             f.write(struct.pack("<4sII", b"glTF", 2, 28 + len(h) + len(self.bin)) + struct.pack("<I4s", len(h), b"JSON") + h + struct.pack("<I4s", len(self.bin), b"BIN\0") + self.bin)
 
 
-def hand_shapes(rig, v):
-    """Две формы кисти относительно спокойной: прямые сомкнутые пальцы и вытянутый указательный. Точки — от запястья, в метрах."""
+def hand_shapes(rig, v, shut):
+    """shut — та же фигура с опущенными веками. Три формы кисти относительно спокойной: прямые сомкнутые пальцы, вытянутый указательный и хват, когда человек держит вещь. Точки — от запястья, в метрах."""
     body = np.arange(13380)
     faces = BASE.a["faceVerts"].reshape(-1, 4).astype(np.int64)
     aims, spins = pose(rig, "stand")
     calm = solve(rig, "stand")
     wrist = {s: rig.o[f"wrist.{s}"].copy() for s in "LR"}
     turned = {s: rig.R[f"wrist.{s}"].copy() for s in "LR"}
+    head = rig.o["head"].copy()
+    calm_R, calm_o = calm
 
     def bent(shape):
         a, q = dict(aims), {b: w for b, w in spins.items() if not b.startswith("finger")}
@@ -858,12 +860,15 @@ def hand_shapes(rig, v):
             for f in range(2, 6):
                 straight = long + across * (0.05 * (3.4 - f))  # пальцы сходятся к кончикам
                 for n in (1, 2, 3):
-                    if shape == "palm" or f == 2:
+                    if shape == "palm" or (shape == "point" and f == 2):
                         a[f"finger{f}-{n}.{s}"] = straight
                     else:
-                        q[f"finger{f}-{n}.{s}"] = [(across, k * (70 if n < 3 else 45))]
+                        q[f"finger{f}-{n}.{s}"] = [(across, k * (({1: 62, 2: 78, 3: 35}[n]) if shape == "grip" else 70 if n < 3 else 45))]
             if shape == "palm":  # большой палец лежит вдоль указательного
                 a[f"finger1-2.{s}"] = a[f"finger1-3.{s}"] = long - across * 0.1
+            if shape == "grip":  # большой ложится поверх согнутых
+                inward = k * np.cross(across, long)
+                a[f"finger1-2.{s}"], a[f"finger1-3.{s}"] = long * 0.8 + inward * 0.55, long * 0.55 + inward * 0.35 + across * 0.75
         return rig.solve(a, q)
 
     def placed(solved):
@@ -880,13 +885,44 @@ def hand_shapes(rig, v):
         return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
 
     base = placed(calm)
-    shapes = {q: placed(bent(q)) for q in ("palm", "point")}
+    shapes = {q: placed(bent(q)) for q in ("palm", "point", "grip")}
     away, out = np.array([-0.1, 0.1, -0.1]), {}
     mine = SLIM_OF[WEIGHTS[body].argmax(1)]
     for s in "LR":
         at = np.flatnonzero(mine == SLIM.index(f"wrist.{s}"))
         n0 = normals(base)[at]
         out[s] = dict(at=((base[at] - wrist[s]) * away).round(5).ravel().tolist(), **{q: dict(move=((c[at] - base[at]) * away).round(5).ravel().tolist(), turn=((normals(c)[at] - n0) * np.sign(away)).round(3).ravel().tolist()) for q, c in shapes.items()})
+    # веки: точки лица вокруг глаз, от кости головы
+    closed = np.einsum("vb,bij,vj->vi", WEIGHTS[body], calm_R, shut[body], optimize=True) + WEIGHTS[body] @ calm_o
+    pull = np.linalg.norm(closed - base, axis=1)
+    lids = np.flatnonzero(pull > 0.002)
+    near = np.flatnonzero((np.abs(base[:, None] - base[lids][None]).max(2).min(1) < 0.12))
+    move = (closed[near] - base[near]) * away
+    turn_ = (normals(closed)[near] - normals(base)[near]) * np.sign(away)
+    out["head"] = dict(at=((base[near] - head) * away).round(5).ravel().tolist(), lids=dict(move=move.round(5).ravel().tolist(), turn=turn_.round(3).ravel().tolist()))
+    # где надевают кольцо: на нижней фаланге безымянного пальца правой руки, ближе к суставу. Центр и толщина — по окружности,
+    # вписанной в кожу пальца: сама кость идёт не по его середине. Место и направление — для каждой формы кисти
+    skin = np.flatnonzero(WEIGHTS[body].argmax(1) == ORDER.index("finger4-1.R"))
+    bone = ORDER.index("finger4-1.R")
+    ring, belt = dict(at=[]), None
+    for solved in (calm, *(bent(q) for q in ("palm", "point", "grip"))):
+        low, high = (solved[0][bone] @ rig.head[f"finger4-{n}.R"] + solved[1][bone] for n in (1, 2))
+        long = np.linalg.norm(high - low)
+        along = (high - low) / long
+        rel = placed(solved)[skin] - low
+        t = rel @ along
+        if belt is None:
+            belt = (t > long * 0.5) & (t < long * 0.9)
+        e1 = np.cross(along, [0, 0, 1.0])
+        e1 /= np.linalg.norm(e1)
+        e2 = np.cross(along, e1)
+        q = np.stack([rel[belt] @ e1, rel[belt] @ e2], 1)
+        fit = np.linalg.lstsq(np.column_stack([2 * q, np.ones(len(q))]), (q * q).sum(1), rcond=None)[0]
+        mid = low + along * t[belt].mean() + e1 * fit[0] + e2 * fit[1]
+        ring["at"].append(np.concatenate([(mid - wrist["R"]) * away, along * np.sign(away)]).round(5).tolist())
+        ring.setdefault("r", round(float(np.percentile(np.linalg.norm(q - fit[:2], axis=1), 85)) * 0.1, 5))
+    log(f"  кольцо: радиус {ring['r'] * 1000:.1f} мм, точек в поясе {belt.sum()}")
+    out["ring"] = ring
     return out
 
 
@@ -900,9 +936,11 @@ for i, (name, p) in enumerate(PEOPLE.items()):
         os.makedirs(os.path.join(ROOT, ".cache"), exist_ok=True)
         v = shaped(p)
         with open(os.path.join(ROOT, ".cache", f"hands_{name}.json"), "w") as f:
-            json.dump(hand_shapes(Rig(v), v), f)
+            shut = shaped({**p, "face": {**p.get("face", {}), MIMIC + "eye-left-closure": 1, MIMIC + "eye-right-closure": 1}})
+            json.dump(hand_shapes(Rig(v), v, shut), f)
     if "--hands" in sys.argv:
         continue
+    out = os.environ.get("PEOPLE_OUT") or os.path.join(ROOT, "public", "models")
     glb = Glb()
     v, res, atlas = character(p)
     material = glb.material(name, atlas)
@@ -930,14 +968,23 @@ for i, (name, p) in enumerate(PEOPLE.items()):
 
     placed.best = 9
     if p.get("walk"):
+        # у гостей, ставших персонажами прогулки, фигура лежит в своём файле: тем, кто только смотрит зал, она не нужна
+        file, mat = (Glb(), None) if p.get("apart") else (glb, material)
+        mat = mat or file.material(name, atlas)
         put, joints = placed("stand", 0)
         co, nr, uv, w, tri, solid, clear = mesh_of(res, put, "walk")
-        glb.mesh(f"walk_{name}", co, nr, uv, shade(co, nr, solid, False, clear), tri, material, glb.skin(name, joints), w)
+        file.mesh(f"walk_{name}", co, nr, uv, shade(co, nr, solid, False, clear), tri, mat, file.skin(name, joints), w)
+        if p.get("apart"):
+            path = os.path.join(out, f"walk_{name}.glb")
+            file.save(path)
+            log(f"{path}: {os.path.getsize(path) / 1e6:.2f} МБ")
+            if "--walk" in sys.argv:  # сидящих гостей не трогаем
+                continue
     put, joints = placed("sit", p["look"])
     for detail_ in ("near", "far"):
         co, nr, uv, w, tri, solid, clear = mesh_of(res, put, detail_)
         glb.mesh(f"sit_{name}" + ("_far" if detail_ == "far" else ""), co, nr, uv, shade(co, nr, solid, True, clear), tri, material)
     log(f"{name}: рост {(v[:13380, 1].max() - v[:13380, 1].min()) / 10:.2f} м, ступни сидя на {put(res[1][1], res[1][2])[:, 1].min():.3f} м")
-    out = os.path.join(os.environ.get("PEOPLE_OUT") or os.path.join(ROOT, "public", "models"), f"person_{name}.glb")
-    glb.save(out)
-    log(f"{out}: {os.path.getsize(out) / 1e6:.2f} МБ")
+    path = os.path.join(out, f"person_{name}.glb")
+    glb.save(path)
+    log(f"{path}: {os.path.getsize(path) / 1e6:.2f} МБ")

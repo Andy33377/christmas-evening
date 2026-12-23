@@ -1,9 +1,10 @@
 import * as THREE from "three";
+import { HALL } from "@/lib/hall-layout";
 import { TITHE } from "@/lib/venue";
 import { footShadow } from "./hall-scene";
 import { dimmable } from "./lamps";
 
-/** Ящик для десятины у двери зала: тумба, короб со щелью и латунная табличка. Положили звёзды — в щель падает звезда. */
+/** Ящик для десятины у двери зала: тумба, короб со щелью и латунная табличка, над ним на стене стих. Положили звёзды — в щель падает звезда. */
 export type TitheBox = {
   group: THREE.Group;
   /** область нажатия, чуть больше ящика */
@@ -19,28 +20,42 @@ export type TitheBox = {
 };
 
 const FALL_MS = 900;
+/** Середина таблички со стихом над полом, м */
+const VERSE_Y = 1.56;
 
-function plate(): THREE.CanvasTexture {
+/** Табличка: буквы шрифтом заголовков */
+function plate(w: number, h: number, colors: [string, string, string], lines: { text: string; y: number; px: number; italic?: boolean }[]): THREE.CanvasTexture {
   const c = document.createElement("canvas");
-  [c.width, c.height] = [512, 160];
+  [c.width, c.height] = [w, h];
   const ctx = c.getContext("2d")!;
-  const shine = ctx.createLinearGradient(0, 0, 512, 160);
-  shine.addColorStop(0, "#c9a765");
-  shine.addColorStop(0.45, "#ecd6a0");
-  shine.addColorStop(1, "#b48e4c");
-  ctx.fillStyle = shine;
-  ctx.fillRect(0, 0, 512, 160);
-  ctx.strokeStyle = "rgba(70,46,14,.55)";
-  ctx.lineWidth = 5;
-  ctx.strokeRect(14, 14, 484, 132);
-  ctx.fillStyle = "#3a2812";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.font = "600 76px Georgia, 'Times New Roman', serif";
-  ctx.fillText("Десятина", 256, 84);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
+  const font = (l: (typeof lines)[number]) => `${l.italic ? "italic 500" : "600"} ${l.px}px "Literata Variable", Georgia, "Times New Roman", serif`;
+  const draw = () => {
+    const shine = ctx.createLinearGradient(0, 0, w, h);
+    colors.forEach((color, i) => shine.addColorStop(i * 0.5, color));
+    ctx.fillStyle = shine;
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = "rgba(90,60,20,.6)";
+    ctx.lineWidth = h / 60;
+    ctx.strokeRect(h * 0.06, h * 0.06, w - h * 0.12, h * 0.88);
+    ctx.fillStyle = "#2b1c0b";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const l of lines) {
+      ctx.font = font(l);
+      // тонкие штрихи издалека пропадают, поэтому буквы чуть толще
+      ctx.strokeStyle = "#2b1c0b";
+      ctx.lineWidth = l.px * 0.03;
+      ctx.strokeText(l.text, w / 2, l.y, w * 0.86);
+      ctx.fillText(l.text, w / 2, l.y, w * 0.86);
+    }
+    t.needsUpdate = true;
+  };
+  draw();
+  // шрифт мог ещё не загрузиться: тогда буквы встанут запасным, а потом перерисуются
+  Promise.all(lines.map((l) => document.fonts.load(font(l), l.text))).then(draw, () => {});
   return t;
 }
 
@@ -63,7 +78,18 @@ export function createTitheBox(): TitheBox {
   const dark = dimmable(new THREE.MeshStandardMaterial({ color: 0x6d4223, roughness: 0.6 }));
   const brass = dimmable(new THREE.MeshStandardMaterial({ color: 0xd9b56a, emissive: 0x3a2a10, roughness: 0.35 }));
   const hole = new THREE.MeshBasicMaterial({ color: 0x0c0805 });
-  const face = dimmable(new THREE.MeshStandardMaterial({ map: plate(), roughness: 0.4 }));
+  const face = dimmable(new THREE.MeshStandardMaterial({ map: plate(640, 224, ["#c9a765", "#ecd6a0", "#b48e4c"], [{ text: "Десятина", y: 118, px: 120 }]), roughness: 0.4 }));
+  const verse = dimmable(
+    new THREE.MeshStandardMaterial({
+      map: plate(1280, 704, ["#f4ead2", "#fbf5e6", "#efe2c4"], [
+        { text: "Доброохотно", y: 160, px: 150 },
+        { text: "дающего", y: 312, px: 150 },
+        { text: "любит Бог", y: 464, px: 150 },
+        { text: "2 Коринфянам 9:7", y: 600, px: 68, italic: true },
+      ]),
+      roughness: 0.7,
+    }),
+  );
   const slab = (x: number, y: number, z: number, m: THREE.Material, px = 0, py = 0, pz = 0) => {
     const g = new THREE.BoxGeometry(x, y, z);
     // волокна вдоль высоты, размер рисунка один на всех деталях
@@ -91,9 +117,15 @@ export function createTitheBox(): TitheBox {
   const front = (d - 0.07) / 2 + 0.006;
   slab(0.03, 0.26, 0.014, brass, 0, top * 0.55, front);
   slab(0.15, 0.03, 0.014, brass, 0, top * 0.55 + 0.05, front);
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.081), face);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.31, 0.1085), face);
   sign.position.set(0, top + 0.165, (d - 0.02) / 2 + 0.003);
   group.add(sign);
+  // стих на стене над ящиком, в деревянной рамке, на высоте глаз
+  const wall = TITHE.z - HALL.height / 200;
+  slab(0.7, 0.4, 0.02, dark, 0, VERSE_Y, wall + 0.012);
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.352), verse);
+  board.position.set(0, VERSE_Y, wall + 0.0235);
+  group.add(board);
   const shadow = footShadow();
   shadow.scale.set(w * 1.9, 1, d * 2.1);
   shadow.position.y = 0.004;
@@ -135,8 +167,9 @@ export function createTitheBox(): TitheBox {
     dispose() {
       group.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
       face.map?.dispose();
+      verse.map?.dispose();
       (shadow.material as THREE.MeshBasicMaterial).map?.dispose();
-      for (const m of [wood, dark, brass, hole, face, gift.material, shadow.material]) (m as THREE.Material).dispose();
+      for (const m of [wood, dark, brass, hole, face, verse, gift.material, shadow.material]) (m as THREE.Material).dispose();
     },
   };
 }

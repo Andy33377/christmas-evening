@@ -13,7 +13,7 @@ const who = (l: ChatLine) => (l.mine ? "Вы" : l.name || "Гость");
 /** Последние сообщения поверх зала: появляются и сами гаснут, ходить не мешают */
 export function ChatFeed({ lines }: { lines: ChatLine[] }) {
   return (
-    <ul role="log" aria-label="Сообщения в зале" className="pointer-events-none absolute bottom-[calc(var(--safe-bottom)+152px)] left-4 z-10 flex max-w-[min(300px,60vw)] flex-col items-start gap-1.5">
+    <ul role="log" aria-label="Сообщения в зале" className="pointer-events-none absolute bottom-[calc(var(--safe-bottom)+152px)] left-[calc(var(--safe-left)+16px)] z-10 flex max-w-[min(300px,calc(100vw-190px))] flex-col items-start gap-1.5 short:bottom-[calc(var(--safe-bottom)+16px)] short:left-[calc(var(--safe-left)+156px)] short:max-w-[min(300px,calc(100vw-var(--safe-left)-var(--safe-right)-330px))] short:*:nth-last-[n+3]:hidden">
       {lines.slice(-FEED).map((l) => (
         <li key={l.id} className="chat-line rounded-2xl bg-night/75 px-3 py-1.5 text-[14px] leading-snug text-ivory wrap-anywhere">
           <span className="text-ivory/65">{who(l)}: </span>
@@ -56,6 +56,7 @@ export function ChatPanel({ lines, typing, onSay, onClose }: { lines: ChatLine[]
     <section
       role="dialog"
       aria-label="Чат"
+      data-window
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key === "Escape") onClose();
@@ -63,7 +64,7 @@ export function ChatPanel({ lines, typing, onSay, onClose }: { lines: ChatLine[]
       className="fade fixed inset-x-3 top-[calc(var(--safe-top)+8px)] z-30 mx-auto max-w-lg space-y-2 rounded-3xl bg-night p-3"
     >
       {lines.length > 0 && (
-        <ul ref={log} aria-label="История" className="max-h-[22dvh] space-y-1 overflow-y-auto overscroll-contain px-1 text-[14px] leading-snug text-ivory wrap-anywhere">
+        <ul ref={log} aria-label="История" className="max-h-[30dvh] space-y-1 short:max-h-[24dvh] tiny:hidden overflow-y-auto overscroll-contain px-1 text-[14px] leading-snug text-ivory wrap-anywhere">
           {lines.map((l) => (
             <li key={l.id}>
               <span className="text-soft">{who(l)}: </span>
@@ -91,13 +92,13 @@ export function ChatPanel({ lines, typing, onSay, onClose }: { lines: ChatLine[]
             </button>
           </form>
         ) : (
-          <p className="flex-1 px-1 text-[14px] text-soft">Скажите что-нибудь всем в зале</p>
+          <p className="flex-1 px-1 text-[13px] leading-snug text-soft">Пока только готовые фразы: свои сообщения появятся после обновления сервера прогулки</p>
         )}
         <button type="button" aria-label="Закрыть чат" onClick={onClose} className="press grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-ivory/8 text-ivory">
           <X size={20} aria-hidden />
         </button>
       </div>
-      <div role="group" aria-label="Готовые фразы" className="-mx-3 flex gap-2 overflow-x-auto px-3 [scrollbar-width:none]">
+      <div role="group" aria-label="Готовые фразы" className="flex flex-wrap gap-2 tiny:hidden">
         {PHRASES.map((p, i) => (
           <button
             key={p}
@@ -108,7 +109,7 @@ export function ChatPanel({ lines, typing, onSay, onClose }: { lines: ChatLine[]
               onSay(i);
               onClose();
             }}
-            className="press h-10 shrink-0 rounded-full bg-ivory/10 px-3.5 text-[14px] font-medium text-ivory"
+            className="press h-9 rounded-full bg-ivory/10 px-3 text-[14px] font-medium text-ivory"
           >
             {p}
           </button>

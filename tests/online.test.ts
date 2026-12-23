@@ -8,7 +8,7 @@ import { Track } from "@/lib/online/track";
 import { cleanText, readTicket, startRelay } from "../server/online/relay.mjs";
 
 const SECRET = "s".repeat(40);
-const STAND: Pose = { x: 0, z: 0, feet: 0, yaw: 0, sit: 0, low: 0, pray: 0, hold: 0, air: false, seat: -1, out: 0 };
+const STAND: Pose = { x: 0, z: 0, feet: 0, yaw: 0, sit: 0, low: 0, pray: 0, hold: 0, kneel: 0, air: false, seat: -1, out: 0 };
 
 describe("пропуск", () => {
   const ticket = createTicket({ id: 77001122, name: "Анна К.", sees: true }, SECRET);
@@ -35,7 +35,10 @@ describe("движение других людей", () => {
     const p: Pose = { ...STAND, x: -4.27, z: 6.5, feet: 0.6, yaw: 1.5, sit: 1, pray: 1, seat: 155, out: 0.48 };
     const { at, pose } = unpack(pack(1234.4, p));
     expect(at).toBe(1234);
-    expect(pose).toMatchObject({ x: -4.27, z: 6.5, sit: 1, low: 0, pray: 1, air: false, seat: 155, out: 0.48 });
+    expect(pose).toMatchObject({ x: -4.27, z: 6.5, sit: 1, low: 0, pray: 1, kneel: 0, air: false, seat: 155, out: 0.48 });
+    for (const [kneel, air] of [[1, false], [0.5, true], [0, true]] as const) expect(unpack(pack(0, { ...STAND, pray: 1, kneel, air })).pose).toMatchObject({ pray: 1, kneel, air });
+    // сервер (и старый тоже) принимает позу не длиннее пяти цифр
+    expect(pack(0, { ...STAND, sit: 1, low: 1, pray: 1, hold: 1, kneel: 1, air: true })[5]).toBeLessThanOrEqual(99999);
   });
   it("идёт ровно, даже когда сообщения приходят рывками", () => {
     const t = new Track();
@@ -52,6 +55,23 @@ describe("движение других людей", () => {
     const steps = xs.slice(20).map((x, i) => x - xs[19 + i]);
     // шаг за кадр 2,08 см; разброс в 2 мм глазу не виден
     for (const s of steps) expect(Math.abs(s / (0.13 * 0.16) - 1)).toBeLessThan(0.1);
+  });
+  it("мобильная сеть с задержками до 0,3 с: человек не замирает и не прыгает", () => {
+    const t = new Track();
+    const late = [0, 250, 40, 300, 10, 220, 0, 280, 30, 90];
+    let last = 0;
+    // по одному соединению сообщения приходят по порядку
+    const inbox = Array.from({ length: 90 }, (_, i) => ({ sent: i * 100, now: (last = Math.max(last, 5000 + i * 100 + late[i % late.length])), pose: { ...STAND, x: i * 0.13 } }));
+    const xs: number[] = [];
+    for (let now = 5000; now < 13_500; now += 16) {
+      while (inbox.length && inbox[0].now <= now) {
+        const m = inbox.shift()!;
+        t.push(m.sent, m.pose, m.now);
+      }
+      xs.push(t.at(now)!.pose.x);
+    }
+    // после четырёх секунд запас подобран
+    for (let i = 250; i < xs.length; i++) expect(Math.abs((xs[i] - xs[i - 1]) / (0.13 * 0.16) - 1)).toBeLessThan(0.15);
   });
   it("после долгой паузы трогается с места, а не ползёт; далёкий скачок — сразу", () => {
     const t = new Track();
@@ -92,6 +112,13 @@ describe("подбор чёткости", () => {
     expect(run(createPace(2), () => 16.7)).toBe(2);
     expect(run(createPace(2), (d) => 8 * d * d)).toBe(1.5);
   });
+  it("кадры идут кратно 16,7 мс: один шаг ничего не меняет, но плавность всё равно находится", () => {
+    const screen = (cost: number) => Math.ceil(cost / 16.7) * 16.7;
+    // видеочипу нужно 30 мс на полной чёткости: ровно при 1,75 кадр снова помещается в 16,7 мс
+    expect(run(createPace(2.5), (d) => screen(30 * (d / 2.5) ** 2))).toBe(1.75);
+    expect(run(createPace(2.5), (d) => screen(40 * (d / 2.5) ** 2))).toBe(1.5);
+    expect(run(createPace(2.5), () => 33.4)).toBe(2.5);
+  });
   it("снижение не помогло (энергосбережение) — возвращаем чёткость", () => expect(run(createPace(2), () => 33.3)).toBe(2));
   it("безнадёжно медленно — сообщает", () => expect(run(createPace(2), () => 200)).toBe("slow"));
 });
@@ -101,14 +128,14 @@ describe("сервер прогулки", () => {
   beforeAll(async () => void (relay = await startRelay({ secret: SECRET, port: 0 })));
   afterAll(() => relay.close());
 
-  const join = async (id: number, name = "", sees = false) => {
+  const join = async (id: number, name = "", sees = false, owns = 0) => {
     const ws = new WebSocket(`ws://127.0.0.1:${relay.port}`);
     const got: FromRelay[] = [];
     let code = 0;
     ws.on("message", (d) => got.push(JSON.parse(d.toString())));
     ws.on("close", (c) => (code = c));
     await new Promise((r) => ws.once("open", r));
-    ws.send(JSON.stringify(["t", createTicket({ id, name, sees }, SECRET), "a"]));
+    ws.send(JSON.stringify(["t", createTicket({ id, name, sees, owns }, SECRET), "a"]));
     await expect.poll(() => got.some((m) => m.hi)).toBe(true);
     return { ws, got, say: (m: unknown) => ws.send(JSON.stringify(m)), code: () => code };
   };
@@ -154,10 +181,12 @@ describe("сервер прогулки", () => {
   it("чат: сообщение доходит до остальных чистым, слишком частые не проходят", async () => {
     const a = await join(11);
     const b = await join(12);
-    expect(a.got.find((m) => m.hi)!.v).toBe(2);
+    expect(a.got.find((m) => m.hi)!.v).toBe(4);
     for (const bad of ["", "  \n ", "\u200b\u202e", 5, null, { a: 1 }]) a.say(["m", bad]);
     a.say(["m", " Всем\n\u202e привет! "]);
     await expect.poll(() => b.got.find((m) => m.m)?.m).toEqual([a.got.find((m) => m.hi)!.hi, "Всем привет!"]);
+    a.say(["m", "ну ты бля даёшь"]); // брань сервер не передаёт
+    await expect.poll(() => b.got.filter((m) => m.m).at(-1)!.m![1]).toBe("ну ты *** даёшь");
     for (let i = 0; i < 30; i++) a.say(["m", `спам ${i}`]);
     a.say(["p", 0]);
     await expect.poll(() => b.got.some((m) => m.p)).toBe(true);
@@ -165,6 +194,79 @@ describe("сервер прогулки", () => {
     expect(a.got.some((m) => m.m)).toBe(false); // себя не слышит
     a.ws.close();
     b.ws.close();
+  });
+
+  it("вещи: надеть можно только купленное, видят все — и кто вошёл позже", async () => {
+    const a = await join(31, "", false, 5);
+    const b = await join(32);
+    const me = a.got.find((m) => m.hi)!.hi!;
+    a.say(["w", 7]);
+    await expect.poll(() => b.got.find((m) => m.w)?.w).toEqual([me, 5]);
+    b.say(["w", 7]); // ничего не покупал
+    await expect.poll(() => a.got.find((m) => m.w)?.w?.[1]).toBe(0);
+    for (const bad of [["w", "1"], ["w"], ["w", -1.5]]) a.say(bad);
+    const c = await join(33);
+    expect(c.got.find((m) => m.hi)!.all!.find(([id]) => id === me)![4]).toBe(5);
+    a.say(["h", "f"]);
+    await expect.poll(() => b.got.find((m) => m.h)?.h).toEqual([me, "f"]);
+    for (const p of [a, b, c]) p.ws.close();
+  });
+
+  it("обнять можно только с согласия: приглашение видит один человек, объятие — все", async () => {
+    const [a, b, c] = [await join(41), await join(42), await join(43)];
+    const id = (p: typeof a) => p.got.find((m) => m.hi)!.hi!;
+    b.say(["a", "yes", id(a)]); // никто не звал
+    a.say(["a", "ask", id(a)]); // себя
+    a.say(["a", "ask", 9999]);
+    a.say(["a", "ask", id(b)]);
+    await expect.poll(() => b.got.find((m) => m.a)?.a).toEqual([id(a), "ask", id(b)]);
+    c.say(["a", "yes", id(a)]); // звали не его
+    b.say(["a", "yes", id(a)]);
+    for (const p of [a, b, c]) await expect.poll(() => p.got.some((m) => m.a?.[1] === "hug")).toBe(true);
+    expect(c.got.filter((m) => m.a).map((m) => m.a)).toEqual([[id(b), "hug", id(a)]]);
+    b.say(["a", "yes", id(a)]); // согласие действует один раз
+    for (let i = 0; i < 20; i++) a.say(["a", "ask", id(c)]);
+    a.say(["p", 0]);
+    await expect.poll(() => c.got.some((m) => m.p)).toBe(true);
+    expect(c.got.filter((m) => m.a?.[1] === "ask").length).toBeLessThanOrEqual(5);
+    expect(a.got.filter((m) => m.a?.[1] === "hug")).toHaveLength(1);
+    for (const p of [a, b, c]) p.ws.close();
+  });
+
+  it("издалека не обнять, даже если второй согласился", async () => {
+    const [a, b] = [await join(51), await join(52)];
+    const id = (p: typeof a) => p.got.find((m) => m.hi)!.hi!;
+    a.say(["s", [1, 0, 0, 0, 0, 0, -1, 0]]);
+    b.say(["s", [1, 900, 0, 0, 0, 0, -1, 0]]);
+    a.say(["a", "ask", id(b)]);
+    await expect.poll(() => b.got.some((m) => m.a)).toBe(true);
+    b.say(["a", "yes", id(a)]);
+    b.say(["p", 0]);
+    await expect.poll(() => a.got.some((m) => m.p)).toBe(true);
+    expect(a.got.some((m) => m.a)).toBe(false);
+    for (const p of [a, b]) p.ws.close();
+  });
+
+  it("свет один на всех: виден каждому, новичку тоже; все ушли — снова горит", async () => {
+    const a = await join(21);
+    const b = await join(22);
+    expect(a.got.find((m) => m.hi)!.l).toEqual([1, 1, 1]);
+    for (const bad of [["l", 3, 0], ["l", -1, 0], ["l", 0, 2], ["l", "0", 0], ["l"]]) a.say(bad);
+    a.say(["l", 1, 0]);
+    for (const p of [a, b]) await expect.poll(() => p.got.filter((m) => m.l && !m.hi).map((m) => m.l)).toEqual([[1, 0, 1]]);
+    const c = await join(23);
+    expect(c.got.find((m) => m.hi)!.l).toEqual([1, 0, 1]);
+    // щёлкают без остановки: лишнее не проходит, но у всех одинаково
+    for (let i = 0; i < 30; i++) a.say(["l", 2, i % 2]);
+    a.say(["p", 0]);
+    await expect.poll(() => b.got.some((m) => m.p)).toBe(true);
+    const last = (p: typeof a) => p.got.filter((m) => m.l).at(-1)!.l;
+    expect(last(a)).toEqual(last(b));
+    for (const p of [a, b, c]) p.ws.close();
+    await new Promise((r) => setTimeout(r, 100));
+    const d = await join(24);
+    expect(d.got.find((m) => m.hi)!.l).toEqual([1, 1, 1]);
+    d.ws.close();
   });
 
   it("самое длинное сообщение проходит целиком, даже из одних эмодзи", async () => {

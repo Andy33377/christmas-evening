@@ -1,18 +1,29 @@
+import { censor } from "../../../server/online/censor.mjs";
 import { tmaFetch } from "@/lib/telegram/webapp-client";
 import type { Hero } from "@/lib/walk";
-import { isHero, PHRASES, pack, unpack, type Card, type FromRelay, type Pose } from "./protocol";
+import { BASE_HERO, isHero, PHRASES, pack, unpack, type Card, type FromRelay, type Pose } from "./protocol";
 import { Track } from "./track";
 
-/** said — что человек сказал последним и когда (performance.now) */
-export type Other = { id: number; hero: Hero; name: string; track: Track; said: { text: string; at: number } | null };
+/** said — что человек сказал последним и когда (performance.now), wear — надетые вещи, hugged — когда начал обниматься */
+export type Other = { id: number; hero: Hero; name: string; track: Track; said: { text: string; at: number } | null; wear: number; hugged: number };
 
 export type Online = {
   others: Map<number, Other>;
+  /** мой номер на общей прогулке; null — связи нет */
+  readonly me: number | null;
   /** моя поза; уходит не чаще SEND_MS и только если изменилась */
   send(pose: Pose): void;
   /** готовая фраза (её номер) или своё сообщение */
   say(what: number | string): void;
+  /** щёлкнул выключателем: свет меняется у всех */
+  lamp(i: number, on: boolean): void;
   setHero(hero: Hero): void;
+  /** надетые вещи, маска */
+  wear(mask: number): void;
+  /** предложить человеку обняться (ask) или согласиться на его предложение (yes) */
+  hug(kind: "ask" | "yes", who: number): void;
+  /** переподключиться: после покупки нужен новый пропуск */
+  renew(): void;
   leave(): void;
 };
 
@@ -24,13 +35,16 @@ const MOVED = 4001;
 
 /**
  * Войти в общую прогулку. Не получилось — человек просто гуляет один, а подключение тихо повторяется.
- * onCount — сколько людей в зале вместе со мной (null — связи нет), onChat — сервер понимает свои сообщения,
- * onHear — кто-то сказал, onChange — пора нарисовать кадр.
+ * onCount — сколько людей в зале вместе со мной (null — связи нет), onServer — что умеет сервер,
+ * onHear — кто-то сказал, onAct — зовут обняться или объятие началось, onLamps — какой сейчас свет в общем зале,
+ * onChange — пора нарисовать кадр.
  */
-export function joinHall({ hero, onCount, onChat, onHear, onChange }: { hero: Hero; onCount: (n: number | null) => void; onChat: (yes: boolean) => void; onHear: (name: string, text: string) => void; onChange: () => void }): Online {
+export function joinHall({ hero, wear = 0, onCount, onServer, onHear, onAct, onLamps, onChange }: { hero: Hero; wear?: number; onCount: (n: number | null) => void; onServer: (version: number) => void; onHear: (name: string, text: string) => void; onAct: (who: number, kind: "ask" | "hug", target: number) => void; onLamps: (on: boolean[]) => void; onChange: () => void }): Online {
   const others: Online["others"] = new Map();
   let ws: WebSocket | null = null;
   let inside = false;
+  let me: number | null = null;
+  let version = 1;
   let over = false;
   let tries = 0;
   let connecting = false;
@@ -61,19 +75,25 @@ export function joinHall({ hero, onCount, onChat, onHear, onChange }: { hero: He
     const { at, pose } = unpack(row);
     others.get(id)?.track.push(at, pose, performance.now());
   };
-  const add = ([id, h, name, row]: Card) => {
+  const add = ([id, h, name, row, worn]: Card) => {
     if (!isHero(h)) return;
-    others.set(id, { id, hero: h, name, track: new Track(), said: null });
+    others.set(id, { id, hero: h, name: censor(name), track: new Track(), said: null, wear: worn ?? 0, hugged: -Infinity });
     if (row) state(id, row);
   };
   const read = (m: FromRelay) => {
     if (m.hi) {
       inside = true;
+      me = m.hi;
+      version = m.v ?? 1;
       tries = 0;
       sent = "";
       others.clear();
       m.all?.forEach(add);
-      onChat((m.v ?? 1) >= 2);
+      onServer(version);
+      if (version >= 4) {
+        if (BASE_HERO[hero] !== hero) post(["h", hero]);
+        if (wear) post(["w", wear]);
+      }
       flush();
       count();
     }
@@ -91,8 +111,17 @@ export function joinHall({ hero, onCount, onChat, onHear, onChange }: { hero: He
     const [who, text] = m.m ?? (m.p ? [m.p[0], PHRASES[m.p[1]]] : []);
     const talker = who && others.get(who);
     if (talker && text) {
-      talker.said = { text, at: performance.now() };
-      onHear(talker.name, text);
+      const clean = censor(text); // сервер прогулки может быть ещё старым
+      talker.said = { text: clean, at: performance.now() };
+      onHear(talker.name, clean);
+    }
+    if (m.l) onLamps(m.l.map((v) => v === 1));
+    const worn = m.w && others.get(m.w[0]);
+    if (worn) worn.wear = m.w![1];
+    if (m.a) {
+      const [who, kind, target] = m.a;
+      if (kind === "hug") for (const id of [who, target]) Object.assign(others.get(id) ?? {}, { hugged: performance.now() });
+      onAct(who, kind, target);
     }
     onChange();
   };
@@ -132,7 +161,7 @@ export function joinHall({ hero, onCount, onChat, onHear, onChange }: { hero: He
       };
       const next = (ws = new WebSocket(url));
       alive();
-      next.onopen = () => next.send(JSON.stringify(["t", ticket, hero]));
+      next.onopen = () => next.send(JSON.stringify(["t", ticket, BASE_HERO[hero]]));
       next.onmessage = (e) => {
         alive();
         try {
@@ -163,15 +192,30 @@ export function joinHall({ hero, onCount, onChat, onHear, onChange }: { hero: He
 
   return {
     others,
+    get me() {
+      return inside ? me : null;
+    },
     send(next) {
       pose = next;
       if (!later) flush();
     },
+    lamp: (i, on) => void post(["l", i, on ? 1 : 0]),
     say: (what) => void post([typeof what === "number" ? "p" : "m", what]),
     setHero(next) {
       if (next === hero) return;
       hero = next;
-      post(["h", next]);
+      post(["h", version >= 4 ? next : BASE_HERO[next]]);
+    },
+    wear(mask) {
+      wear = mask;
+      if (version >= 4) post(["w", mask]);
+    },
+    hug: (kind, who) => void (version >= 4 && post(["a", kind, who])),
+    renew() {
+      tries = 0;
+      drop();
+      clearTimeout(retry);
+      void connect();
     },
     leave() {
       over = true;

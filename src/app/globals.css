@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+/* телефон набок; tiny — над ним ещё и открытая клавиатура */
+@custom-variant short (@media (max-height: 500px));
+@custom-variant tiny (@media (max-height: 270px));
+
 @theme {
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   /* заголовки: открытый аналог Apple New York, тот же шрифт стоит в макетах Canva */
@@ -24,6 +28,8 @@
   /* Telegram задаёт --tg-* сам; вне Telegram остаются системные отступы */
   --safe-top: max(env(safe-area-inset-top), calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)));
   --safe-bottom: max(12px, env(safe-area-inset-bottom), calc(var(--tg-safe-area-inset-bottom, 0px) + var(--tg-content-safe-area-inset-bottom, 0px)));
+  --safe-left: max(env(safe-area-inset-left), calc(var(--tg-safe-area-inset-left, 0px) + var(--tg-content-safe-area-inset-left, 0px)));
+  --safe-right: max(env(safe-area-inset-right), calc(var(--tg-safe-area-inset-right, 0px) + var(--tg-content-safe-area-inset-right, 0px)));
   --tabbar: calc(64px + var(--safe-bottom));
 }
 

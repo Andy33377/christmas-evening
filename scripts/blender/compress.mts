@@ -18,6 +18,9 @@ const LODS: [RegExp, (name: string) => string, number][] = [
   [/^sit_[a-f]_far$/, (n) => n.replace("_far", "_low"), 900],
 ];
 
+/** Где на общей картинке лежат глазные яблоки (TILE["eyes"] в build_people.py), доли: слева, справа, сверху, снизу */
+const EYES = [1536 / 2048, 1728 / 2048, 704 / 1024, 896 / 1024];
+
 const floats = (a: Accessor) => {
   const n = a.getElementSize();
   const out = new Float32Array(a.getCount() * n);
@@ -77,14 +80,18 @@ function addLods(doc: Document) {
 }
 
 type Shape = { move: number[]; turn: number[] };
-type Hand = { at: number[]; palm: Shape; point: Shape };
-/** Формы кисти из build_people.py: сдвиг каждой вершины берётся у ближайших точек исходной фигуры */
+type Hand = { at: number[]; palm: Shape; point: Shape; grip: Shape };
+/** at — середина пальца и направление (x, y, z, ux, uy, uz) в спокойной, сомкнутой, указывающей и держащей кисти; r — толщина пальца */
+type Ring = { at: number[][]; r: number };
+type Shapes = Record<"L" | "R", Hand> & { head: { at: number[]; lids: Shape }; ring: Ring };
+const NAMES = ["palm", "point", "lids", "grip"] as const;
+/** Формы кисти и опущенные веки из build_people.py: сдвиг каждой вершины берётся у ближайших точек исходной фигуры */
 function addHands(doc: Document, name: string) {
   const file = fileURLToPath(new URL(`../../.cache/hands_${name}.json`, import.meta.url));
   const node = doc.getRoot().listNodes().find((n) => n.getName() === `walk_${name}`);
   const skin = node?.getSkin();
   if (!node || !skin || !existsSync(file)) return;
-  const hands = JSON.parse(readFileSync(file, "utf8")) as Record<"L" | "R", Hand>;
+  const hands = JSON.parse(readFileSync(file, "utf8")) as Shapes;
   const joints = skin.listJoints().map((j) => j.getName());
   const mesh = node.getMesh()!;
   const buffer = doc.getRoot().listBuffers()[0];
@@ -93,36 +100,43 @@ function addHands(doc: Document, name: string) {
       p.removeTarget(t);
       t.dispose();
     }
-    const [pos, ids, weights] = ["POSITION", "JOINTS_0", "WEIGHTS_0"].map((s) => p.getAttribute(s)!);
+    const [pos, ids, weights, uv] = ["POSITION", "JOINTS_0", "WEIGHTS_0", "TEXCOORD_0"].map((s) => p.getAttribute(s)!);
     const count = pos.getCount();
-    const made = (["palm", "point"] as const).map((shape) => ({ shape, move: new Int16Array(count * 3), turn: new Int8Array(count * 3) }));
+    const made = NAMES.map((shape) => ({ shape, move: new Int16Array(count * 3), turn: new Int8Array(count * 3) }));
     let touched = 0;
-    for (const s of ["L", "R"] as const) {
-      const j = joints.indexOf(`wrist${s}`);
+    for (const s of ["L", "R", "head"] as const) {
+      const j = joints.indexOf(s === "head" ? s : `wrist${s}`);
       const bind = skin.getInverseBindMatrices()!.getElement(j, []); // из координат файла в метры от запястья
-      const { at, ...shapes } = hands[s];
+      const { at, ...shapes } = hands[s] as { at: number[] } & Partial<Record<(typeof NAMES)[number], Shape>>;
       for (let i = 0; i < count; i++) {
         const w = weights.getElement(i, []).reduce((sum, v, k) => sum + (ids.getElement(i, [])[k] === j ? v : 0), 0);
         if (w < 0.5) continue;
+        if (s === "head") {
+          const [u, t] = uv.getElement(i, [] as number[]);
+          if (u > EYES[0] && u < EYES[1] && t > EYES[2] && t < EYES[3]) continue; // само глазное яблоко под веком не двигается
+        }
         const v = pos.getElement(i, []);
         const [x, y, z] = [0, 1, 2].map((r) => bind[r] * v[0] + bind[4 + r] * v[1] + bind[8 + r] * v[2] + bind[12 + r]);
         const near: [number, number][] = [];
         for (let q = 0; q < at.length; q += 3) near.push([(at[q] - x) ** 2 + (at[q + 1] - y) ** 2 + (at[q + 2] - z) ** 2, q]);
         near.sort((a, b) => a[0] - b[0]);
-        if (near[0][0] > 0.012 ** 2) continue; // манжета, а не кисть
+        if (near[0][0] > 0.012 ** 2) continue; // манжета или щека
         const pull = near.slice(0, 3).map(([d, q]) => [1 / (d + 1e-8), q]);
         const all = pull.reduce((sum, [k]) => sum + k, 0);
         touched++;
-        for (const m of made)
+        for (const m of made) {
+          const shape = shapes[m.shape];
+          if (!shape) continue;
           for (let r = 0; r < 3; r++) {
             const mix = (a: number[]) => pull.reduce((sum, [k, q]) => sum + (k / all) * a[q + r], 0);
-            m.move[i * 3 + r] = Math.round((mix(shapes[m.shape].move) / bind[r * 5]) * 32767);
-            m.turn[i * 3 + r] = Math.round(Math.max(-1, Math.min(1, mix(shapes[m.shape].turn))) * 127);
+            m.move[i * 3 + r] = Math.round((mix(shape.move) / bind[r * 5]) * 32767);
+            m.turn[i * 3 + r] = Math.round(Math.max(-1, Math.min(1, mix(shape.turn))) * 127);
           }
+        }
       }
     }
-    if (!touched) continue; // брови и ресницы
-    console.log(`  walk_${name}: формы кистей, вершин ${touched}`);
+    if (!touched) continue;
+    console.log(`  walk_${name}: формы кистей и век, вершин ${touched}`);
     for (const m of made)
       p.addTarget(
         doc.createPrimitiveTarget(m.shape)
@@ -143,7 +157,7 @@ function addHands(doc: Document, name: string) {
   }
   const gap = Math.round((depth[Math.floor(depth.length * 0.02)] - 0.001) * 1000) / 1000;
   console.log(`  walk_${name}: до сложенных ладоней ${gap} м`);
-  mesh.setExtras({ ...mesh.getExtras(), targetNames: ["palm", "point"], palm: gap, tip });
+  mesh.setExtras({ ...mesh.getExtras(), targetNames: [...NAMES], palm: gap, tip, ring: hands.ring });
 }
 
 await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready, MeshoptSimplifier.ready]);
@@ -154,14 +168,14 @@ for (const name of args.filter((a) => a !== "--lod")) {
   const doc = await io.read(file);
   if (args.includes("--lod")) {
     addLods(doc);
-    addHands(doc, name.replace("person_", ""));
+    addHands(doc, name.replace(/^(person|walk)_/, ""));
     // развёртку не выбрасывать, даже если материал в файле без картинки: хвою, дерево и украшения приложение красит само
     await doc.transform(prune({ keepAttributes: true, propertyTypes: [PropertyType.MESH, PropertyType.PRIMITIVE, PropertyType.ACCESSOR] }));
   } else {
     await doc.transform(weld());
     addLods(doc);
     await doc.transform(meshopt({ encoder: MeshoptEncoder, level: "medium", quantizePosition: 14, quantizeColor: 8 }));
-    addHands(doc, name.replace("person_", ""));
+    addHands(doc, name.replace(/^(person|walk)_/, ""));
   }
   await io.write(file, doc);
   console.log(`${name}.glb: ${(statSync(file).size / 1e6).toFixed(2)} МБ`);

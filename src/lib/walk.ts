@@ -1,5 +1,5 @@
 import { HALL, PILLARS, ROOMS, SEATS, SIZES, STAGE, TABLES } from "./hall-layout";
-import { chairYaw, CORRIDOR, SWITCHES, TITHE, toWorld, VENUE } from "./venue";
+import { BRETHREN, chairYaw, CORRIDOR, SWITCHES, TITHE, toWorld, VENUE } from "./venue";
 
 /**
  * Прогулка по залу и коридору от первого лица: где можно пройти и на какой высоте пол.
@@ -9,7 +9,7 @@ type Block = { x: number; z: number; hw: number; hd: number; cos: number; sin: n
 export type Spot = { x: number; z: number };
 
 /** Персонажи на выбор: человек решает сам, по данным гостя ничего не угадывается */
-export const HEROES = ["a", "b"] as const;
+export const HEROES = ["a", "b", "c", "d", "e", "f"] as const;
 export type Hero = (typeof HEROES)[number];
 
 /** Рост глаз стоя, пригнувшись и сидя; скорости, м/с: спокойный шаг, лёгкий бег, крадучись; climb — ступенька без прыжка; прыжок около 60 см */
@@ -61,11 +61,27 @@ export const openCorridor = (yes: boolean) => void (open = yes);
 const zones = () => (open ? [HALL_ZONE, ...CORRIDOR_ZONES] : [HALL_ZONE]);
 const within = ({ x, z }: Spot, gap: number) => zones().some((q) => x >= q.x0 + gap && x <= q.x1 - gap && z >= q.z0 + gap && z <= q.z1 - gap);
 
+// братская: стены с открытой дверью, створка у задней стены и стол со стульями (как в build_venue.py)
+const rect = (x0: number, x1: number, z0: number, z1: number) => block((x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0);
+const hut = ROOMS.filter((r) => !r.open).map((r) => toWorld(r.x, r.y))[0];
+const hutDoor = { from: D - BRETHREN.door.back - BRETHREN.door.w / 2, to: D - BRETHREN.door.back + BRETHREN.door.w / 2 };
+const HUT_WALLS: Block[] = [
+  rect(hut.x, W, hut.z, hut.z + BRETHREN.wall),
+  rect(hut.x, hut.x + BRETHREN.wall, hut.z, hutDoor.from),
+  rect(hut.x, hut.x + BRETHREN.wall, hutDoor.to, D),
+];
+const HUT_THINGS: Block[] = [
+  rect(hut.x + BRETHREN.wall, hut.x + BRETHREN.door.w, hutDoor.to - 0.06, hutDoor.to),
+  rect(W - BRETHREN.table.right - BRETHREN.table.w / 2, W, hut.z, D),
+];
+
 const BLOCKS: Block[] = [
   ...TABLES.map((t) => ({ t, p: toWorld(t.x, t.y) })).map(({ t, p }) => block(p.x, p.z, SIZES.table.w / 100, SIZES.table.h / 100, t.rotation)),
   ...SEATS.map((s) => ({ s, p: toWorld(s.x, s.y) })).map(({ s, p }) => block(p.x, p.z, s.width / 100, s.height / 100, s.rotation)),
   ...PILLARS.map((p) => toWorld(p.x + p.size / 2, p.y + p.size / 2)).map((p) => block(p.x, p.z, 0.44, 0.44)),
-  ...ROOMS.map((r) => ({ r, p: toWorld(r.x + r.width / 2, r.y + r.height / 2) })).map(({ r, p }) => block(p.x, p.z, r.width / 100, r.height / 100)),
+  ...ROOMS.filter((r) => r.open).map((r) => ({ r, p: toWorld(r.x + r.width / 2, r.y + r.height / 2) })).map(({ r, p }) => block(p.x, p.z, r.width / 100, r.height / 100)),
+  ...HUT_WALLS,
+  ...HUT_THINGS,
   block(TITHE.x, TITHE.z, TITHE.w, TITHE.d),
   // на сцене: верхняя ступень со снегом и ёлками, рояль с банкеткой, стол с книгами, кафедра, мониторы (как в build_venue.py)
   block(stage.x, back + upperD / 2 + 0.15, upperW + 0.5, upperD + 0.3),
@@ -196,7 +212,7 @@ export function sitting(at: Spot, chair: Chair, k: number): Spot & { out: number
 const TALL: Block[] = [
   ...PILLARS.map((p) => toWorld(p.x + p.size / 2, p.y + p.size / 2)).map((p) => block(p.x, p.z, 0.5, 0.5)),
   // пульт низкий, камера смотрит поверх него
-  ...ROOMS.filter((r) => !r.open).map((r) => ({ r, p: toWorld(r.x + r.width / 2, r.y + r.height / 2) })).map(({ r, p }) => block(p.x, p.z, r.width / 100, r.height / 100)),
+  ...HUT_WALLS,
   block(stage.x, back + upperD / 2, upperW, upperD),
   block(stage.x - 3.85, stage.z + 0.65, 1.5, 2.3),
 ];

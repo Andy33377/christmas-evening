@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { createTitheBox, type TitheBox } from "./tithe-box";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { HALL, PILLARS, ROOMS, SEATS, SIZES, STAGE, TABLES } from "@/lib/hall-layout";
-import { chairYaw, toWorld, VENUE, settingPose } from "@/lib/venue";
+import { BRETHREN, chairYaw, toWorld, VENUE, settingPose } from "@/lib/venue";
 import { createLevel, Field, type Level } from "./field";
 import type { Avatar, Guest } from "./people";
 import type { SeatVisual } from "./seat-map";
@@ -194,7 +194,9 @@ function cutFaces(): THREE.Group {
     const c = toWorld(r.x + r.width / 2, r.y + r.height / 2);
     const [w, d] = [r.width / 100, r.height / 100];
     cap(w, wall, c.x, c.z - d / 2 + 0.05, 0xe6dac0);
-    cap(wall, d, c.x - w / 2 + 0.05, c.z, 0xe6dac0);
+    // боковая стена — с открытой дверью
+    const [z0, z1, door] = [c.z - d / 2, c.z + d / 2, HALL.height / 200 - BRETHREN.door.back];
+    for (const [a, b] of [[z0, door - BRETHREN.door.w / 2], [door + BRETHREN.door.w / 2, z1]]) cap(wall, b - a, c.x - w / 2 + 0.05, (a + b) / 2, 0xe6dac0);
     if (r.x + r.width < HALL.width - 5) cap(wall, d, c.x + w / 2 - 0.05, c.z, 0xe6dac0);
     // торцы стен, которые в модели упираются в наружную стену зала
     for (const x of [c.x - w / 2 + 0.05, c.x + w / 2 - 0.05]) g.add(new THREE.Mesh(box(wall, CUT, 0.01, x, CUT / 2, c.z + d / 2 + 0.01), new THREE.MeshBasicMaterial({ color: 0xb3a68c, toneMapped: false })));

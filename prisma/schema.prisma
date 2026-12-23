@@ -119,6 +119,18 @@ model TithePayment {
   createdAt  DateTime @default(now()) @db.Timestamptz(3)
 }
 
+/// Вещи для прогулки за звёзды (src/lib/shop/items.ts): одна строка — один успешный платёж
+model Purchase {
+  id         Int      @id @default(autoincrement())
+  chargeId   String   @unique
+  telegramId BigInt
+  item       String
+  stars      Int
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([telegramId])
+}
+
 // ---------- Участники и Тайный друг ----------
 
 enum RegistrationStatus {

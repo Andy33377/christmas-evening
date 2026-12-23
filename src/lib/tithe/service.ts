@@ -8,7 +8,7 @@ import { TITHE_STARS } from "./rules";
  * Кто сколько положил, в приложении не видно никому: администратор видит только общую сумму.
  */
 export type PaymentUpdate = {
-  pre_checkout_query?: { id: string; currency: string; total_amount: number; invoice_payload: string };
+  pre_checkout_query?: { id: string; from?: { id: number }; currency: string; total_amount: number; invoice_payload: string };
   message?: {
     chat: { id: number };
     from?: { id: number };

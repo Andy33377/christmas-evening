@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { TEMPLATE_KEYS } from "@/lib/comms/templates";
 import { TITHE_STARS } from "@/lib/tithe/rules";
+import { ITEMS, type ItemId } from "@/lib/shop/items";
 
 const namePart = z
   .string()
@@ -16,6 +17,7 @@ export const bookingSchema = z.object({
 });
 
 export const titheSchema = z.object({ stars: z.number().int().min(TITHE_STARS.min).max(TITHE_STARS.max) });
+export const shopSchema = z.object({ item: z.enum(ITEMS.map((i) => i.id) as [ItemId, ...ItemId[]]) });
 export const seatIdSchema = z.string().regex(/^T\d{2}-S\d{2}$/);
 export const stateSchema = z.object({ state: z.enum(["WAITING", "OPEN", "CLOSED"]) });
 export const moveSchema = z.object({ seatId: seatIdSchema });

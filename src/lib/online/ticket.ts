@@ -9,8 +9,8 @@ const hmac = (data: string, secret: string) => createHmac("sha256", secret).upda
  * Пропуск для сервера общей прогулки (server/online/relay.mjs). Telegram ID туда не попадает, только его обезличенный код:
  * по нему сервер узнаёт, что человек зашёл со второго устройства.
  */
-export function createTicket({ id, name, sees }: { id: number; name: string; sees: boolean }, secret: string, now = Date.now()): string {
-  const body = Buffer.from(JSON.stringify({ u: hmac(`user:${id}`, secret).slice(0, 22), n: name, s: sees, exp: Math.floor(now / 1000) + TTL_SECONDS })).toString("base64url");
+export function createTicket({ id, name, sees, owns = 0 }: { id: number; name: string; sees: boolean; /** купленные вещи, маска */ owns?: number }, secret: string, now = Date.now()): string {
+  const body = Buffer.from(JSON.stringify({ u: hmac(`user:${id}`, secret).slice(0, 22), n: name, s: sees, w: owns, exp: Math.floor(now / 1000) + TTL_SECONDS })).toString("base64url");
   return `${body}.${hmac(body, secret)}`;
 }
 

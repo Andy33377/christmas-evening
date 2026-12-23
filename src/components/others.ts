@@ -1,14 +1,20 @@
 import * as THREE from "three";
 import type { Online, Other } from "@/lib/online/client";
+import { GEAR } from "@/lib/shop/items";
 import { SEATS } from "@/lib/hall-layout";
 import { floorAt, type Hero } from "@/lib/walk";
 import { footShadow, type HallScene } from "./hall-scene";
+import { hugAt } from "./hug";
 import { loadFigures, type Figure, type FigureKit } from "./people";
 
 /** Другие люди на общей прогулке: фигуры, имена над головой и фразы. Рисуются только те, кто в кадре. */
 export type Others = {
   /** расставить всех на момент now (мс); true — кто-то движется, нужен следующий кадр */
   step(online: Online, now: number, camera: THREE.PerspectiveCamera): boolean;
+  /** где сейчас стоит человек */
+  where(id: number): { x: number; z: number } | null;
+  /** кто ближе всех, но не дальше reach, м */
+  nearest(x: number, z: number, reach: number): number | null;
   /** стул занят другим человеком на прогулке */
   sitsOn(seatId: string): boolean;
   clear(): void;
@@ -47,7 +53,7 @@ function caption(text: string, speech: boolean): THREE.Sprite {
   const ctx = c.getContext("2d")!;
   const font = `600 ${px}px system-ui, sans-serif`;
   ctx.font = font;
-  const lines = speech ? wrap(text) : [text];
+  const lines = speech ? wrap(text, text.length > 72 ? 32 : LINE) : [text];
   const row = px * 1.2;
   c.width = Math.ceil(Math.max(...lines.map((l) => ctx.measureText(l).width))) + px * 1.3;
   c.height = Math.ceil(px * 0.5 + row * lines.length);
@@ -77,7 +83,7 @@ const discard = (o: THREE.Sprite) => {
 
 type Body = {
   hero: Hero; figure: Figure; group: THREE.Group; name: THREE.Sprite | null; speech: THREE.Sprite | null; phrase: Other["said"];
-  way: number; pace: number; x: number; z: number; seat: number;
+  way: number; pace: number; x: number; z: number; seat: number; wear: number;
 };
 
 /** prepare — заранее собрать материалы фигуры, чтобы её появление не подвесило кадр; onReady — фигуры загрузились */
@@ -124,7 +130,7 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
     const name = o.name ? caption(o.name, false) : null;
     if (name) group.add(name);
     hall.scene.add(group);
-    const b: Body = { hero: o.hero, figure, group, name, speech: null, phrase: null, way: 0, pace: 0, x: NaN, z: NaN, seat: -1 };
+    const b: Body = { hero: o.hero, figure, group, name, speech: null, phrase: null, way: 0, pace: 0, x: NaN, z: NaN, seat: -1, wear: 0 };
     bodies.set(o.id, b);
     return b;
   };
@@ -190,7 +196,10 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
         b.figure.root.rotation.y = pose.yaw;
         const foot = b.group.getObjectByName("foot")!;
         foot.position.y = floorAt(pose) - pose.feet + 0.006;
-        const top = 1.86 - pose.sit * 0.44 - pose.low * 0.45;
+        const top = 1.86 - pose.sit * 0.44 - pose.low * 0.45 - pose.kneel * 0.45;
+        if (b.wear !== o.wear) b.figure.wear((b.wear = o.wear));
+        const hug = hugAt(now - o.hugged);
+        busy ||= hug > 0 || !!(b.wear & GEAR.sparkler);
         const text = Math.min(1, far / TEXT_M);
         for (const s of [b.name, b.speech]) s?.scale.set(s.userData.w * text, s.userData.h * text, 1);
         if (b.name) {
@@ -199,13 +208,26 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
         }
         if (b.speech) b.speech.position.y = top + (b.name ? 0.085 : -0.055) * text;
         const wave = heard < WAVE_MS && pose.pray < 0.1 ? THREE.MathUtils.smoothstep(Math.min(heard, WAVE_MS - heard), 0, 300) : 0;
-        b.figure.pose(b.way, b.pace, now / 1000 + o.id * 1.7, { sit: pose.sit, low: pose.low * (pose.air ? 0 : 1), air: pose.air ? 1 : 0, hold: pose.hold, pray: pose.pray, wave });
+        b.figure.pose(b.way, b.pace, now / 1000 + o.id * 1.7, { sit: pose.sit, low: pose.low * (pose.air ? 0 : 1), air: pose.air ? 1 : 0, hold: pose.hold, pray: pose.pray, wave, kneel: pose.kneel, hug });
       }
       close.sort((a, b) => a.d - b.d).forEach(({ b, d }, i) => b.figure.detailed(i < NEAR_MOST && d < NEAR_M));
       taken = seats;
       return busy;
     },
     sitsOn: (id) => taken.has(id),
+    where(id) {
+      const b = bodies.get(id);
+      return b && !Number.isNaN(b.x) ? { x: b.x, z: b.z } : null;
+    },
+    nearest(x, z, reach) {
+      let [best, least] = [null as number | null, reach];
+      for (const [id, b] of bodies) {
+        if (b.seat >= 0) continue; // сидящего не обнять
+        const d = Math.hypot(b.x - x, b.z - z);
+        if (d < least) [best, least] = [id, d];
+      }
+      return best;
+    },
     clear() {
       for (const id of [...bodies.keys()]) remove(id);
       taken.clear();

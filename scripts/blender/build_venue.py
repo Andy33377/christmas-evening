@@ -289,11 +289,12 @@ def room_shell(r, windows, door):
     for (i, j, k), n_ in sorted(corner.items(), key=lambda q: q[1]):
         vs.append(P(xs[i], ys[j], zs[k]))
     inner.append(add("WALLS", "room_walls", vs, fs, room_m))
-    # белая дверь с двумя филёнками, наличник и рамы окон
-    inner.append(box("WALLS", "room_door", 0.045, LINTEL - 0.03, dw - 0.04, x0 + WT / 2, (LINTEL - 0.03) / 2, dc, white, 0.008))
+    # белая дверь с двумя филёнками — открыта внутрь, к задней стене; наличник и рамы окон
+    lx, lz = x0 + WT + (dw - 0.04) / 2, dc + dw / 2 - 0.024
+    inner.append(box("WALLS", "room_door", dw - 0.04, LINTEL - 0.03, 0.045, lx, (LINTEL - 0.03) / 2, lz, white, 0.008))
     for y, h_ in ((0.55, 0.8), (1.5, 0.92)):
-        inner.append(box("WALLS", "room_door_panel", 0.06, h_, dw - 0.24, x0 + WT / 2, y, dc, white, 0.01))
-    inner.append(box("WALLS", "handle", 0.05, 0.02, 0.12, x0 + WT / 2 - 0.06, 1.0, dc + dw / 2 - 0.14, steel, 0.005))
+        inner.append(box("WALLS", "room_door_panel", dw - 0.24, h_, 0.06, lx, y, lz - 0.001, white, 0.01))
+    inner.append(box("WALLS", "handle", 0.12, 0.02, 0.05, lx + (dw - 0.04) / 2 - 0.14, 1.0, lz - 0.055, steel, 0.005))
     for k in (-1, 1):
         inner.append(box("WALLS", "room_trim", 0.03, LINTEL + 0.07, 0.07, x0 - 0.014, (LINTEL + 0.07) / 2, dc + k * (dw / 2 + 0.034), white, 0.006))
     inner.append(box("WALLS", "room_trim", 0.03, 0.07, dw, x0 - 0.014, LINTEL + 0.035, dc, white, 0.006))
@@ -353,40 +354,52 @@ room_props.append(tube("WALLS", "cam_pole", [P(cam_x, 0.02, cam_z), P(cam_x, 1.8
 rb("cam_foot", 0.4, 0.03, 0.4, cam_x, 0.02, cam_z, dark_m, 0.01, 0.6)
 rb("cam_body", 0.11, 0.1, 0.2, cam_x, 1.92, cam_z - 0.02, dark_m, 0.012)
 room_props.append(tube("WALLS", "cam_lens", [P(cam_x, 1.92, cam_z - 0.12), P(cam_x, 1.92, cam_z - 0.19)], 0.036, 14, mat("cone", 0x222427)))
-# --- комната матери и ребёнка: диван, кроватка, пеленальный комод, ковёр ---
-x0, x1, z0, z1 = room_shell(nursery, [(nursery["x"] - 0.66, 1.2), (nursery["x"] + 0.66, 1.2)], (d2 - 0.62, 0.78))
-sofa_m, cream_m, birch, sage_m = mat("sofa", 0x8fa695), mat("cream", 0xf1e8d6), mat("birch", 0xd9b98c), mat("sage", 0x6e8f7d)
-sx_, sz_ = nursery["x"] - 0.12, z1 - 0.42
-rb("sofa", 1.45, 0.24, 0.66, sx_, 0.28, sz_, sofa_m, 0.05)
-rb("sofa_back", 1.45, 0.5, 0.18, sx_, 0.56, sz_ + 0.27, sofa_m, 0.06)
+# --- братская: дверь открыта; стол со стульями и Библиями, полка, стих на стене ---
+BR = L["brethren"]
+x0, x1, z0, z1 = room_shell(nursery, [(nursery["x"] - 0.66, 1.2), (nursery["x"] + 0.66, 1.2)], (d2 - BR["door"]["back"], BR["door"]["w"]))
+oak, oak_dark, linen = mat("br_oak", 0x9a6b3f, rough=0.55), mat("br_oak_dark", 0x5a3a22, rough=0.6), mat("br_linen", 0xf1e8d6)
+cover_m, page_m, br_gold = mat("br_cover", 0x3a1f1c, rough=0.7), mat("br_page", 0xfbf7ea), mat("br_gold", 0xd9b45a, rough=0.35)
+glass_m = mat("br_glass", 0xbcd6da, rough=0.1)
+tx, tz, tw, td = w2 - BR["table"]["right"], d2 - BR["table"]["back"], BR["table"]["w"], BR["table"]["d"]
+rb("br_table", tw, 0.045, td, tx, 0.755, tz, oak, 0.01)
+rb("br_apron", tw - 0.14, 0.07, td - 0.12, tx, 0.695, tz, oak_dark, 0.006)
+for i in (-1, 1):
+    for j in (-1, 1):
+        rb("br_table_leg", 0.06, 0.66, 0.06, tx + i * (tw / 2 - 0.09), 0.33, tz + j * (td / 2 - 0.08), oak_dark, 0.01)
+rb("br_runner", tw + 0.02, 0.004, 0.18, tx, 0.7808, tz, linen)
+for cx, cz, bx_, bz_ in ((tx - 0.3, tz - 0.46, 0, -1), (tx + 0.3, tz - 0.46, 0, -1), (tx - 0.3, tz + 0.46, 0, 1), (tx + 0.3, tz + 0.46, 0, 1), (tx + 0.73, tz, 1, 0)):
+    rb("br_seat", 0.36, 0.05, 0.36, cx, 0.46, cz, oak, 0.012)
+    for i in (-0.14, 0.14):
+        for j in (-0.14, 0.14):
+            rb("br_leg", 0.04, 0.435, 0.04, cx + i, 0.2175, cz + j, oak_dark, 0.008)
+        px, pz = cx + (bx_ * 0.16 if bx_ else i), cz + (bz_ * 0.16 if bz_ else i)
+        rb("br_post", 0.035, 0.47, 0.035, px, 0.72, pz, oak_dark, 0.008)
+    rb("br_back", 0.042 if bx_ else 0.34, 0.14, 0.34 if bx_ else 0.042, cx + bx_ * 0.16, 0.89, cz + bz_ * 0.16, oak, 0.014)
+for bx_, bz_, turn_ in ((tx - 0.34, tz - 0.186, 0.12), (tx + 0.28, tz - 0.19, -0.2), (tx - 0.26, tz + 0.186, -0.08), (tx + 0.34, tz + 0.19, 0.22)):  # открытые Библии
+    rb("br_book", 0.2, 0.008, 0.14, bx_, 0.7825, bz_, cover_m, 0.002, turn_)
+    for k in (-1, 1):
+        rb("br_leaf", 0.088, 0.008, 0.126, bx_ + k * 0.047 * math.cos(turn_), 0.791, bz_ - k * 0.047 * math.sin(turn_), page_m, 0.002, turn_)
+room_props.append(tube("WALLS", "br_jug", [P(tx + 0.04, 0.783, tz), P(tx + 0.04, 0.99, tz)], 0.052, 16, glass_m))
+for k in (-0.1, 0.16):
+    room_props.append(tube("WALLS", "br_cup", [P(tx + k, 0.783, tz + 0.02), P(tx + k, 0.875, tz + 0.02)], 0.028, 12, glass_m))
+for y_ in (1.52, 1.86):  # книжная полка над стульями
+    rb("br_shelf", 1.094, 0.03, 0.2, tx, y_, d2 - 0.102, oak, 0.006)
+    at_x = tx - 0.52
+    while at_x < tx + 0.46:
+        bw, bh = rng.uniform(0.028, 0.055), rng.uniform(0.19, 0.27)
+        rb("br_spine", bw, bh, 0.15, at_x + bw / 2, y_ + 0.0165 + bh / 2, d2 - 0.115, mat(f"br_spine_{(c_ := rng.choice((0x5a2a27, 0x2f4a3b, 0x27344f, 0x6b4a2b, 0x3b3b40)))}", c_), 0.004)
+        at_x += bw + 0.004
 for k in (-1, 1):
-    rb("sofa_arm", 0.16, 0.36, 0.66, sx_ + k * 0.72, 0.42, sz_, sofa_m, 0.05)
-    rb("sofa_seat", 0.62, 0.1, 0.5, sx_ + k * 0.32, 0.45, sz_ - 0.05, sofa_m, 0.035)
-rb("pillow", 0.34, 0.3, 0.12, sx_ - 0.44, 0.62, sz_ + 0.12, cream_m, 0.05, 0.2)
-rb("pillow", 0.32, 0.28, 0.12, sx_ + 0.42, 0.61, sz_ + 0.12, mat("pillow_gold", 0xd3b273), 0.05, -0.25)
-bx, bz_ = x1 - 0.42, z1 - 0.72  # кроватка с рейками
-rb("crib_base", 0.6, 0.05, 1.1, bx, 0.32, bz_, birch, 0.01)
-rb("crib_mattress", 0.54, 0.1, 1.04, bx, 0.4, bz_, cream_m, 0.03)
-rb("crib_blanket", 0.55, 0.04, 0.6, bx, 0.46, bz_ - 0.18, mat("blanket", 0x9db7a7), 0.015)
-rb("crib_pillow", 0.34, 0.06, 0.22, bx, 0.48, bz_ + 0.36, mat("white_soft", 0xfbf8f0), 0.025)
-for k in (-1, 1):
-    rb("crib_rail", 0.035, 0.04, 1.12, bx + k * 0.3, 0.86, bz_, birch, 0.008)
-    rb("crib_end", 0.62, 0.05, 0.035, bx, 0.88, bz_ + k * 0.55, birch, 0.008)
-    for q in range(9):
-        rb("crib_slat", 0.02, 0.5, 0.02, bx + k * 0.3, 0.6, bz_ - 0.48 + q * 0.12, birch)
-    for q in range(5):
-        rb("crib_slat", 0.02, 0.5, 0.02, bx - 0.24 + q * 0.12, 0.6, bz_ + k * 0.55, birch)
-    for kk in (-1, 1):
-        rb("crib_post", 0.045, 0.9, 0.045, bx + k * 0.3, 0.45, bz_ + kk * 0.55, birch, 0.008)
-rb("chest", 0.95, 0.82, 0.4, nursery["x"] + 0.3, 0.41, z0 + WT + 0.22, birch, 0.012)
-for q in range(3):
-    rb("chest_drawer", 0.88, 0.22, 0.012, nursery["x"] + 0.3, 0.16 + q * 0.25, z0 + WT + 0.425, mat("drawer", 0xe7cda4), 0.004)
-rb("changing_mat", 0.72, 0.06, 0.36, nursery["x"] + 0.34, 0.85, z0 + WT + 0.22, mat("white_soft", 0xfbf8f0), 0.025)
-disc = lambda r_, y, x, z, m, nm: room_props.append(add("WALLS", nm, [P(x + r_ * math.cos(k * math.pi / 16), y, z + r_ * math.sin(k * math.pi / 16)) for k in range(32)][::-1], [tuple(range(32))], m))
-disc(0.52, 0.012, nursery["x"] - 0.2, nursery["z"] - 0.12, sage_m, "rug")
-disc(0.4, 0.016, nursery["x"] - 0.2, nursery["z"] - 0.12, cream_m, "rug_inner")
-for (ox, oz, sz2), c_ in zip(((-0.05, -0.02, 0.1), (0.09, 0.03, 0.1), (0.02, 0.0, 0.1), (-0.28, 0.1, 0.08)), (0xc86a58, 0xd8b25a, 0x5d8a74, 0x7f9fb5)):  # кубики
-    rb("toy", sz2, sz2, sz2, nursery["x"] - 0.2 + ox, 0.165 if ox == 0.02 else 0.016 + sz2 / 2, nursery["z"] - 0.12 + oz, mat(f"toy_{c_}", c_), 0.008, ox * 4)
+    rb("br_shelf_side", 0.03, 0.72, 0.2, tx + k * 0.565, 1.77, d2 - 0.102, oak, 0.006)
+# стих на стене зала, лицом в комнату
+rb("br_board", 0.03, 0.5, 1.04, w2 - 0.017, 1.72, tz, oak_dark, 0.008)
+room_props.append(lettering("WALLS", "br_verse", "Где двое или трое\nсобраны во имя Моё,\nтам Я посреди них", 0.078, br_gold, P(w2 - 0.034, 1.86, tz), -math.pi / 2))
+room_props.append(lettering("WALLS", "br_verse_ref", "Матфея 18:20", 0.05, br_gold, P(w2 - 0.034, 1.54, tz), -math.pi / 2))
+# таблички «Братская»: над окнами и над дверью
+rb("br_sign", 0.72, 0.18, 0.018, nursery["x"], 2.42, z0 - 0.01, oak_dark, 0.006)
+room_props.append(lettering("WALLS", "br_sign_text", "БРАТСКАЯ", 0.085, br_gold, P(nursery["x"], 2.388, z0 - 0.02), math.pi, SANS))
+rb("br_sign", 0.018, 0.18, 0.72, x0 - 0.01, 2.42, d2 - BR["door"]["back"], oak_dark, 0.006)
+room_props.append(lettering("WALLS", "br_sign_text", "БРАТСКАЯ", 0.085, br_gold, P(x0 - 0.02, 2.388, d2 - BR["door"]["back"]), -math.pi / 2, SANS))
 panels = [(x, z) for x in (-6.9, -4.3, 0.0, 4.3, 6.9) for z in (-5.7, -2.95, -0.2, 2.55, 5.3)]
 for x, z in ((0.0, -4.3), (0.0, 1.15), (0.0, 3.9), (-5.6, -1.6), (-5.6, 3.9), (5.6, -1.6), (5.6, 3.9)):  # круглая вентиляция
     for r_, y_, m in ((0.17, 0.012, white), (0.125, 0.018, mat("vent_dark", 0x8c8a84)), (0.095, 0.024, white), (0.05, 0.03, mat("vent_dark", 0x8c8a84))):

@@ -17,7 +17,13 @@ import { createPace } from "./pace";
 import { loadAvatar, loadGuests, type Avatar } from "./people";
 import { TitheSheet } from "./tithe-sheet";
 import { ChatFeed, ChatPanel, type ChatLine } from "./walk-chat";
-import { PHRASES } from "@/lib/online/protocol";
+import { PHRASES, SALAM } from "@/lib/online/protocol";
+import { censor } from "../../server/online/censor.mjs";
+import { ActionWheel, HugAsk, type ActionId } from "./walk-actions";
+import { HUG_GAP, HUG_MS, HUG_SIDE, hugAt } from "./hug";
+import { useShop } from "./use-shop";
+import { GEAR } from "@/lib/shop/items";
+import { gearSample } from "./gear";
 import { stillInput, WalkPad, type ChairAct, type LampState, type WalkInput } from "./walk-pad";
 
 type Props = {
@@ -54,10 +60,14 @@ const BOOM = 2.5;
 const SHOULDER = 0.15;
 /** На сколько голова сидящего впереди туловища, м */
 const LEAN = 0.27;
+/** Как быстро поворот головы догоняет палец: за кадр в 1/60 с — около половины пути */
+const SPIN = 40;
+/** Ближе этого можно предложить обняться, м */
+const HUG_REACH = 2;
 /** С какого расстояния палец достаёт до выключателя, м */
 const ARM = 0.48;
 
-type Api = { focusTable: (n: number, seatId?: string) => void; stageView: (id: string) => void; walk: () => void; setHero: (h: Hero) => void; leaveStageView: () => void; reset: () => void; invalidate: () => void; hall: ReturnType<typeof createHallScene> };
+type Api = { focusTable: (n: number, seatId?: string) => void; stageView: (id: string) => void; walk: () => void; setHero: (h: Hero) => void; wear: (mask: number) => void; renew: () => void; leaveStageView: () => void; reset: () => void; invalidate: () => void; hall: ReturnType<typeof createHallScene> };
 
 const TAP_PX = 8;
 /** Дальше этого расстояния стулья мелкие: нажатие сначала приближает стол */
@@ -89,13 +99,35 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
   const walkInput = useRef(stillInput());
   const [lights, setLights] = useState<LampState>(null);
   const [praying, setPraying] = useState(false);
+  const [kneeling, setKneeling] = useState(false);
+  /** кто предлагает обняться */
+  const [ask, setAsk] = useState<{ from: number; name: string } | null>(null);
+  /** короткое сообщение человеку: гаснет само */
+  const [toast, setToast] = useState<string | null>(null);
   const [chairAct, setChairAct] = useState<ChairAct>(null);
   const [together, setTogether] = useState(false);
   /** чат: сообщения этой прогулки, открыт ли он и можно ли печатать своё */
   const [lines, setLines] = useState<ChatLine[]>([]);
-  const [typing, setTyping] = useState(false);
+  /** что умеет сервер прогулки; 0 — связи нет */
+  const [server, setServer] = useState(0);
   const [atBox, setAtBox] = useState(false);
-  const [opened, setOpened] = useState<"chat" | "tithe" | null>(null);
+  const [opened, setOpened] = useState<"chat" | "tithe" | "actions" | null>(null);
+  const shop = useShop(walking, () => api.current?.renew(), setToast);
+  const wearRef = useRef(0);
+  useEffect(() => {
+    wearRef.current = shop.wear;
+    api.current?.wear(shop.wear);
+  }, [shop.wear]);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 3500);
+    return () => clearTimeout(t);
+  }, [toast]);
+  useEffect(() => {
+    if (!ask) return;
+    const t = setTimeout(() => setAsk(null), 12_000);
+    return () => clearTimeout(t);
+  }, [ask]);
   const lineId = useRef(0);
   const hear = (name: string, text: string, mine = false) => setLines((all) => [...all.slice(-49), { id: ++lineId.current, name, text, mine }]);
   const cb = useRef({ onSeatTap, onFail, forced, active, withIntro, ownEyes, statuses, onCompany, hear, tithe: () => setOpened("tithe") });
@@ -271,12 +303,16 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
     };
     let walker: {
       at: Spot; yaw: number; pitch: number; pace: number; way: number; body: number; boom: number;
+      /** сколько пути пальца ещё не превращено в поворот головы, px */
+      spin: { x: number; y: number };
       /** ступни над полом зала, скорость вверх; air — в прыжке или падает; dip — присел, приземляясь */
       feet: number; up: number; air: boolean; dip: number;
       /** насколько пригнулся, выбранное отдаление камеры за спиной, обычный угол обзора */
       low: number; zoom: number; fov: number;
-      /** молитва: k — насколько сложены руки; was — куда человек смотрел, free — сам крутит головой */
-      pray: { on: boolean; k: number; free: boolean; was: number };
+      /** молитва: k — насколько сложены руки; was — куда человек смотрел, free — сам крутит головой; knees — на коленях, kneel — насколько уже опустился */
+      pray: { on: boolean; k: number; free: boolean; was: number; knees: boolean; kneel: number };
+      /** объятие: с кем, куда встать и куда смотреть, когда началось */
+      hug: { with: number; x: number; z: number; yaw: number; at: number } | null;
       /** выключатель или ящик: k — насколько вытянута рука, done — уже дотронулся, spent — сколько человек тянется, с */
       press: { act: () => void; k: number; spent: number; done: boolean; at: THREE.Vector3 } | null;
       /** стул: k — насколько человек уже сел */
@@ -297,6 +333,33 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
     let prays = false;
     const showPraying = (on: boolean) => {
       if (on !== prays) setPraying((prays = on));
+    };
+    /** согласие получено: оба сходятся лицом друг к другу, каждый чуть влево от себя */
+    const startHug = (other: number) => {
+      const w = walker;
+      const them = others.where(other);
+      if (!w || !them || w.chair) return;
+      const [dx, dz] = [w.at.x - them.x, w.at.z - them.z];
+      const far = Math.hypot(dx, dz) || 1;
+      if (far > HUG_REACH + 1) return setToast("Вы уже далеко друг от друга");
+      const [ux, uz] = [dx / far, dz / far];
+      const yaw = Math.atan2(ux, uz);
+      w.hug = { with: other, yaw, x: (w.at.x + them.x) / 2 + (ux * HUG_GAP) / 2 - Math.cos(yaw) * HUG_SIDE, z: (w.at.z + them.z) / 2 + (uz * HUG_GAP) / 2 + Math.sin(yaw) * HUG_SIDE, at: performance.now() };
+      w.pray.on = false;
+      invalidate();
+    };
+    const meet = (who: number, kind: "ask" | "hug", target: number) => {
+      const me = online?.me;
+      if (kind === "ask") {
+        if (target === me) setAsk({ from: who, name: online?.others.get(who)?.name || "Гость" });
+      } else if (who === me || target === me) {
+        setAsk(null);
+        startHug(who === me ? target : who);
+      }
+    };
+    let knelt = false;
+    const showKneeling = (on: boolean) => {
+      if (on !== knelt) setKneeling((knelt = on));
     };
     /** то же для выключателей: горящие ряды, пока человек рядом */
     let lightsKey = "null";
@@ -320,7 +383,10 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       }
       w.press = { act, k: 0, spent: 0, done: false, at };
     };
-    const touch = (lamp: number) => reachFor(hall.switches.keyAt(lamp), () => hall.switches.toggle(lamp));
+    const touch = (lamp: number) => reachFor(hall.switches.keyAt(lamp), () => {
+        hall.switches.toggle(lamp);
+        online?.lamp(lamp, hall.switches.state()[lamp]); // в общем зале свет один на всех
+      });
     const aimAt = (at: { x: number; y: number }) => {
       camera.updateMatrixWorld();
       ray.setFromCamera(new THREE.Vector2(at.x * 2 - 1, 1 - at.y * 2), camera);
@@ -339,17 +405,40 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
     };
     let avatar: Avatar | null = null;
     let wanted: Hero | null = null;
+    let serverVersion = 0;
     const heading = new THREE.Vector3();
     const { damp, clamp, lerp } = THREE.MathUtils;
     const near = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
     const stepWalk = (dt: number) => {
       const w = walker!;
       const inp = walkInput.current;
-      const own = cb.current.ownEyes;
-      const turned = inp.lookX !== 0 || inp.lookY !== 0;
-      Object.assign(w, turn(w, inp.lookX, inp.lookY, own ? 1.45 : 1.1));
+      // обнимаются — камера отходит в сторону и показывает обоих
+      const hugging = w.hug;
+      const own = cb.current.ownEyes && !hugging;
+      // палец присылает движение неровными порциями: расходуем его за два-три кадра, тогда поворот идёт плавно
+      w.spin.x += inp.lookX;
+      w.spin.y += inp.lookY;
+      const take = reduced ? 1 : 1 - Math.exp(-dt * SPIN);
+      const rest = Math.hypot(w.spin.x, w.spin.y) * (1 - take) < 0.5 ? 1 : take;
+      const [lookX, lookY] = [w.spin.x * rest, w.spin.y * rest];
+      w.spin.x -= lookX;
+      w.spin.y -= lookY;
+      const turned = lookX !== 0 || lookY !== 0;
+      Object.assign(w, turn(w, lookX, lookY, own ? 1.45 : 1.1));
       w.zoom = clamp(w.zoom * inp.zoom, 1.1, 3.6);
-      const { act, jump, lamp, tap, pray: asked, say, gave } = inp;
+      const { act, jump, lamp, tap, pray: asked, kneel: kneeled, say, gave } = inp;
+      if (inp.hug) {
+        const who = others.nearest(w.at.x, w.at.z, HUG_REACH);
+        if (w.chair) setToast("Встаньте, чтобы обняться");
+        else if (!online?.me) setToast("Обнять можно, когда в зале есть другие люди");
+        else if (serverVersion < 4) setToast("Объятия заработают после обновления сервера прогулки");
+        else if (who === null) setToast("Подойдите ближе к человеку");
+        else {
+          online.hug("ask", who);
+          setToast("Приглашение отправлено");
+        }
+      }
+      if (inp.yes !== null) online?.hug("yes", inp.yes);
       if (say !== null) {
         online?.say(say);
         waved = performance.now();
@@ -365,7 +454,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         if (ray.intersectObject(hall.tithe.hit, false).length) cb.current.tithe();
       }
       if (gave && !w.chair) reachFor(hall.tithe.slot, () => hall.tithe.drop());
-      Object.assign(inp, { lookX: 0, lookY: 0, zoom: 1, act: false, jump: false, pray: false, lamp: null, tap: null, say: null, gave: false });
+      Object.assign(inp, { lookX: 0, lookY: 0, zoom: 1, act: false, jump: false, pray: false, kneel: false, hug: false, yes: null, lamp: null, tap: null, say: null, gave: false });
 
       const push = Math.hypot(inp.side, inp.ahead);
       const steady = !w.air && !w.chair;
@@ -380,10 +469,14 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       // молитва: первый шаг, прыжок, стул или повторное нажатие её заканчивают
       const p = w.pray;
       let glancing = false;
-      if (asked && !p.on && !w.air && push < 0.05 && !inp.low && (!w.chair || (w.chair.k === 1 && !w.chair.leaving))) Object.assign(p, { on: true, free: false, was: w.pitch });
-      else if (p.on && (asked || jump || act || inp.low || w.air || push > 0.05 || w.chair?.leaving)) p.on = false;
+      const calm = !w.air && push < 0.05 && !inp.low && !w.hug;
+      if (kneeled && w.chair) setToast("Встаньте, чтобы опуститься на колени");
+      if ((asked || kneeled) && !p.on && calm && (!w.chair || (!kneeled && w.chair.k === 1 && !w.chair.leaving))) Object.assign(p, { on: true, free: false, was: w.pitch, knees: kneeled });
+      else if (p.on && kneeled && !p.knees && !w.chair) p.knees = true; // молился стоя — опустился на колени
+      else if (p.on && (asked || kneeled || jump || act || inp.low || w.air || push > 0.05 || w.chair?.leaving)) p.on = false;
       if (p.on && turned) p.free = true;
       p.k = clamp(p.k + ((p.on ? 1 : -1) * dt) / (reduced ? 0.01 : 0.9), 0, 1);
+      p.kneel = clamp(p.kneel + ((p.on && p.knees ? 1 : -1) * dt) / (reduced ? 0.01 : 0.9), 0, 1);
       if (!p.free && p.k > 0) {
         // своими глазами видно сложенные руки; со стороны камера обходит человека и показывает его спереди
         const [tilt, round] = [p.on ? (own ? -1.12 : -0.12) : p.was, p.on && !own ? near(w.yaw, w.body + 2.5) : 0];
@@ -392,6 +485,29 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         glancing = Math.abs(w.pitch - tilt) > 0.004 || Math.abs(round) > 0.004;
       }
       showPraying(p.on);
+      showKneeling(p.on && p.knees);
+
+      // объятие: подойти, повернуться друг к другу; шаг джойстиком или стул его прерывают
+      const g = w.hug;
+      const since = g ? performance.now() - g.at : 0;
+      if (g && (since > HUG_MS || push > 0.2 || w.chair || jump)) {
+        w.hug = null;
+        w.yaw = g.yaw;
+      } else if (g) {
+        const [tx, tz] = [g.x - w.at.x, g.z - w.at.z];
+        const far = Math.hypot(tx, tz);
+        if (far > 0.01 && dt > 0) {
+          const stride = Math.min(1, (1.4 * dt) / far);
+          const next = move(w.at, tx * stride, tz * stride, w.feet);
+          w.way += Math.hypot(next.x - w.at.x, next.z - w.at.z);
+          w.at = next;
+        }
+        w.body += near(w.body, g.yaw) * (1 - Math.exp(-dt * 10));
+        const ease = 1 - Math.exp(-dt * 5);
+        w.yaw += near(w.yaw, g.yaw + 1.25) * ease;
+        w.pitch = damp(w.pitch, -0.12, 5, dt);
+        w.zoom = Math.max(w.zoom, 1.7);
+      }
 
       // разгон и остановка мягкие, поэтому шаг не дёргает камеру; назад и пригнувшись не бегают
       const running = inp.run && inp.ahead > 0.3 && !inp.low;
@@ -471,7 +587,8 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       const low = inp.low && !w.chair ? 1 : 0;
       w.low = Math.abs(low - w.low) < 0.005 ? low : damp(w.low, low, 14, dt);
       const tall = lerp(lerp(WALK.eye, WALK.low, w.low), WALK.seated, sit);
-      const eye = w.feet + tall - w.dip * 0.16;
+      const kneel = THREE.MathUtils.smoothstep(p.kneel, 0, 1);
+      const eye = w.feet + tall - w.dip * 0.16 - kneel * 0.46;
 
       const cosP = Math.cos(w.pitch);
       heading.set(-Math.sin(w.yaw) * cosP, Math.sin(w.pitch), -Math.cos(w.yaw) * cosP);
@@ -482,7 +599,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         if (inp.ahead > 0.2 && !turned) w.yaw -= inp.side * 0.55 * dt; // камера плавно доворачивает за шагом
       }
       const behind = avatar && !own;
-      if (own && !w.chair) w.body = w.yaw; // в зеркале человек смотрит туда же, куда и камера
+      if (own && !w.chair && !w.hug) w.body = w.yaw; // в зеркале человек смотрит туда же, куда и камера
       // камера стоит сзади и чуть правее плеча; проверяем ровно этот отрезок, иначе она заходит за стену
       const [rx, rz] = [Math.cos(w.yaw), -Math.sin(w.yaw)];
       const [bx, bz] = [rx * SHOULDER - heading.x, rz * SHOULDER - heading.z];
@@ -494,8 +611,8 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       const third = Math.min(1, w.boom / 0.75);
       // шаг виден глазами: голова чуть качается вверх-вниз и из стороны в сторону
       const sway = reduced || w.air ? 0 : Math.min(1, w.pace / WALK.speed) * (1 - third);
-      const bob = Math.sin(w.way * 8.85) * 0.024 * sway;
-      const side = SHOULDER * w.boom + Math.sin(w.way * 4.42) * 0.014 * sway;
+      const bob = Math.sin(w.way * 8.85) * 0.012 * sway;
+      const side = SHOULDER * w.boom + Math.sin(w.way * 4.42) * 0.007 * sway;
       camera.position.set(here.x + rx * side, eye + bob - 0.12 * third, here.z + rz * side).addScaledVector(heading, -w.boom);
       if (own && w.chair) {
         // сидя голова чуть впереди туловища
@@ -524,12 +641,13 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       const wave = greeting < 1700 && prayer < 0.1 ? THREE.MathUtils.smoothstep(Math.min(greeting, 1700 - greeting), 0, 300) : 0;
       const press = w.press ? THREE.MathUtils.smoothstep(w.press.k, 0, 1) : 0;
       const spot = avatar && w.press ? avatar.root.worldToLocal(w.press.at.clone()) : undefined;
-      avatar?.pose(w.way, w.pace, reduced ? 0 : performance.now() / 1000, { sit, low: crouched * (1 - air), air, hold, pray: prayer, wave, press, reach: spot });
-      online?.send({ x: here.x, z: here.z, feet: w.feet, yaw: w.body, sit, low: crouched, pray: prayer, hold, air: w.air, seat: w.chair ? SEATS.findIndex((s) => s.id === w.chair!.seat.id) : -1, out });
+      const hug = w.hug ? hugAt(performance.now() - w.hug.at) : 0;
+      avatar?.pose(w.way, w.pace, reduced ? 0 : performance.now() / 1000, { sit, low: crouched * (1 - air), air, hold, pray: prayer, wave, press, reach: spot, kneel, hug });
+      online?.send({ x: here.x, z: here.z, feet: w.feet, yaw: w.body, sit, low: crouched, pray: prayer, hold, kneel, air: w.air, seat: w.chair ? SEATS.findIndex((s) => s.id === w.chair!.seat.id) : -1, out });
       offer(w.chair ? (w.chair.leaving ? null : "stand") : !w.air && chairAhead(w.at, w.yaw, vacant) ? "sit" : null);
       return (
-        push > 0 || turned || act || !!w.press || greeting < 1700 || glancing || (p.on ? p.k < 1 : p.k > 0) || lamp !== null || !!tap || w.pace > 0.02 || w.air || w.dip > 0 || w.feet !== floor || w.low !== low ||
-        Math.abs(w.boom - reach) > 0.004 || camera.fov !== wide || (!!w.chair && (w.chair.leaving || w.chair.k < 1))
+        push > 0 || turned || !!(w.spin.x || w.spin.y) || act || !!w.press || !!w.hug || (p.on && p.knees ? p.kneel < 1 : p.kneel > 0) || greeting < 1700 || glancing || (p.on ? p.k < 1 : p.k > 0) || lamp !== null || !!tap || w.pace > 0.02 || w.air || w.dip > 0 || w.feet !== floor || w.low !== low ||
+        Math.abs(w.boom - reach) > 0.004 || camera.fov !== wide || (!!w.chair && (w.chair.leaving || w.chair.k < 1)) || (!reduced && !!(wearRef.current & GEAR.sparkler))
       );
     };
     const applyDpr = () => {
@@ -704,16 +822,27 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
           invalidate();
         });
       },
+      wear(mask) {
+        avatar?.wear(mask);
+        online?.wear(mask);
+        invalidate();
+      },
+      renew: () => online?.renew(),
       setHero(name) {
         wanted = name;
+        if (!online) void prepare(gearSample());
         online ??= joinHall({
           hero: name,
+          wear: wearRef.current,
           onCount(n) {
             setTogether(n !== null);
+            if (n === null) setServer((serverVersion = 0));
             cb.current.onCompany?.(n);
           },
-          onChat: setTyping,
+          onServer: (v) => setServer((serverVersion = v)),
+          onAct: meet,
           onHear: (name, text) => cb.current.hear(name, text),
+          onLamps: (on) => hall.switches.set(on),
           onChange: () => invalidate(),
         });
         online.setHero(name);
@@ -723,6 +852,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
             if (disposed || wanted !== name || !before) return next.dispose();
             avatar = next;
             hall.setAvatar(next);
+            next.wear(wearRef.current);
             next.pose(0, 0, 0);
             invalidate();
           },
@@ -737,7 +867,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         const pos = new THREE.Vector3(WALK_START.x, eye, WALK_START.z);
         flyTo({ pos, target: pos.clone().add(new THREE.Vector3(0, 0, -1)), fov: size.w / size.h < 0.8 ? 72 : 58 }, 1300, () => {
           controls.enabled = false;
-          walker = { at: { ...WALK_START }, yaw: 0, pitch: -0.08, pace: 0, way: 0, body: 0, boom: 0, feet: floorAt(WALK_START), up: 0, air: false, dip: 0, low: 0, zoom: BOOM, fov: camera.fov, pray: { on: false, k: 0, free: false, was: 0 }, press: null, chair: null };
+          walker = { at: { ...WALK_START }, yaw: 0, pitch: -0.08, pace: 0, way: 0, body: 0, boom: 0, spin: { x: 0, y: 0 }, feet: floorAt(WALK_START), up: 0, air: false, dip: 0, low: 0, zoom: BOOM, fov: camera.fov, pray: { on: false, k: 0, free: false, was: 0, knees: false, kneel: 0 }, hug: null, press: null, chair: null };
           invalidate();
         });
       },
@@ -753,6 +883,9 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         offerLights(false);
         offerTithe(false);
         showPraying(false);
+        showKneeling(false);
+        setAsk(null);
+        setToast(null);
         setOpened(null);
         setLines([]);
         hall.switches.reset(); // места выбирают при полном свете
@@ -894,21 +1027,35 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
     change(walkInput.current);
     api.current?.invalidate();
   };
+  /** выбрано в круге действий */
+  const act = (id: ActionId) => {
+    setOpened(null);
+    if (id === "pray") input((i) => (i.pray = true));
+    else if (id === "kneel") input((i) => (i.kneel = true));
+    else if (id === "hug") input((i) => (i.hug = true));
+    else if (id === "salam") {
+      if (together) hear("", PHRASES[SALAM], true);
+      input((i) => (i.say = SALAM));
+    } else void shop.tap(id);
+  };
 
   return (
     <>
       <div ref={host} role="img" aria-label="3D-зал" data-phase={phase} className={`absolute inset-0 transition-opacity duration-500 ${phase === "loading" ? "opacity-0" : ""}`} />
+      {walking && ownEyes && <Eyelids shut={praying} />}
       {walking && (
         <WalkPad
           chair={chairAct}
           lights={lights}
           praying={praying}
+          onActions={() => setOpened("actions")}
           together={together}
-          aim={ownEyes && chairAct !== "stand"}
+          aim={ownEyes && chairAct !== "stand" && !praying}
           chatting={opened === "chat"}
           onChat={(open) => setOpened(open ? "chat" : null)}
           tithe={atBox}
           onTithe={() => setOpened("tithe")}
+          busy={opened !== null}
           onInput={input}
         />
       )}
@@ -916,13 +1063,22 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       {walking && together && opened === "chat" && (
         <ChatPanel
           lines={lines}
-          typing={typing}
+          typing={server >= 2}
           onClose={() => setOpened(null)}
           onSay={(what) => {
-            hear("", typeof what === "number" ? PHRASES[what] : what, true);
+            hear("", typeof what === "number" ? PHRASES[what] : censor(what), true);
             input((i) => (i.say = what));
           }}
         />
+      )}
+      {walking && opened === "actions" && (
+        <ActionWheel owned={shop.owned} wear={shop.wear} praying={praying} kneeling={kneeling} onClose={() => setOpened(null)} onPick={act} />
+      )}
+      {walking && ask && <HugAsk name={ask.name} onNo={() => setAsk(null)} onYes={() => { setAsk(null); input((i) => (i.yes = ask.from)); }} />}
+      {walking && toast && (
+        <p role="status" className="fade pointer-events-none fixed inset-x-6 top-[calc(var(--safe-top)+120px)] z-30 mx-auto w-fit rounded-2xl bg-night/85 px-4 py-2 text-center text-[14px] leading-snug text-ivory">
+          {toast}
+        </p>
       )}
       {walking && opened === "tithe" && <TitheSheet onClose={() => setOpened(null)} onPaid={() => input((i) => (i.gave = true))} />}
       {church && phase !== "ready" && (
@@ -939,5 +1095,16 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         </div>
       )}
     </>
+  );
+}
+
+/** Молится — глаза закрываются: веки сходятся, и становится темно. Кнопки остаются видны поверх. */
+function Eyelids({ shut }: { shut: boolean }) {
+  const lid = `absolute inset-x-0 h-[75%] from-black from-70% to-transparent transition-transform ease-in-out motion-reduce:transition-none ${shut ? "delay-500 duration-[1400ms]" : "duration-700"}`;
+  return (
+    <div aria-hidden data-eyes={shut ? "shut" : "open"} className="pointer-events-none absolute inset-0 overflow-hidden">
+      <div className={`${lid} top-0 bg-linear-to-b ${shut ? "" : "-translate-y-full"}`} />
+      <div className={`${lid} bottom-0 bg-linear-to-t ${shut ? "" : "translate-y-full"}`} />
+    </div>
   );
 }

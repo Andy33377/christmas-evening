@@ -6,6 +6,8 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import type { Hero } from "@/lib/walk";
 import { dimmable } from "./lamps";
 import { living } from "./shaders";
+import { GEAR } from "@/lib/shop/items";
+import { createGear, type Gear, type RingSpot } from "./gear";
 import { modelUrl } from "./venue-model";
 
 /**
@@ -19,7 +21,9 @@ type Part = { geometry: THREE.BufferGeometry; material: THREE.Material };
 /** подробная фигура, средняя и облегчённая для дальних столов */
 export type Guest = { near: Part[]; far: Part[]; low: Part[] };
 
-const file = (name: string) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(modelUrl(`person_${name}.glb`));
+const file = (name: string) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(modelUrl(`${name}.glb`));
+/** фигура для прогулки: у первых двух она в одном файле с сидящими гостями, у остальных — в своём */
+const walkFile = (name: Hero) => file(name === "a" || name === "b" ? `person_${name}` : `walk_${name}`);
 
 function dress(old: THREE.Material): THREE.Material {
   const { map, transparent } = old as THREE.MeshStandardMaterial;
@@ -64,7 +68,7 @@ function parts(root: THREE.Object3D, name: string, made: Map<THREE.Material, THR
 export async function loadGuests(): Promise<Guest[]> {
   return Promise.all(
     GUESTS.map(async (name) => {
-      const { scene } = await file(name);
+      const { scene } = await file(`person_${name}`);
       scene.updateMatrixWorld(true);
       const made = new Map<THREE.Material, THREE.Material>();
       return { near: parts(scene, `sit_${name}`, made), far: parts(scene, `sit_${name}_far`, made), low: parts(scene, `sit_${name}_low`, made) };
@@ -72,8 +76,8 @@ export async function loadGuests(): Promise<Guest[]> {
   );
 }
 
-/** Насколько человек сел, пригнулся, оторвался от пола, держится за спинку стула, молится, машет рукой и тянется к выключателю, 0…1; reach — точка в зале, которой касается палец */
-export type Act = { sit: number; low: number; air: number; hold: number; pray: number; wave: number; press?: number; reach?: THREE.Vector3 };
+/** Насколько человек сел, пригнулся, оторвался от пола, держится за спинку стула, молится, машет рукой, тянется к выключателю, стоит на коленях и обнимает, 0…1; reach — точка в зале, которой касается палец */
+export type Act = { sit: number; low: number; air: number; hold: number; pray: number; wave: number; press?: number; reach?: THREE.Vector3; kneel?: number; hug?: number };
 const STILL: Act = { sit: 0, low: 0, air: 0, hold: 0, pray: 0, wave: 0 };
 /** Шаг анимации: way — пройдено метров, pace — скорость м/с, time — с */
 type PoseFn = (way: number, pace: number, time: number, act?: Act) => void;
@@ -81,6 +85,8 @@ type PoseFn = (way: number, pace: number, time: number, act?: Act) => void;
 export type Avatar = {
   root: THREE.Group;
   pose: PoseFn;
+  /** надетые вещи, маска из lib/shop/items.ts */
+  wear(mask: number): void;
   /** чужими глазами человек виден целиком, своими — без головы: камера на её месте. Тень и отражение всегда полные */
   headless(yes: boolean): void;
   dispose(): void;
@@ -157,6 +163,20 @@ function foldedArm(bone: Record<string, THREE.Object3D>, s: "L" | "R", palm: num
   return { up, fore: up.clone().invert().multiply(fore), hand: fore.clone().invert().multiply(hand) };
 }
 
+/** Лёгкое дружеское объятие: руки уходят за спину того, кто стоит напротив; правая выше, левая ниже — тогда у двоих они не сталкиваются */
+function huggingArm(bone: Record<string, THREE.Object3D>, s: "L" | "R") {
+  const out = s === "L" ? -1 : 1;
+  const [upper, lower, wrist] = [bone[`upperarm01${s}`], bone[`lowerarm01${s}`], bone[`wrist${s}`]];
+  const shoulder = upper.position.clone().add(upper.parent!.position);
+  const at = new THREE.Vector3(out * 0.03, shoulder.y + (s === "R" ? 0.01 : -0.19), -0.44).sub(shoulder);
+  const reach = lower.position.length() + wrist.position.length();
+  if (at.length() > reach * 0.99) at.setLength(reach * 0.99);
+  const elbow = bend(lower.position.length(), wrist.position.length(), at, new THREE.Vector3(out, -0.25, 0.2));
+  const up = aimed(lower.position, elbow, 0.3);
+  const fore = aimed(wrist.position, at.clone().sub(elbow), 1.6);
+  return { up, fore: up.clone().invert().multiply(fore), hand: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), out * 0.5) };
+}
+
 const bonesOf = (scene: THREE.Object3D): Record<string, THREE.Object3D> => Object.fromEntries(JOINTS.map((j) => [j, scene.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(j))!]));
 const seatedOut = (scene: THREE.Object3D) => {
   const sitting: THREE.Object3D[] = [];
@@ -165,17 +185,20 @@ const seatedOut = (scene: THREE.Object3D) => {
 };
 
 /** Скелет стоящей фигуры → функция, которая ставит его в нужную позу */
-function animate(bone: Record<string, THREE.Object3D>, body: THREE.Mesh[]): PoseFn {
-  // формы кисти: сомкнутые прямые пальцы и вытянутый указательный (порядок — в compress.mts)
-  const hands = body.filter((m) => m.morphTargetInfluences?.length === 2);
+function animate(bone: Record<string, THREE.Object3D>, body: THREE.Mesh[], root: THREE.Object3D): { pose: PoseFn; wear(mask: number): void; gear: Gear } {
+  // формы кисти: сомкнутые прямые пальцы, вытянутый указательный и хват, а третья форма — опущенные веки (порядок — в compress.mts)
+  const hands = body.filter((m) => m.morphTargetInfluences?.length === 4);
   const rest = bone.root.position.clone();
   const [hipY, kneeY] = [bone.lowerleg01L.position.length(), bone.footL.position.length()];
 
   const palm = (hands[0]?.userData.palm as number | undefined) ?? 0.04;
   const finger = new THREE.Vector3(...((hands[0]?.userData.tip as [number, number, number] | undefined) ?? [0.01, -0.175, -0.04]));
   const folded = { L: foldedArm(bone, "L", palm), R: foldedArm(bone, "R", palm) };
+  const around = { L: huggingArm(bone, "L"), R: huggingArm(bone, "R") };
+  const gear = createGear(root, bone, hands[0]?.userData.ring as RingSpot | undefined);
 
-  const pose: PoseFn = (way, pace, time, { sit, low, air, hold, pray, wave, press = 0, reach } = STILL) => {
+  const pose: PoseFn = (way, pace, time, { sit, low, air, hold, pray, wave, press = 0, reach, kneel = 0, hug = 0 } = STILL) => {
+    const carry = 1 - Math.max(pray, hug);
     const go = Math.min(1, pace / 1.1) * (1 - air * 0.7);
     const run = THREE.MathUtils.smoothstep(pace, 1.5, 2.2);
     const a = (way / (1.42 + run * 0.6)) * Math.PI * 2;
@@ -183,20 +206,26 @@ function animate(bone: Record<string, THREE.Object3D>, body: THREE.Mesh[]): Pose
     let longest = 0;
     for (const [s, k] of [["L", 1], ["R", -1]] as const) {
       const f = a + (k < 0 ? Math.PI : 0);
-      const hip = Math.sin(f) * swing + go * (0.05 + run * 0.16) + sit * 1.4 + low * 0.78 + air * (k > 0 ? 0.55 : 0.1);
+      // на коленях бедро прямое, голень лежит на полу
+      const hip = THREE.MathUtils.lerp(Math.sin(f) * swing + go * (0.05 + run * 0.16) + sit * 1.4 + low * 0.78 + air * (k > 0 ? 0.55 : 0.1), 0, kneel);
       // колено сгибается, когда нога переносится вперёд
       const lift = Math.max(0, Math.cos(f + 0.45));
-      const knee = go * (0.1 + run * 0.22 + lift * lift * (0.95 + run * 0.65)) + sit * 1.42 + low * 1.35 + air * (k > 0 ? 0.95 : 0.6);
+      const knee = THREE.MathUtils.lerp(go * (0.1 + run * 0.22 + lift * lift * (0.95 + run * 0.65)) + sit * 1.42 + low * 1.35 + air * (k > 0 ? 0.95 : 0.6), Math.PI / 2, kneel);
       bone[`upperleg01${s}`].rotation.set(hip, 0, 0);
       bone[`lowerleg01${s}`].rotation.set(-knee, 0, 0);
       const push = go * Math.max(0, -Math.sin(f - 0.35)) * (1 - lift) * 0.42;
-      bone[`foot${s}`].rotation.set((knee - hip) * 0.85 - push, 0, 0);
-      bone[`toe1-1${s}`].rotation.set(push * 1.1, 0, 0);
+      bone[`foot${s}`].rotation.set(THREE.MathUtils.lerp((knee - hip) * 0.85 - push, -1.35, kneel), 0, 0);
+      bone[`toe1-1${s}`].rotation.set(push * 1.1 * (1 - kneel), 0, 0);
       longest = Math.max(longest, hipY * Math.cos(hip) + kneeY * Math.cos(hip - knee));
       const arm = -Math.sin(f - 0.15) * go * (0.36 + run * 0.4);
       bone[`upperarm01${s}`].rotation.set(arm + run * 0.1 + sit * 0.32 + low * 0.25 + air * 0.35 + hold * 0.62, 0, -k * go * 0.03);
       bone[`lowerarm01${s}`].rotation.set(go * (0.16 + run * 1.15) + Math.max(0, arm) * 0.5 + sit * 0.95 + low * 0.5 + air * 0.4 + hold * 0.4, 0, 0);
       bone[`wrist${s}`].rotation.set(0, 0, 0);
+      // букет в левой руке, огонёк в правой: локоть согнут, чтобы вещь была перед грудью
+      if (gear.mask & (s === "L" ? GEAR.bouquet : GEAR.sparkler)) {
+        bone[`upperarm01${s}`].rotation.x += carry * (s === "L" ? 0.25 : 0.55);
+        bone[`lowerarm01${s}`].rotation.x += carry * (s === "L" ? 1.25 : 1);
+      }
       if (wave && s === "R") {
         // локоть в стороне, ладонь у головы, предплечье качается из стороны в сторону
         bone.upperarm01R.quaternion.slerp(GREET, wave);
@@ -207,33 +236,45 @@ function animate(bone: Record<string, THREE.Object3D>, body: THREE.Mesh[]): Pose
         bone[`lowerarm01${s}`].quaternion.slerp(folded[s].fore, pray);
         bone[`wrist${s}`].quaternion.slerp(folded[s].hand, pray);
       }
+      if (hug) {
+        bone[`upperarm01${s}`].quaternion.slerp(around[s].up, hug);
+        bone[`lowerarm01${s}`].quaternion.slerp(around[s].fore, hug);
+        bone[`wrist${s}`].quaternion.slerp(around[s].hand, hug);
+      }
     }
     const calm = 1 - go;
     const breath = Math.sin(time * 1.7) * calm;
     // таз опускается ровно настолько, чтобы опорная нога стояла на полу
-    bone.root.position.set(rest.x + Math.sin(a) * go * 0.018 + Math.sin(time * 0.55) * calm * 0.008, rest.y + longest - hipY - kneeY + run * Math.abs(Math.cos(a)) * 0.05, rest.z);
+    bone.root.position.set(rest.x + Math.sin(a) * go * 0.018 + Math.sin(time * 0.55) * calm * 0.008, rest.y + longest - hipY - kneeY + run * Math.abs(Math.cos(a)) * 0.05 - kneel * 0.02, rest.z);
     if (press && reach) {
       const arm = pressArm(bone, reach, bone.root.position, finger);
       bone.upperarm01R.quaternion.slerp(arm.up, press);
       bone.lowerarm01R.quaternion.slerp(arm.fore, press);
       bone.wristR.quaternion.slerp(arm.hand, press);
     }
+    const grip = gear.mask & (GEAR.bouquet | GEAR.sparkler) ? carry * (1 - press) : 0; // держит вещь — пальцы сжаты
     for (const m of hands) {
       m.morphTargetInfluences![0] = pray;
       m.morphTargetInfluences![1] = press;
+      m.morphTargetInfluences![2] = THREE.MathUtils.smoothstep(pray, 0.35, 0.9);
+      m.morphTargetInfluences![3] = grip;
     }
     bone.root.rotation.set(0, Math.sin(a) * go * 0.09, Math.cos(a) * go * 0.022);
     bone.spine03.rotation.set(-go * 0.035 - run * 0.13 - low * 0.35 + breath * 0.008, -Math.sin(a) * go * 0.1, -Math.cos(a) * go * 0.02);
     bone.spine01.rotation.set(breath * 0.012, -Math.sin(a) * go * 0.08, 0);
     bone.neck01.rotation.set(run * 0.06 - pray * 0.2, Math.sin(a) * go * 0.05, 0);
-    bone.head.rotation.set(run * 0.06 - breath * 0.012 - pray * 0.3, Math.sin(time * 0.31) * calm * 0.12 * (1 - pray), 0);
+    // обнимаясь, каждый чуть клонится влево и смотрит другому за плечо: головы рядом, а не лицом к лицу
+    bone.spine01.rotation.z += hug * 0.06;
+    bone.neck01.rotation.z += hug * 0.12;
+    bone.head.rotation.set(run * 0.06 - breath * 0.012 - pray * 0.3, Math.sin(time * 0.31) * calm * 0.12 * (1 - pray) * (1 - hug) + hug * 0.3, 0);
+    gear.update(time, { palm: pray, point: press, grip }, Math.max(pray, hug));
   };
   pose(0, 0, 0);
-  return pose;
+  return { pose, wear: (mask) => gear.wear(mask), gear };
 }
 
 export async function loadAvatar(name: Hero): Promise<Avatar> {
-  const { scene } = await file(name);
+  const { scene } = await walkFile(name);
   const root = new THREE.Group();
   seatedOut(scene);
   scene.getObjectByName(`walk_${name}_far`)?.removeFromParent();
@@ -247,9 +288,11 @@ export async function loadAvatar(name: Hero): Promise<Avatar> {
     m.frustumCulled = false; // скелет выводит фигуру за рамки исходной позы
   }
   root.add(scene);
+  const { pose, wear } = animate(bone, body, root);
   return {
     root,
-    pose: animate(bone, body),
+    pose,
+    wear,
     headless: (yes) => void (off.value = yes ? 1 : 0),
     dispose() {
       for (const m of body) {
@@ -263,11 +306,11 @@ export async function loadAvatar(name: Hero): Promise<Avatar> {
 }
 
 /** Другой человек на прогулке. Сетки, картинка и материал у всех общие, свой только скелет */
-export type Figure = { root: THREE.Object3D; pose: PoseFn; /** рядом — подробная фигура, дальше — облегчённая */ detailed(yes: boolean): void; dispose(): void };
+export type Figure = { root: THREE.Object3D; pose: PoseFn; wear(mask: number): void; /** рядом — подробная фигура, дальше — облегчённая */ detailed(yes: boolean): void; dispose(): void };
 export type FigureKit = { sample: THREE.Object3D; make(): Figure; dispose(): void };
 
 export async function loadFigures(name: Hero): Promise<FigureKit> {
-  const { scene } = await file(name);
+  const { scene } = await walkFile(name);
   seatedOut(scene);
   const made = new Map<THREE.Material, THREE.Material>();
   const all = meshesOf(scene);
@@ -282,10 +325,13 @@ export async function loadFigures(name: Hero): Promise<FigureKit> {
     make() {
       const root = clone(scene);
       const [near, far] = [root.getObjectByName(`walk_${name}`)!, root.getObjectByName(`walk_${name}_far`)!];
+      const { pose, wear, gear } = animate(bonesOf(root), meshesOf(near), root);
       return {
         root,
-        pose: animate(bonesOf(root), meshesOf(near)),
+        pose,
+        wear,
         detailed(yes) {
+          gear.detailed(yes);
           near.visible = yes;
           far.visible = !yes;
         },

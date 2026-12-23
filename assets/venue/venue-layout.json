@@ -1,5 +1,5 @@
 {
- "hash": "986a23ec",
+ "hash": "3d245bab",
  "preliminary": true,
  "hall": {
   "w": 16.74,
@@ -58,6 +58,19 @@
    "d": 1.64
   }
  ],
+ "brethren": {
+  "wall": 0.1,
+  "door": {
+   "back": 0.64,
+   "w": 0.9
+  },
+  "table": {
+   "right": 0.92,
+   "back": 0.77,
+   "w": 1.2,
+   "d": 0.56
+  }
+ },
  "table": {
   "w": 1.8,
   "d": 1.49,

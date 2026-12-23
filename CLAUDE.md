@@ -11,7 +11,7 @@
 - `npm run corridor:build` — коридор (`build_corridor.py`, те же требования, `--quick` тоже есть). Общий код обоих скриптов — `kit.py`.
 - `npm run venue:textures` — материалы: фотосканы Poly Haven (CC0) и то, чего там нет (Python с numpy и Pillow, сеть). Результат в Git, скачанное в `.cache`.
 - `npm run people:build` — персонаж и гости за столами. Нужны `bpy`, Pillow и данные MakeHuman (`MAKEHUMAN_ASSETS`, как скачать — в начале `build_people.py`).
-- `npm run people:hands` — только формы кистей (сложенные ладони, указательный палец), без пересборки фигур.
+- `npm run people:hands` — только формы кистей (сложенные ладони, указательный палец, хват), веки и место кольца, без пересборки фигур.
 - `npm run square:build` — вид из окон зала `public/models/square.webp` (Python с numpy и Pillow, сеть).
 - `npm run winter:build` — эскиз зимнего кадра (`assets/brand/winter-render.webp`) и гирлянда. Сама картинка главной `public/winter.webp` фотореалистичная, сделана по эскизу в Canva: скрипт её не трогает.
 - `npm run music:build` — музыка `public/music/christmas.mp3` (Python с numpy, ffmpeg). Народная мелодия, звук считает сам скрипт: чужие записи в открытый репозиторий не кладём.
