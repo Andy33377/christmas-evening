@@ -49,6 +49,44 @@ export function OpenToAllLine() {
   );
 }
 
+/** Резерв всего стола одним нажатием: например, для команды. Занятые места остаются за людьми. */
+function TableReserve({ table, seats, note, setNote, showNote }: { table: number; seats: { id: string; status: string }[]; note: string; setNote: (v: string) => void; showNote: boolean }) {
+  const { run } = useAdmin();
+  const mine = SEATS.filter((s) => s.tableNumber === table).map((s) => seats.find((x) => x.id === s.id)?.status);
+  const free = mine.filter((s) => s === "free").length;
+  const reserved = mine.filter((s) => s === "reserved").length;
+  if (!free && !reserved) return null;
+  return (
+    <div className="mt-4 border-t border-line pt-4">
+      <p className="mb-2 text-sm text-soft">
+        Весь стол {table}: свободно {free}, в резерве {reserved}, занято {mine.length - free - reserved}
+      </p>
+      {showNote && free > 0 && <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={80} placeholder="Для кого (необязательно)" className="mb-2" />}
+      <div className="flex flex-wrap gap-2">
+        {free > 0 && (
+          <Btn
+            onClick={async () => {
+              if (await confirmAction(`Зарезервировать все свободные места стола ${table} (${free})?`))
+                run(() => api(`tables/${table}`, "POST", { note }), (r: { reserved: number; taken: number }) => `Стол ${table}: в резерве ${r.reserved}${r.taken ? `, занятые места (${r.taken}) остались за людьми` : ""}`);
+            }}
+          >
+            Зарезервировать весь стол
+          </Btn>
+        )}
+        {reserved > 0 && (
+          <Btn
+            onClick={async () => {
+              if (await confirmAction(`Снять резерв со всего стола ${table}?`)) run(() => api(`tables/${table}`, "DELETE"), `Резерв со стола ${table} снят`);
+            }}
+          >
+            Снять резерв со стола
+          </Btn>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function SeatingSection() {
   const { overview: data, run } = useAdmin();
   const [mode, setMode] = useState<"2d" | "3d">("2d");
@@ -170,6 +208,7 @@ export function SeatingSection() {
                     <Btn onClick={() => run(() => api(`seats/${seat.id}`, "DELETE"), "Резерв снят")}>Снять резерв</Btn>
                   </>
                 )}
+                <TableReserve table={geo.tableNumber} seats={data.seats} note={note} setNote={setNote} showNote={seat.status !== "free"} />
               </>
             ) : (
               <p className="text-sm text-soft">Выберите место на схеме или человека в списке.</p>

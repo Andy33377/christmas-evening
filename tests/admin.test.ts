@@ -7,8 +7,10 @@ import {
   listParticipants,
   moveBooking,
   reserveSeat,
+  reserveTable,
   setBookingState,
   unreserveSeat,
+  unreserveTable,
 } from "@/lib/booking/admin";
 import { buildExport, entranceList } from "@/lib/export";
 import { EXPORT_KINDS } from "@/lib/validation";
@@ -62,6 +64,20 @@ describe("admin operations", () => {
     expect((await prisma.seat.findUniqueOrThrow({ where: { id: "T01-S02" } })).reserveNote).toBe("Семья Петровых");
     expect(await unreserveSeat(ADMIN_ID, "T01-S02")).toEqual({ ok: true });
     expect((await prisma.seat.findUniqueOrThrow({ where: { id: "T01-S02" } })).reserved).toBe(false);
+  });
+
+  it("reserves a whole table for a team, keeping seats already taken", async () => {
+    await book(1, "T02-S05");
+    expect(await reserveTable(ADMIN_ID, 2, "Команда")).toEqual({ ok: true, reserved: 11, taken: 1 });
+    const seats = await prisma.seat.findMany({ where: { tableNumber: 2 } });
+    expect(seats.filter((x) => x.reserved)).toHaveLength(11);
+    expect(seats.find((x) => x.id === "T02-S05")!.reserved).toBe(false);
+    expect(seats.filter((x) => x.reserved).every((x) => x.reserveNote === "Команда")).toBe(true);
+    expect((await bookSeat({ telegramId: 2, firstName: "А", lastName: "Б", seatId: "T02-S01" })).ok).toBe(false);
+    expect(await prisma.seat.count({ where: { reserved: true, tableNumber: { not: 2 } } })).toBe(0);
+    expect(await unreserveTable(ADMIN_ID, 2)).toEqual({ ok: true });
+    expect(await prisma.seat.count({ where: { reserved: true } })).toBe(0);
+    expect(await reserveTable(ADMIN_ID, 99)).toEqual({ ok: false, error: "unknown_table" });
   });
 
   it("never lets a reserve and a booking land on the same seat at once", async () => {

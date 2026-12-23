@@ -103,7 +103,7 @@ test("резервирование и снятие резерва", async ({ pag
   await page.waitForTimeout(400);
   await page.locator("[data-seat='T05-S12'] rect").last().click();
   await expect(page.locator("p", { hasText: "Резерв: Семья Петровых" })).toBeVisible();
-  await page.getByRole("button", { name: "Снять резерв" }).click();
+  await page.getByRole("button", { name: "Снять резерв", exact: true }).click();
   await expect(page.getByText("Резерв снят")).toBeVisible();
   expect(await sql(`SELECT reserved FROM "Seat" WHERE id='T05-S12'`)).toEqual([{ reserved: false }]);
 });
@@ -246,4 +246,21 @@ test("Тайный друг: видно, кто ещё не открыл, и о�
   await page.getByRole("button", { name: "Напомнить им" }).click();
   await expect(page.getByRole("combobox").filter({ hasText: "Ещё не открыли Тайного друга (1)" })).toBeVisible();
   await expect(page.getByText(/Ты ещё не посмотрел\(а\), кому готовишь подарок/).first()).toBeVisible();
+});
+
+test("весь стол резервируется одним нажатием, занятые места остаются за людьми", async ({ page }) => {
+  await book(page, 401, "T01-S04", "Анна", "Иванова");
+  await login(page);
+  await page.locator("[data-table='1']").click();
+  await page.waitForTimeout(400);
+  await page.locator("[data-seat='T01-S01'] rect").last().click();
+  await expect(page.getByText("Весь стол 1: свободно 11, в резерве 0, занято 1")).toBeVisible();
+  await page.getByPlaceholder("Для кого (необязательно)").first().fill("Команда");
+  await page.getByRole("button", { name: "Зарезервировать весь стол" }).click();
+  await expect(page.getByText("Стол 1: в резерве 11, занятые места (1) остались за людьми")).toBeVisible();
+  expect(await sql(`SELECT count(*)::int AS n FROM "Seat" WHERE "tableNumber"=1 AND reserved AND "reserveNote"='Команда'`)).toEqual([{ n: 11 }]);
+  await page.screenshot({ path: "test-results/table-reserve.png" });
+  await page.getByRole("button", { name: "Снять резерв со стола" }).click();
+  await expect(page.getByText("Резерв со стола 1 снят")).toBeVisible();
+  expect(await sql(`SELECT count(*)::int AS n FROM "Seat" WHERE reserved`)).toEqual([{ n: 0 }]);
 });
