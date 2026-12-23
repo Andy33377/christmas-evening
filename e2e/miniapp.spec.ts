@@ -57,6 +57,7 @@ test("одно место на человека: отменил бронь — �
   await expect(page.getByText("Ваше место")).toHaveCount(0);
   await pickSeat(page, "T05-S02");
   await page.getByRole("button", { name: "Занять это место" }).click();
+  await expect(page.getByText("Ваше место")).toBeVisible();
   await expect(page.getByText("Стол 5 · Место 2")).toBeVisible();
   expect(await sql(`SELECT "seatId" FROM "Booking"`)).toEqual([{ seatId: "T05-S02" }]);
 });
