@@ -29,6 +29,10 @@ export const POST = adminRoute(async (req, adminId) => {
         return friend.tagUnmarked(adminId, a.ids, a.gender);
       case "rule":
         return friend.setNoMalePairs(adminId, a.on);
+      case "trial":
+        return friend.startTrial(adminId, a.giverId, a.receiverId);
+      case "trial_end":
+        return friend.endTrial(adminId);
     }
   };
   const result = await run();

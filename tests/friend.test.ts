@@ -3,6 +3,8 @@ import { prisma } from "@/lib/db";
 import { draw, isValidDraw } from "@/lib/friend/draw";
 import {
   addLatePlayer,
+  endTrial,
+  startTrial,
   archiveRound,
   generateRound,
   getFriendAdminState,
@@ -57,6 +59,29 @@ describe("жеребьёвка", () => {
   }
   const pairs = () => prisma.secretFriendAssignment.findMany({ where: { round: { status: { in: ["GENERATED", "PUBLISHED"] } } } });
   const user = (i: number) => ({ id: 1000 + i });
+
+  it("проба: подарок видит только проверяющий, настоящая жеребьёвка идёт своим чередом", async () => {
+    await seed(4);
+    expect(await startTrial(ADMIN_ID, 1, 1)).toEqual({ ok: false, error: "same" });
+    expect(await startTrial(ADMIN_ID, 1, 99)).toEqual({ ok: false, error: "not_found" });
+    expect(await startTrial(ADMIN_ID, 1, 2)).toEqual({ ok: true });
+    expect(await getMyFriend(user(1))).toEqual({ status: "ready", trial: true });
+    expect(await openMyFriend(user(1))).toEqual({ status: "opened", recipient: "Гость 2", trial: true });
+    for (const i of [2, 3, 4]) expect(await openMyFriend(user(i))).toEqual({ status: "waiting" });
+    expect(await getFriendAdminState()).toMatchObject({ status: "DRAFT", counts: { assigned: 0, viewed: 0 }, trial: { giver: "Гость 1", receiver: "Гость 2", viewed: true } });
+    await endTrial(ADMIN_ID);
+    expect(await getMyFriend(user(1))).toEqual({ status: "waiting" });
+
+    await startTrial(ADMIN_ID, 1, 2);
+    await setNoMalePairs(ADMIN_ID, false);
+    expect(await generateRound(ADMIN_ID)).toMatchObject({ ok: true, count: 4 });
+    expect(await getMyFriend(user(1))).toEqual({ status: "ready", trial: true });
+    await publishRound(ADMIN_ID);
+    // проба исчезла: у всех настоящий, ещё не открытый результат
+    for (const i of range(4)) expect(await getMyFriend(user(i))).toEqual({ status: "ready" });
+    expect(await prisma.secretFriendRound.count()).toBe(1);
+    expect(await startTrial(ADMIN_ID, 1, 2)).toEqual({ ok: false, error: "published" });
+  });
 
   it("ожидающие не участвуют; до публикации результата не видно", async () => {
     await seed(5, 2);

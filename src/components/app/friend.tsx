@@ -54,6 +54,7 @@ export function Friend({ friend, onChange }: { friend: MyFriend; onChange: (f: M
       <div className="flex flex-1 flex-col items-center justify-center py-2 text-center">
         <GiftBox open={!!recipient} dimmed={!playable && friend.status !== "waiting"} name={recipient} />
         <div className="mt-5 min-h-24" aria-live="polite">
+          {playable && friend.trial && <p className="mb-2 text-[13px] text-soft">Проверка организатора. Это не настоящий Тайный друг</p>}
           {title && <h2 className="font-display text-[24px] font-medium leading-7">{title}</h2>}
           <p className="mx-auto mt-2 max-w-[19rem] text-balance text-[15px] leading-relaxed text-soft">{text}</p>
         </div>

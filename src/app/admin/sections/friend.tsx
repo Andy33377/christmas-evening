@@ -18,6 +18,8 @@ const HISTORY: Record<string, string> = {
   friend_rule: "Изменено правило «парни не дарят парням»",
   friend_tag: "Участники отмечены списком",
   friend_reveal: "Просмотрены пары",
+  friend_trial: "Запущена проба",
+  friend_trial_end: "Проба закончена",
 };
 
 export function RuleLine({ data, refresh }: { data: FriendAdminState; refresh: () => void }) {
@@ -70,6 +72,8 @@ export function FriendSection() {
   const [person, setPerson] = useState("");
   const [a, setA] = useState("");
   const [b, setB] = useState("");
+  const [tester, setTester] = useState("");
+  const [shown, setShown] = useState("");
   const [pairs, setPairs] = useState<{ giver: string; receiver: string }[] | null>(null);
   if (!f) return <Loading offline={offline} />;
 
@@ -240,6 +244,36 @@ export function FriendSection() {
               </Btn>
             )}
           </div>
+        </Card>
+      )}
+
+      {!published && (
+        <Card title="Проверить на одном человеке" hint="Подарок увидит только он, с пометкой «Проверка». На настоящую жеребьёвку это не влияет.">
+          {f.trial ? (
+            <>
+              <p className="mb-3 text-[14px] leading-relaxed">
+                {f.trial.giver} → {f.trial.receiver}
+                <span className="block text-soft">
+                  {f.trial.viewed ? "Подарок открыт, всё работает." : f.trial.linked ? "Подарок ждёт в приложении, вкладка «Тайный друг»." : "Пусть откроет приложение, затем подтвердите аккаунт в разделе «Участники»."}
+                </span>
+              </p>
+              <Btn onClick={() => act({ action: "trial_end" }, "Проба закончена")}>Закончить пробу</Btn>
+            </>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              <Select aria-label="Кто проверяет" value={tester} onChange={(e) => setTester(e.target.value)} className="flex-1 basis-44">
+                <option value="">Кто проверяет</option>
+                {options()}
+              </Select>
+              <Select aria-label="Кто ему попадётся" value={shown} onChange={(e) => setShown(e.target.value)} className="flex-1 basis-44">
+                <option value="">Кто ему попадётся</option>
+                {options()}
+              </Select>
+              <Btn disabled={!tester || !shown || tester === shown} onClick={() => act({ action: "trial", giverId: Number(tester), receiverId: Number(shown) }, "Проба запущена")}>
+                Запустить пробу
+              </Btn>
+            </div>
+          )}
         </Card>
       )}
 

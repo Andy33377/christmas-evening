@@ -185,6 +185,7 @@ enum RoundStatus {
 }
 
 /// Одновременно может существовать только одна GENERATED/PUBLISHED жеребьёвка (частичный индекс в миграции).
+/// DRAFT — проба организатора: одна пара, видит только проверяющий, при публикации удаляется.
 model SecretFriendRound {
   id          Int                      @id @default(autoincrement())
   status      RoundStatus              @default(DRAFT)
