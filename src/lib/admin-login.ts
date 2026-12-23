@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { resolveRole } from "@/lib/access";
 import { optOut } from "@/lib/comms/service";
+import { connectGroup, GROUP_LINK_ARG } from "@/lib/group-post";
 import { EVENT_CHECKIN_LABEL, EVENT_DATE_LABEL, EVENT_TIME_LABEL } from "@/lib/time";
 
 /**
@@ -51,7 +52,7 @@ export async function pollLoginRequest(nonce: string): Promise<{ status: "pendin
 // ---------- обработка сообщений бота ----------
 
 type Update = {
-  message?: { chat: { id: number; type: string }; from?: { id: number; username?: string }; text?: string };
+  message?: { chat: { id: number; type: string; title?: string }; from?: { id: number; username?: string }; text?: string };
   callback_query?: { id: string; from: { id: number; username?: string }; data?: string; message?: { chat: { id: number }; message_id: number } };
 };
 
@@ -59,6 +60,16 @@ type BotCall = (method: string, payload: Record<string, unknown>) => Promise<unk
 
 export async function handleBotUpdate(update: Update, call: BotCall, botUsername: string) {
   const msg = update.message;
+  // Бота добавили в группу по ссылке из админки: Telegram сам пишет там «/start@бот post» от имени того, кто добавил
+  if (msg?.text && (msg.chat.type === "group" || msg.chat.type === "supergroup") && msg.from) {
+    const [command, arg] = msg.text.trim().split(/\s+/, 2);
+    if (command.toLowerCase() !== `/start@${botUsername.toLowerCase()}` || arg !== GROUP_LINK_ARG) return;
+    const role = await resolveRole(msg.from);
+    if (role !== "ADMIN" && role !== "SUPERADMIN") return; // в чужой группе молчим
+    await connectGroup(msg.from.id, msg.chat.id, msg.chat.title ?? "");
+    await call("sendMessage", { chat_id: msg.from.id, text: `Группа «${msg.chat.title ?? ""}» подключена. Вернитесь в админку, раздел «Объявления», чтобы отправить пост.` });
+    return;
+  }
   if (msg?.text && msg.chat.type === "private" && msg.from) {
     const [command, arg = ""] = msg.text.trim().split(/\s+/, 2);
     if (/^\/?(stop|стоп)$/i.test(command)) {

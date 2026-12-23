@@ -63,6 +63,8 @@ export const grantSchema = z.object({
 });
 export const revokeSchema = z.union([z.object({ id: z.string().regex(/^\d{1,18}$/) }).strict(), z.object({ username: z.string().max(33) }).strict()]);
 export const settingsSchema = z.object({ showNames: z.boolean() }).or(z.object({ openToAll: z.boolean() }));
+export const opensAtSchema = z.object({ opensAt: z.iso.datetime().refine((v) => Date.parse(v) > Date.now()).nullable() });
+export const groupPostSchema = z.object({ to: z.enum(["me", "group"]), text: z.string().trim().min(1).max(4000) });
 
 /** Числовой id из адреса; null — некорректный. */
 export function parseId(raw: string): number | null {

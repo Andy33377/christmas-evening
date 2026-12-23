@@ -2,13 +2,15 @@ import type { BookingState } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { env } from "@/lib/env";
 import { isKnownSeatId, SEATS, TOTAL_SEATS } from "@/lib/hall-layout";
-import { audit, isUniqueViolation, lockSeats, readState, type Result, type SeatError } from "./common";
+import { audit, effectiveState, isUniqueViolation, lockSeats, readState, type Result, type SeatError, upcoming } from "./common";
 
 export const getBookingState = () => readState();
 
 export async function setBookingState(adminId: number, state: BookingState) {
   await prisma.$transaction(async (tx) => {
     await tx.eventSettings.upsert({ where: { id: 1 }, create: { id: 1, state }, update: { state } });
+    // назначенное время уже прошло: иначе возврат в «Ожидание» тут же открыл бы рассадку снова
+    await tx.eventSettings.updateMany({ where: { id: 1, opensAt: { lte: new Date() } }, data: { opensAt: null } });
     await audit(tx, adminId, "set_state", { state });
   });
 }
@@ -17,6 +19,14 @@ export async function setSeatingOption(adminId: number, option: { showNames: boo
   await prisma.$transaction(async (tx) => {
     await tx.eventSettings.upsert({ where: { id: 1 }, create: { id: 1, ...option }, update: option });
     await audit(tx, adminId, "showNames" in option ? "set_show_names" : "set_open_to_all", option);
+  });
+}
+
+/** Назначить, когда рассадка откроется сама, или отменить (null). */
+export async function setOpensAt(adminId: number, opensAt: Date | null) {
+  await prisma.$transaction(async (tx) => {
+    await tx.eventSettings.upsert({ where: { id: 1 }, create: { id: 1, opensAt }, update: { opensAt } });
+    await audit(tx, adminId, "set_opens_at", { opensAt: opensAt?.toISOString() ?? null });
   });
 }
 
@@ -159,5 +169,5 @@ export async function getAdminOverview() {
     counts.free++;
     return { id: s.id, status: "free" };
   });
-  return { state: settings?.state ?? ("WAITING" as const), showNames: settings?.showNames ?? false, openToAll: settings?.openToAll ?? false, channel: !!env.channelId, counts, seats: result };
+  return { state: effectiveState(settings), opensAt: upcoming(settings), showNames: settings?.showNames ?? false, openToAll: settings?.openToAll ?? false, channel: !!env.channelId, counts, seats: result };
 }

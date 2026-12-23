@@ -188,6 +188,29 @@ test("парни не дарят парням: отметки ставятся �
   await expect(page.getByText("Готово, пар: 3")).toBeVisible();
 });
 
+test("рассадка: время открытия назначается и отменяется", async ({ page }) => {
+  await sql(`UPDATE "EventSettings" SET state='WAITING'`);
+  await login(page, "Рассадка");
+  await page.getByLabel("Открыть автоматически").fill("2099-12-25T17:00");
+  await page.getByRole("button", { name: "Назначить" }).click();
+  await expect(page.getByText("Откроется сама")).toBeVisible();
+  expect(await sql(`SELECT "opensAt"='2099-12-25 17:00:00+02' AS ok FROM "EventSettings"`)).toEqual([{ ok: true }]);
+  await page.getByRole("button", { name: "Отменить", exact: true }).click();
+  await expect(page.getByLabel("Открыть автоматически")).toBeVisible();
+});
+
+test("пост в группу уходит только по нажатию администратора", async ({ page }) => {
+  await login(page, "Объявления");
+  await expect(page.getByLabel("Сообщение для группы")).toHaveValue(/Рассадку откроем в пятницу, 25 декабря, в 17:00/);
+  await sql(`UPDATE "EventSettings" SET "groupChatId"=-100777, "groupTitle"='Молодёжь'`);
+  await page.reload();
+  await openTab(page, "Объявления");
+  await expect(page.getByText("Куда: Молодёжь.")).toBeVisible();
+  await page.getByRole("button", { name: "Отправить в группу" }).click();
+  await expect(page.getByText(/Последний пост:/)).toBeVisible();
+  expect(await sql(`SELECT count(*)::int AS n FROM "AuditLog" WHERE action='group_post'`)).toEqual([{ n: 1 }]);
+});
+
 test("рассылка: подготовка, подтверждение и очередь, без отправки", async ({ page }) => {
   await sql(`INSERT INTO "Participant"("fullName","username","registration","game","updatedAt") VALUES ('Аня','anya_test','CONFIRMED','PARTICIPATING',now()),('Боря',NULL,'CONFIRMED','PARTICIPATING',now())`);
   await login(page, "Сообщения");

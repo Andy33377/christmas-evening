@@ -72,6 +72,8 @@ model Booking {
 model EventSettings {
   id            Int          @id @default(1)
   state         BookingState @default(WAITING)
+  /// Когда рассадка откроется сама, если ещё стоит WAITING
+  opensAt       DateTime?    @db.Timestamptz(3)
   /// Показывать участникам имена на занятых местах
   showNames     Boolean      @default(false)
   /// Места занимают все, кто открыл приложение, а не только участники закрытого канала
@@ -82,6 +84,10 @@ model EventSettings {
   userbotSeenAt DateTime?    @db.Timestamptz(3)
   userbotMode   String?
   userbotError  String?
+  /// Группа, куда бот отправляет посты: подключает администратор
+  groupChatId   BigInt?
+  groupTitle    String?
+  groupPostedAt DateTime?    @db.Timestamptz(3)
   /// Тайный друг: парень не дарит парню
   noMalePairs   Boolean      @default(true)
   updatedAt     DateTime     @updatedAt @db.Timestamptz(3)

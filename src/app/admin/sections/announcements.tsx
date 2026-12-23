@@ -1,8 +1,59 @@
+import { useState } from "react";
 import type { AnnouncementView } from "@/lib/announcements";
 import { formatEventTime } from "@/lib/time";
 import { confirmAction } from "@/lib/telegram/webapp-client";
+import type { GroupPostState } from "@/lib/group-post";
 import { api } from "../api";
-import { Btn, Card, Empty, Field, Input, Loading, Textarea, useAdmin, useData } from "../kit";
+import { Btn, Card, Empty, Field, Input, Loading, Textarea, btnClass, useAdmin, useData } from "../kit";
+
+const GROUP_LINK = `https://t.me/${process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME ?? ""}?startgroup=post`;
+const DRAFT = `🎄 Друзья, Рождественский вечер уже совсем скоро!
+
+🎁 Играете в Тайного друга? Откройте приложение, вкладку «Тайный друг»: там имя человека, которому вы готовите подарок. Если видите «Проверяем привязку», подождите пару минут. Никому не говорите, кто вам попался 🤫
+
+🪑 Рассадку откроем в пятницу, 25 декабря, в 17:00. А пока можно пройтись по залу и присмотреть себе место.
+
+📅 Ждём вас 26 декабря: регистрация с 16:00, начало в 17:00.`;
+
+/** Пост в группу от имени бота, под ним кнопка «Открыть приложение» */
+function GroupPost() {
+  const { run } = useAdmin();
+  const { data, refresh } = useData<GroupPostState>("group-post");
+  const [text, setText] = useState(DRAFT);
+  if (!data) return null;
+  const send = async (to: "me" | "group", ok: string) => {
+    await run(() => api("group-post", "POST", { to, text }), ok);
+    refresh();
+  };
+  return (
+    <Card title="Пост в группу" hint="Отправит бот, под текстом будет кнопка «Открыть приложение».">
+      <p className="mb-3 text-[14px] leading-relaxed text-soft">
+        {data.group ? `Куда: ${data.group}.` : "Группа не подключена. Нажмите «Подключить группу» и выберите её: бот добавится сам. Если вы анонимный администратор группы, на это время выключите анонимность."}
+        {data.postedAt && ` Последний пост: ${formatEventTime(data.postedAt)}.`}
+      </p>
+      <Textarea aria-label="Сообщение для группы" value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} rows={13} />
+      <div className="mt-3 flex flex-wrap gap-2">
+        {data.group && (
+          <Btn
+            kind="main"
+            disabled={!text.trim()}
+            onClick={async () => {
+              if (await confirmAction(`Отправить пост от имени бота? Куда: ${data.group}. Его увидят все.`)) send("group", "Пост отправлен");
+            }}
+          >
+            Отправить в группу
+          </Btn>
+        )}
+        <Btn disabled={!text.trim()} onClick={() => send("me", "Отправлено вам в личный чат с ботом")}>
+          Сначала прислать мне
+        </Btn>
+        <a href={GROUP_LINK} target="_blank" rel="noreferrer" className={btnClass(data.group ? "plain" : "main")}>
+          {data.group ? "Сменить группу" : "Подключить группу"}
+        </a>
+      </div>
+    </Card>
+  );
+}
 
 export function AnnouncementsSection() {
   const { run } = useAdmin();
@@ -10,6 +61,7 @@ export function AnnouncementsSection() {
   if (!data) return <Loading offline={offline} />;
   return (
     <>
+      <GroupPost />
       <Card title="Новое объявление" hint="Появится на главном экране приложения у всех участников. Уведомление при этом не отправляется.">
         <form
           className="space-y-3"

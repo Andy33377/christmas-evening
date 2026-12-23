@@ -5,8 +5,8 @@ import { Legend, SeatMap, type SeatVisual } from "@/components/seat-map";
 import { GlassButton, Notice, PrimaryButton, StateBadge } from "@/components/ui";
 import type { PublicSeatMap } from "@/lib/booking/service";
 import { SEATS } from "@/lib/hall-layout";
-import { haptic, tmaFetch } from "@/lib/telegram/webapp-client";
-import { formatEventTime } from "@/lib/time";
+import { confirmAction, haptic, tmaFetch } from "@/lib/telegram/webapp-client";
+import { formatEventTime, openingLabel } from "@/lib/time";
 import { VENUE } from "@/lib/venue";
 import { HEROES, type Hero } from "@/lib/walk";
 import type { Me } from "./types";
@@ -19,6 +19,7 @@ const BOOK_ERRORS: Record<string, string> = {
   reserved: "Это место зарезервировано. Пожалуйста, выберите другое.",
   already_booked: "У вас уже есть забронированное место.",
   not_open: "Бронирование сейчас недоступно.",
+  not_found: "Бронь уже отменена.",
   not_member: "Доступ только для участников закрытого канала.",
   membership_unavailable: "Не удалось проверить доступ. Попробуйте через минуту.",
   rate_limited: "Слишком много попыток. Подождите минуту.",
@@ -59,6 +60,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
   const [hero, setHero] = useState<Hero>("a");
   const [ownEyes, setOwnEyes] = useState(true);
   const [resetKey, setResetKey] = useState(0);
+  const [released, setReleased] = useState<string | null>(null); // место, от которого человек только что отказался
   const [firstName, setFirstName] = useState(me.firstName);
   const [lastName, setLastName] = useState(me.lastName);
   const [submitting, setSubmitting] = useState(false);
@@ -132,6 +134,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
       if (r.ok) {
         haptic("success");
         setSelected(null);
+        setReleased(null);
         setInfo(null);
       } else {
         const { error: code } = await r.json().catch(() => ({ error: "" }));
@@ -139,6 +142,27 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
         haptic("error");
         if (code === "taken" || code === "reserved") setSelected(null);
       }
+    } catch {
+      setError("Нет соединения. Проверьте интернет и попробуйте ещё раз.");
+    } finally {
+      setSubmitting(false);
+      refresh();
+    }
+  };
+
+  const cancel = async () => {
+    if (submitting || !(await confirmAction("Отменить бронь? Место сразу освободится, и его сможет занять другой человек."))) return;
+    setSubmitting(true);
+    setError(null);
+    setInfo(null);
+    try {
+      const r = await tmaFetch("/api/bookings", { method: "DELETE" });
+      if (r.ok) {
+        haptic("success");
+        setInfo("Бронь отменена. Выберите другое место.");
+        setReleased(booking?.seatId ?? null);
+        setResetKey((k) => k + 1); // снова весь зал
+      } else setError(BOOK_ERRORS[(await r.json().catch(() => ({}))).error] ?? "Не получилось отменить. Попробуйте ещё раз.");
     } catch {
       setError("Нет соединения. Проверьте интернет и попробуйте ещё раз.");
     } finally {
@@ -259,7 +283,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
           </>
         ) : (
           <div className="h-full px-3">
-            <SeatMap statuses={statuses} onSeatTap={onSeatTap} focusSeatId={booking?.seatId} />
+            <SeatMap key={resetKey} statuses={statuses} onSeatTap={onSeatTap} focusSeatId={booking?.seatId === released ? null : booking?.seatId} />
           </div>
         )}
       </div>
@@ -274,7 +298,8 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
           {info && !shownError && <Notice tone="info">{info}</Notice>}
 
           {booking ? (
-            <section className="flex items-center justify-between gap-3 rounded-3xl bg-surface px-5 py-3.5">
+            <section className="rounded-3xl bg-surface px-5 py-3.5">
+              <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-[13px] text-soft">Ваше место</p>
                 <p className="text-[18px] font-semibold">
@@ -286,6 +311,12 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
                 </p>
               </div>
               {viewButton}
+              </div>
+              {data.state === "OPEN" && (
+                <button type="button" onClick={cancel} disabled={submitting} className="press mt-2 h-10 text-[14px] font-medium text-[#f3b4b4] disabled:opacity-40">
+                  Отменить бронь и выбрать другое место
+                </button>
+              )}
             </section>
           ) : seat ? (
             <form onSubmit={submit} className="rise space-y-3 rounded-3xl bg-surface p-4">
@@ -296,7 +327,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
                 </p>
                 {viewButton}
               </div>
-              {!canBook && <p className="text-[14px] leading-snug text-soft">{me.preview || data.state === "WAITING" ? "Занять место можно будет, когда организатор откроет рассадку." : "Бронирование закрыто."}</p>}
+              {!canBook && <p className="text-[14px] leading-snug text-soft">{me.preview || data.state === "WAITING" ? data.opensAt && !me.preview ? `Занять место можно будет: ${openingLabel(data.opensAt)}.` : "Занять место можно будет, когда организатор откроет рассадку." : "Бронирование закрыто."}</p>}
               {canBook && (
                 <>
                   <div className="grid grid-cols-2 gap-2">
@@ -306,7 +337,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
                   <PrimaryButton type="submit" disabled={submitting || !firstName.trim() || !lastName.trim()}>
                     {submitting ? "Занимаем…" : "Занять это место"}
                   </PrimaryButton>
-                  <p className="text-center text-[12px] text-soft">После подтверждения место меняет только организатор</p>
+                  <p className="text-center text-[12px] text-soft">Одно место на человека. Бронь можно отменить и выбрать другое</p>
                 </>
               )}
             </form>
@@ -315,7 +346,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
               {me.preview
                 ? "Предварительный просмотр зала. Бронирование откроется позже."
                 : data.state === "WAITING"
-                  ? "Бронирование ещё не открыто. Зал можно осмотреть."
+                  ? data.opensAt ? `Бронирование откроется: ${openingLabel(data.opensAt)}. Зал уже можно осмотреть.` : "Бронирование ещё не открыто. Зал можно осмотреть."
                   : data.state === "CLOSED"
                     ? "Бронирование закрыто."
                     : "Нажмите на стол, затем выберите свободный стул."}

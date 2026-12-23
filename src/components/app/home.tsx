@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import { ChevronRight, Navigation } from "lucide-react";
 import type { PublicSeatMap } from "@/lib/booking/service";
-import { EVENT_CHECKIN_LABEL, EVENT_DATE_LABEL, EVENT_START, EVENT_TIME_LABEL, plural } from "@/lib/time";
+import { EVENT_CHECKIN_LABEL, EVENT_DATE_LABEL, EVENT_START, EVENT_TIME_LABEL, openingLabel, plural } from "@/lib/time";
 import { haptic } from "@/lib/telegram/webapp-client";
 import type { Tab } from "./glass-tab-bar";
 import type { Me } from "./types";
@@ -109,6 +109,7 @@ function GiftTag({ text, accent, onClick }: { text: string; accent?: boolean; on
 function seatingText(me: Me, seats: PublicSeatMap | null): { text: string; accent?: boolean } {
   if (!me.seating) return { text: "Доступна участникам закрытого канала" };
   if (!seats) return { text: "Загружаем…" };
+  if (!me.preview && seats.opensAt) return { text: `Откроется: ${openingLabel(seats.opensAt)}. Зал уже можно осмотреть` };
   if (me.preview || seats.state === "WAITING") return { text: "Скоро откроется. Зал уже можно осмотреть" };
   if (seats.state === "CLOSED") return { text: "Выбор мест завершён" };
   return { text: `Выберите место, свободно\u00a0${seats.counts.free}`, accent: true };
