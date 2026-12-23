@@ -35,7 +35,7 @@ export function SettingsSection() {
       </Group>
       {overview.role === "SUPERADMIN" && <AccessGroup />}
       <Group title="О приложении" hint={VENUE.confirmed ? undefined : "Расстановка столов точная, а высота стен, сцены и двор вокруг церкви примерные."}>
-        <Line Icon={ShieldCheck} title="Ваша роль" text={overview.role === "SUPERADMIN" ? "Можете посмотреть пары Тайного друга" : "Пары видит только главный администратор"} value={overview.role === "SUPERADMIN" ? "Главный" : "Администратор"} />
+        <Line Icon={ShieldCheck} title="Ваша роль" text={overview.role === "SUPERADMIN" ? "Все разделы, пары Тайного друга и выдача доступа" : "Все разделы и пары Тайного друга"} value={overview.role === "SUPERADMIN" ? "Главный" : "Администратор"} />
         <Line Icon={Box} title="Зал" value={`${TABLES.length} столов, ${SEATS.length} мест`} />
       </Group>
     </div>

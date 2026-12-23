@@ -279,8 +279,8 @@ export function FriendSection() {
         </Card>
       )}
 
-      {overview.role === "SUPERADMIN" && f.status !== "DRAFT" && (
-        <Card title="Все пары" hint="Видит только главный администратор. Каждый просмотр записывается в журнал.">
+      {f.status !== "DRAFT" && (
+        <Card title="Все пары" hint="Видят администраторы с полным доступом. Каждый просмотр записывается в журнал.">
           <div className="flex flex-wrap gap-2">
             <Btn
               onClick={async () => {
@@ -290,7 +290,7 @@ export function FriendSection() {
             >
               {pairs ? "Скрыть" : "Показать пары"}
             </Btn>
-            {!inTelegram() && (
+            {overview.role === "SUPERADMIN" && !inTelegram() && (
               <Btn
                 onClick={async () => {
                   if (await confirmAction("Скачать файл со всеми парами? Выгрузка попадёт в журнал.")) run(() => download("friend/export"), "Файл скачан");

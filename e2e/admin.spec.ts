@@ -150,15 +150,14 @@ test("импорт списка, жеребьёвка, публикация", as
   await openTab(page, "Тайный друг");
   await page.getByRole("button", { name: "Провести жеребьёвку" }).click();
   await expect(page.getByText("Готово, пар: 3")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Все пары" })).toHaveCount(0); // обычный админ пар не видит
+  await expect(page.getByRole("button", { name: "Скачать Excel" })).toHaveCount(0); // файл со всеми парами — только главному
   expect((await page.request.post("/api/admin/friend/export")).status()).toBe(403);
   await page.getByRole("button", { name: "Опубликовать" }).click();
   await expect(page.getByText("Опубликована", { exact: true })).toBeVisible();
   expect(await sql(`SELECT status FROM "SecretFriendRound"`)).toEqual([{ status: "PUBLISHED" }]);
 });
 
-test("главный администратор видит пары, просмотр попадает в журнал", async ({ page }) => {
-  await sql(`UPDATE "Admin" SET role='SUPERADMIN'`);
+test("администратор с полным доступом видит пары, просмотр попадает в журнал", async ({ page }) => {
   await sql(`INSERT INTO "Participant"("fullName","registration","game","updatedAt") VALUES ('Аня','CONFIRMED','PARTICIPATING',now()),('Боря','CONFIRMED','PARTICIPATING',now())`);
   await login(page, "Тайный друг");
   await page.getByRole("button", { name: "Провести жеребьёвку" }).click();

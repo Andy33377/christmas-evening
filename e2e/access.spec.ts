@@ -79,8 +79,10 @@ test("административное API без прав закрыто", asyn
   }
   expect((await request.post("/api/admin/state", { data: { state: "OPEN" } })).status()).toBe(401);
   expect((await request.post("/api/admin/friend/pairs", { headers: tma(101) })).status()).toBe(401);
-  // обычный администратор пары Тайного друга не раскрывает
-  expect((await request.post("/api/admin/friend/pairs", { headers: tma(E2E.adminId) })).status()).toBe(403);
+  expect((await request.post("/api/admin/friend/export", { headers: tma(101) })).status()).toBe(401);
+  // администратор с полным доступом пары видит, но файлом их выгружает только главный
+  expect((await request.post("/api/admin/friend/pairs", { headers: tma(E2E.adminId) })).status()).toBe(200);
+  expect((await request.post("/api/admin/friend/export", { headers: tma(E2E.adminId) })).status()).toBe(403);
   // участник Mini App с валидной initData, но не из списка админов
   expect((await request.get("/api/admin/overview", { headers: tma(101) })).status()).toBe(401);
 });

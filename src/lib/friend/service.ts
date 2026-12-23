@@ -228,7 +228,7 @@ export async function getFriendAdminState(): Promise<FriendAdminState> {
   };
 }
 
-/** Раскрытие пар — только SUPERADMIN, каждый просмотр пишется в журнал. */
+/** Раскрытие пар — администраторам с полным доступом, каждый просмотр пишется в журнал. */
 export async function revealPairs(adminId: number): Promise<{ giver: string; receiver: string }[]> {
   return prisma.$transaction(async (tx) => {
     const round = await tx.secretFriendRound.findFirst({ where: ACTIVE, include: { assignments: { include: { giver: true, receiver: true } } } });

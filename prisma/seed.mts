@@ -14,7 +14,7 @@ const admins = (process.env.ADMIN_TELEGRAM_IDS ?? "").split(",").map((s) => s.tr
 for (const id of admins) {
   await prisma.admin.upsert({ where: { telegramId: BigInt(id) }, create: { telegramId: BigInt(id) }, update: {} });
 }
-// Раскрывать пары Тайного друга может только SUPERADMIN: SUPERADMIN_TELEGRAM_IDS или, если не задано, первый администратор
+// Выдавать доступ и выгружать пары Тайного друга файлом может только SUPERADMIN: SUPERADMIN_TELEGRAM_IDS или, если не задано, первый администратор
 const supers = (process.env.SUPERADMIN_TELEGRAM_IDS ?? admins[0] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 for (const id of supers) {
   const telegramId = BigInt(id);

@@ -31,7 +31,7 @@ enum AdminRole {
 
 model Admin {
   telegramId BigInt    @id
-  /// SUPERADMIN дополнительно может раскрыть пары Тайного друга
+  /// SUPERADMIN дополнительно выдаёт доступ и выгружает пары Тайного друга файлом
   role       AdminRole @default(ADMIN)
   username   String? // каким он был при выдаче доступа, только для списка
   createdAt  DateTime  @default(now()) @db.Timestamptz(3)
