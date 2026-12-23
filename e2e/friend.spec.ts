@@ -160,6 +160,15 @@ test("по залу можно пройтись и вернуться", async ({
   await page.keyboard.press("Space");
   await expect(page.getByRole("button", { name: "Встать" })).toHaveCount(0, { timeout: 10_000 });
   expect(await sql(`SELECT 1 FROM "Booking"`)).toHaveLength(0);
+  // молитва заканчивается первым шагом
+  const pray = page.getByRole("button", { name: "Помолиться" });
+  await expect(async () => {
+    await pray.click();
+    await expect(pray).toHaveAttribute("aria-pressed", "true", { timeout: 3000 });
+  }).toPass({ timeout: 20_000 });
+  await page.keyboard.down("KeyW");
+  await expect(pray).toHaveAttribute("aria-pressed", "false", { timeout: 10_000 });
+  await page.keyboard.up("KeyW");
   // сразу вид от первого лица, но можно посмотреть на своего персонажа и сменить его
   const eyes = page.getByRole("button", { name: "Смотреть своими глазами" });
   await expect(eyes).toHaveAttribute("aria-pressed", "true");

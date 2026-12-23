@@ -1,17 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Armchair, ArrowBigUp, ChevronsDown, ChevronsUp, Lightbulb, LightbulbOff, PersonStanding, type LucideIcon } from "lucide-react";
+import { Armchair, ArrowBigUp, ChevronsDown, ChevronsUp, HandsFolded, Lightbulb, LightbulbOff, PersonStanding, type LucideIcon } from "lucide-react";
 import { LAMPS } from "@/lib/venue";
 import { haptic } from "@/lib/telegram/webapp-client";
 
 /**
  * Что человек просит сделать в прогулке. side и ahead (−1…1) — куда идти, run и low — бежать и красться; остальное
  * копится до ближайшего кадра: поворот головы (px вправо и вниз), приближение камеры (во сколько раз), прыжок, сесть
- * или встать, нажатая кнопка света и нажатие на экран (доли экрана, 0…1): им можно щёлкнуть выключателем.
+ * или встать, начать или закончить молитву, нажатая кнопка света и нажатие на экран (доли экрана, 0…1): им можно щёлкнуть выключателем.
  */
-export type WalkInput = { side: number; ahead: number; run: boolean; low: boolean; lookX: number; lookY: number; zoom: number; jump: boolean; act: boolean; lamp: number | null; tap: { x: number; y: number } | null };
-export const stillInput = (): WalkInput => ({ side: 0, ahead: 0, run: false, low: false, lookX: 0, lookY: 0, zoom: 1, jump: false, act: false, lamp: null, tap: null });
+export type WalkInput = { side: number; ahead: number; run: boolean; low: boolean; lookX: number; lookY: number; zoom: number; jump: boolean; act: boolean; pray: boolean; lamp: number | null; tap: { x: number; y: number } | null };
+export const stillInput = (): WalkInput => ({ side: 0, ahead: 0, run: false, low: false, lookX: 0, lookY: 0, zoom: 1, jump: false, act: false, pray: false, lamp: null, tap: null });
 /** Что предложить у стула: сесть, встать или ничего */
 export type ChairAct = "sit" | "stand" | null;
 
@@ -41,7 +41,7 @@ function PadButton({ label, Icon, onPress, pressed, className = "", text }: { la
         onPress();
       }}
       onClick={(e) => e.detail === 0 && onPress()}
-      className={`glass glass-live press flex items-center justify-center gap-2 rounded-full text-[14px] font-medium text-ivory ${pressed ? "bg-ivory/25!" : ""} ${className}`}
+      className={`glass glass-live press flex items-center justify-center gap-2 rounded-full text-[14px] font-medium text-ivory ${pressed ? "bg-none! bg-ivory/80! text-night!" : ""} ${className}`}
     >
       <Icon aria-hidden size={text ? 18 : 26} />
       {text}
@@ -50,7 +50,7 @@ function PadButton({ label, Icon, onPress, pressed, className = "", text }: { la
 }
 
 /** Управление как в играх от первого лица: джойстик слева, обзор пальцем, кнопки справа; на компьютере — мышь и клавиши. */
-export function WalkPad({ onInput, chair, lights, aim }: { onInput: (change: (input: WalkInput) => void) => void; chair: ChairAct; lights: LampState; aim: boolean }) {
+export function WalkPad({ onInput, chair, lights, praying, aim }: { onInput: (change: (input: WalkInput) => void) => void; chair: ChairAct; lights: LampState; praying: boolean; aim: boolean }) {
   const base = useRef<HTMLDivElement>(null);
   const knob = useRef<HTMLDivElement>(null);
   const touches = useRef(new Map<number, Touch>());
@@ -78,13 +78,18 @@ export function WalkPad({ onInput, chair, lights, aim }: { onInput: (change: (in
     haptic("tap");
     send({ act: true });
   };
+  const pray = () => {
+    haptic("tap");
+    if (low) crouch(false);
+    send({ pray: true });
+  };
   const lamp = (i: number) => {
     haptic("tap");
     send({ lamp: i });
   };
-  const keys = useRef({ jump, act, crouch: () => crouch(!low) });
+  const keys = useRef({ jump, act, pray, crouch: () => crouch(!low) });
   useEffect(() => {
-    keys.current = { jump, act, crouch: () => crouch(!low) };
+    keys.current = { jump, act, pray, crouch: () => crouch(!low) };
   });
 
   useEffect(() => {
@@ -108,7 +113,7 @@ export function WalkPad({ onInput, chair, lights, aim }: { onInput: (change: (in
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const digit = Number(/^Digit([1-3])$/.exec(e.code)?.[1]);
       if (digit) return e.repeat ? undefined : changed.current((i) => Object.assign(i, { lamp: digit - 1 }));
-      const once = { Space: "jump", KeyE: "act", KeyC: "crouch" }[e.code] as keyof typeof keys.current | undefined;
+      const once = { Space: "jump", KeyE: "act", KeyF: "pray", KeyC: "crouch" }[e.code] as keyof typeof keys.current | undefined;
       if (!once && !(e.code in KEYS) && !e.code.startsWith("Shift")) return;
       if (!e.code.startsWith("Shift")) e.preventDefault();
       if (e.repeat) return;
@@ -227,6 +232,7 @@ export function WalkPad({ onInput, chair, lights, aim }: { onInput: (change: (in
       )}
       <div className="pointer-events-none absolute bottom-[calc(var(--safe-bottom)+22px)] right-4 flex flex-col items-end gap-3 *:pointer-events-auto">
         {chair && <PadButton label={chair === "sit" ? "Сесть на стул" : "Встать"} text={chair === "sit" ? "Сесть" : "Встать"} Icon={chair === "sit" ? Armchair : PersonStanding} onPress={act} className="fade h-12 px-5" />}
+        <PadButton label="Помолиться" Icon={HandsFolded} pressed={praying} onPress={pray} className="mr-2 h-13 w-13" />
         <div className="flex items-end gap-3">
           <PadButton label="Пригнуться" Icon={ChevronsDown} pressed={low} onPress={() => crouch(!low)} className="h-13 w-13" />
           <PadButton label="Прыгнуть" Icon={ArrowBigUp} onPress={jump} className="h-17 w-17" />
@@ -239,7 +245,7 @@ export function WalkPad({ onInput, chair, lights, aim }: { onInput: (change: (in
           ) : (
             <>
               <span className="pointer-fine:hidden">Слева идти, справа смотреть. Джойстик до упора вперёд — бег</span>
-              <span className="hidden pointer-fine:inline">Щёлкните, чтобы смотреть мышью. WASD — идти, Shift — бег, пробел — прыжок, C — пригнуться, E — сесть или щёлкнуть выключателем</span>
+              <span className="hidden pointer-fine:inline">Щёлкните, чтобы смотреть мышью. WASD — идти, Shift — бег, пробел — прыжок, C — пригнуться, E — сесть или щёлкнуть выключателем, F — помолиться</span>
             </>
           )}
         </p>

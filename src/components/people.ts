@@ -71,8 +71,8 @@ export async function loadGuests(): Promise<Guest[]> {
 
 export type Avatar = {
   root: THREE.Group;
-  /** шаг анимации: way — пройдено метров, pace — скорость м/с, time — с; act — насколько человек сел, пригнулся, оторвался от пола и держится за спинку стула, 0…1 */
-  pose(way: number, pace: number, time: number, act?: { sit: number; low: number; air: number; hold: number }): void;
+  /** шаг анимации: way — пройдено метров, pace — скорость м/с, time — с; act — насколько человек сел, пригнулся, оторвался от пола, держится за спинку стула и молится, 0…1 */
+  pose(way: number, pace: number, time: number, act?: { sit: number; low: number; air: number; hold: number; pray: number }): void;
   /** чужими глазами человек виден целиком, своими — без головы: камера на её месте. Тень и отражение всегда полные */
   headless(yes: boolean): void;
   dispose(): void;
@@ -100,6 +100,28 @@ function beheadable(mesh: THREE.SkinnedMesh, neck: THREE.Object3D, off: { value:
 
 const JOINTS = ["root", "spine03", "spine01", "neck01", "head", ...["L", "R"].flatMap((s) => ["upperarm01", "lowerarm01", "wrist", "upperleg01", "lowerleg01", "foot", "toe1-1"].map((b) => b + s))];
 
+/** Ладони сложены у груди: повороты плеча, предплечья и кисти, чтобы запястье пришло в нужную точку. Локоть смотрит вниз и в сторону. */
+function foldedArm(bone: Record<string, THREE.Object3D>, s: "L" | "R") {
+  const out = s === "L" ? -1 : 1;
+  const [upper, lower, wrist] = [bone[`upperarm01${s}`], bone[`lowerarm01${s}`], bone[`wrist${s}`]];
+  const shoulder = upper.position.clone().add(upper.parent!.position);
+  const at = new THREE.Vector3(out * 0.034, shoulder.y - 0.16, -0.29).sub(shoulder);
+  const [a, b, d] = [lower.position.length(), wrist.position.length(), at.length()];
+  const along = (a * a - b * b + d * d) / (2 * d);
+  const dir = at.clone().normalize();
+  const pole = new THREE.Vector3(out * 0.55, -1, 0.1).projectOnPlane(dir).normalize();
+  const elbow = dir.clone().multiplyScalar(along).addScaledVector(pole, Math.sqrt(Math.max(0, a * a - along * along)));
+  /** ближайший к наклону вперёд на tilt поворот, при котором кость смотрит вдоль to */
+  const aim = (from: THREE.Vector3, to: THREE.Vector3, tilt: number) => {
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), tilt);
+    return new THREE.Quaternion().setFromUnitVectors(from.clone().normalize().applyQuaternion(q), to.clone().normalize()).multiply(q);
+  };
+  const up = aim(lower.position, elbow, 0.3);
+  const fore = aim(wrist.position, at.clone().sub(elbow), 1.9);
+  const hand = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 2.55);
+  return { up, fore: up.clone().invert().multiply(fore), hand: fore.clone().invert().multiply(hand) };
+}
+
 export async function loadAvatar(name: Hero): Promise<Avatar> {
   const { scene } = await file(name);
   const root = new THREE.Group();
@@ -117,7 +139,9 @@ export async function loadAvatar(name: Hero): Promise<Avatar> {
   const rest = bone.root.position.clone();
   const [hipY, kneeY] = [bone.lowerleg01L.position.length(), bone.footL.position.length()];
 
-  const pose: Avatar["pose"] = (way, pace, time, { sit, low, air, hold } = { sit: 0, low: 0, air: 0, hold: 0 }) => {
+  const folded = { L: foldedArm(bone, "L"), R: foldedArm(bone, "R") };
+
+  const pose: Avatar["pose"] = (way, pace, time, { sit, low, air, hold, pray } = { sit: 0, low: 0, air: 0, hold: 0, pray: 0 }) => {
     const go = Math.min(1, pace / 1.1) * (1 - air * 0.7);
     const run = THREE.MathUtils.smoothstep(pace, 1.5, 2.2);
     const a = (way / (1.42 + run * 0.6)) * Math.PI * 2;
@@ -139,6 +163,11 @@ export async function loadAvatar(name: Hero): Promise<Avatar> {
       bone[`upperarm01${s}`].rotation.set(arm + run * 0.1 + sit * 0.32 + low * 0.25 + air * 0.35 + hold * 0.62, 0, -k * go * 0.03);
       bone[`lowerarm01${s}`].rotation.set(go * (0.16 + run * 1.15) + Math.max(0, arm) * 0.5 + sit * 0.95 + low * 0.5 + air * 0.4 + hold * 0.4, 0, 0);
       bone[`wrist${s}`].rotation.set(0, 0, 0);
+      if (pray) {
+        bone[`upperarm01${s}`].quaternion.slerp(folded[s].up, pray);
+        bone[`lowerarm01${s}`].quaternion.slerp(folded[s].fore, pray);
+        bone[`wrist${s}`].quaternion.slerp(folded[s].hand, pray);
+      }
     }
     const calm = 1 - go;
     const breath = Math.sin(time * 1.7) * calm;
@@ -147,8 +176,8 @@ export async function loadAvatar(name: Hero): Promise<Avatar> {
     bone.root.rotation.set(0, Math.sin(a) * go * 0.09, Math.cos(a) * go * 0.022);
     bone.spine03.rotation.set(-go * 0.035 - run * 0.13 - low * 0.35 + breath * 0.008, -Math.sin(a) * go * 0.1, -Math.cos(a) * go * 0.02);
     bone.spine01.rotation.set(breath * 0.012, -Math.sin(a) * go * 0.08, 0);
-    bone.neck01.rotation.set(run * 0.06, Math.sin(a) * go * 0.05, 0);
-    bone.head.rotation.set(run * 0.06 - breath * 0.012, Math.sin(time * 0.31) * calm * 0.12, 0);
+    bone.neck01.rotation.set(run * 0.06 - pray * 0.2, Math.sin(a) * go * 0.05, 0);
+    bone.head.rotation.set(run * 0.06 - breath * 0.012 - pray * 0.3, Math.sin(time * 0.31) * calm * 0.12 * (1 - pray), 0);
   };
   pose(0, 0, 0);
   return {
