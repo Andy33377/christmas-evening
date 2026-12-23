@@ -4,7 +4,7 @@ import { toWorld, WINDOWS_RIGHT } from "@/lib/venue";
 import { HALL_GLSL, hallLight, PROBE } from "./shaders";
 
 /**
- * Стёкла зала. За окнами — зимний двор (public/models/yard.webp, картинка для настроения, а не съёмка с места)
+ * Стёкла зала. За окнами — вечерняя площадь в снегу (public/models/square.webp из scripts/blender/square.py, для настроения, а не съёмка с места)
  * и падающий снег; в стёклах и экранах отражается сам зал. Отражение снимается один раз, после загрузки модели.
  * Размеры окон повторяют windowed_wall() из scripts/blender/build_venue.py.
  */
@@ -23,7 +23,7 @@ void main() {
 }`;
 
 const fragmentShader = `varying vec3 wp; varying vec3 wn; varying vec2 pane;
-uniform sampler2D yard; uniform float time;
+uniform sampler2D square; uniform float time;
 ${HALL_GLSL}
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 /** Гладкий шум: без клеток, видных вплотную */
@@ -45,14 +45,15 @@ void main() {
   vec3 eye = normalize(wp - cameraPosition);
   vec3 col = vec3(.004, .005, .006);
   #ifdef WINDOW
-  // двор стоит в 16 м за стеной: при движении он смещается, как настоящий
-  vec3 far = wp + eye * (16. / max(-eye.x, .05));
-  vec2 uv = vec2(.5 - far.z / 28., .42 + (far.y - 1.4) / 15.75);
-  col = texture2D(yard, vec2(uv.x, clamp(uv.y, .06, .97))).rgb * 1.25;
-  // ниже края картинки — ровный снег, иначе последняя строка тянется полосами
-  float below = smoothstep(.2, .07, uv.y);
-  vec3 ground = vec3(.2, .27, .42) * (.8 + .4 * smoothNoise(far.zy * vec2(.8, 2.)));
-  col = mix(col, ground, below);
+  // Панорама снята с высоты CAM. Луч вниз приходит на настоящую землю, остальные — на дома в R метрах:
+  // снег под окном лежит ровно, а площадь смещается вслед за шагами.
+  vec3 from = wp - vec3(${(-W / 2).toFixed(2)}, GROUND + CAM, 0.);
+  float side = dot(from, eye);
+  float t = -side + sqrt(max(side * side - dot(from, from) + R * R, 0.));
+  if (eye.y < -.001) t = min(t, (-CAM - from.y) / eye.y);
+  vec3 to = normalize(from + eye * t);
+  vec2 uv = vec2(.5 - atan(to.z, max(-to.x, 1e-4)) / (2. * HALF), (asin(clamp(to.y, -1., 1.)) + 1.5708) / (ELEV + 1.5708));
+  col = texture2D(square, vec2(uv.x, min(uv.y, .995))).rgb;
   float snow = flakes(eye, .5, .3, .5) * .55 + flakes(eye, 2., .42, .62) * .7 + flakes(eye, 5., .7, .8) * .6;
   col = mix(col, vec3(.75, .82, .95), min(snow, .85) * smoothstep(.0, .35, -eye.x));
   // иней по краю стекла и снег на отливе
@@ -79,17 +80,19 @@ export type Glazing = {
   dispose(): void;
 };
 
-export function createGlazing(yard: THREE.Texture): Glazing {
-  yard.colorSpace = THREE.SRGBColorSpace;
-  yard.wrapS = THREE.MirroredRepeatWrapping;
+export function createGlazing(square: THREE.Texture): Glazing {
+  square.colorSpace = THREE.SRGBColorSpace;
+  square.anisotropy = 8;
   const cube = new THREE.WebGLCubeRenderTarget(384, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
   const uniforms = {
-    yard: { value: yard },
+    square: { value: square },
     time: { value: 0 },
     ...hallLight,
   };
   const material = (defines: Record<string, string>) => new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, defines, toneMapped: false });
-  const glass = material({ WINDOW: "", MIRROR: ".08" });
+  const rad = (deg: number) => THREE.MathUtils.degToRad(deg).toFixed(4);
+  // границы панорамы — HALF и ELEV в square.py; земля на улице чуть ниже пола
+  const glass = material({ WINDOW: "", MIRROR: ".08", HALF: rad(95), ELEV: rad(55), GROUND: "-.25", CAM: "1.65", R: "16." });
   const screen = material({ MIRROR: ".07" });
 
   const arch = new THREE.Shape();
@@ -153,7 +156,7 @@ export function createGlazing(yard: THREE.Texture): Glazing {
         hallLight.ready.value = 0;
       }
       cube.dispose();
-      yard.dispose();
+      square.dispose();
     },
   };
 }

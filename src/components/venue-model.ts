@@ -31,8 +31,8 @@ export type VenueModel = {
   setting: THREE.BufferGeometry | null;
   settingFar: THREE.BufferGeometry | null;
   glass: THREE.BufferGeometry | null;
-  /** двор за окнами; null — картинка не загрузилась, остаются простые стёкла из модели */
-  yard: THREE.Texture | null;
+  /** площадь за окнами; null — картинка не загрузилась, остаются простые стёкла из модели */
+  square: THREE.Texture | null;
 };
 
 const HASH = layoutHash();
@@ -107,7 +107,8 @@ vec3 glow = vec3(1., .74, .42) * lit * fres * step(r.z, 0.) * (.55 + plank.g);
 // снимок зала в лаке: рядом с предметом чётче, вдали мягче; волокна дерева чуть ломают луч
 if (ready > .5) {
   r = normalize(r + vec3(plank.g - plank.r * .72, 0., plank.b - plank.r * .45) * .12);
-  glow = seenFrom(wp, r, 1.6 + 2.2 * r.y) * (.07 + .62 * pow(1. - r.y, 3.)) * (.5 + plank.g);
+  // под ногами лак почти матовый: иначе по полу ползут пятна от ламп и мебели
+  glow = seenFrom(wp, r, 2.6 + 2. * r.y) * (.012 + .5 * pow(1. - r.y, 3.5)) * (.5 + plank.g);
 }
 diffuseColor.rgb += glow;`;
 
@@ -247,7 +248,7 @@ void main() {
 
 /** null — модель запечена под другую расстановку столов: показывать её нельзя. */
 export async function loadVenue(): Promise<VenueModel | null> {
-  const [root, tiles, yard] = await Promise.all([load("venue"), loadTiles(), new THREE.TextureLoader().loadAsync(modelUrl("yard.webp")).catch(() => null)]);
+  const [root, tiles, square] = await Promise.all([load("venue"), loadTiles(), new THREE.TextureLoader().loadAsync(modelUrl("square.webp")).catch(() => null)]);
   root.updateMatrixWorld(true);
   const chair = sample(root, "chair", 0.9);
   const chairFar = sample(root, "chair_far", 0.9);
@@ -276,5 +277,5 @@ export async function loadVenue(): Promise<VenueModel | null> {
   for (const n of ["INNER", "TRIM_INNER"]) root.getObjectByName(n)?.traverse((o) => o instanceof THREE.Mesh && inner.push(o.material));
   const garlands: THREE.Material[] = [];
   root.getObjectByName("FOLIAGE_TOP")?.traverse((o) => o instanceof THREE.Mesh && garlands.push(o.material));
-  return { root, tiles, shut: root.getObjectByName("DOOR_SHUT") ?? null, chair, chairFar: chairFar ?? chair, setting, settingFar, glass, yard, weave: tiles.weave, inner, top: root.children.filter((o) => ["TOP", "LIGHTS_TOP"].includes(o.name)), garlands };
+  return { root, tiles, shut: root.getObjectByName("DOOR_SHUT") ?? null, chair, chairFar: chairFar ?? chair, setting, settingFar, glass, square, weave: tiles.weave, inner, top: root.children.filter((o) => ["TOP", "LIGHTS_TOP"].includes(o.name)), garlands };
 }

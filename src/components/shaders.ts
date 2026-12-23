@@ -27,7 +27,7 @@ vec3 seenFrom(vec3 from, vec3 r, float blur) {
   vec3 wall = (sign(r) * room + vec3(0., room.y, 0.) - from) / (abs(r) + 1e-4) * sign(r);
   float t = max(min(min(wall.x, wall.y), wall.z), 0.);
   vec3 at = from + r * t; // снимок сделан при полном свете: выключенные ряды гаснут и в отражении
-  return textureLod(hall, at - probe, blur).rgb * lampLight(min(at, vec3(1e3, ${(VENUE.wallHeight - 0.06).toFixed(3)}, 1e3)), -r);
+  return textureLod(hall, at - probe, blur).rgb * lampLight(min(at, vec3(1e3, ${(VENUE.wallHeight - 0.03).toFixed(3)}, 1e3)), -r, .02 + .09 * blur);
 }`;
 
 /** Клетки общего листа человека: TILE и ATLAS в scripts/blender/build_people.py, в точках */

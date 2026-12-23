@@ -49,15 +49,22 @@ void lampRow(vec3 p, vec3 n, float x, float on, inout float all, inout float lit
   float e = max(dot(n, l), 0.) * l.y / (q * q * q) + .09 * exp(-abs(l.x) / 5.);
   all += e; lit += e * on;
 }
-vec3 lampLight(vec3 p, vec3 n) {
+/** soft — отражение: у снимка зала нет резких краёв, поэтому и границы светильников размыты (м), а комнат и табличек в нём не различить */
+vec3 lampLight(vec3 p, vec3 n, float soft) {
   if (min(lamps.x, min(lamps.y, lamps.z)) > .999 || p.z > ${f(D2 + 0.01)}) return vec3(1.);
+  if (soft == 0.) {
   if (p.x > ${f(nursery.a.x + 0.09)} && p.z > ${f(nursery.a.z + 0.09)}) return vec3(1.);
   // светятся сами: таблички «ВЫХОД», часы, мониторы пульта (места — как в build_venue.py)
   if (p.z > ${f(D2 - 0.06)} && (abs(p.y - 2.46) < .08 && min(abs(p.x - ${f(CORRIDOR.door.x)}), abs(p.x - 5.01)) < .19 || abs(p.y - 2.98) < .09 && abs(p.x - .06) < .24)) return vec3(1.);
   if (abs(p.y - 1.24) < .145 && abs(p.z - ${f(booth.a.z + 0.32)}) < .09 && p.x > ${f(booth.a.x)} && p.x < ${f(booth.b.x)}) return vec3(1.);
+  }
   // сам светильник гаснет целиком
-  if (p.y > ${f(H - 0.045)} && abs(mod(p.z - ${f(first - step / 2)}, ${f(step)}) - ${f(step / 2)}) < .302) {
-${COLUMNS.map((c) => `    if (abs(p.x - ${f(c.x)}) < .302) return mix(vec3(.11, .1, .085), vec3(1.), ${c.on});`).join("\n")}
+  float panel = 0., panelOn = 1.;
+  if (p.y > ${f(H - 0.045)} - soft * .1) {
+    float dz = abs(mod(p.z - ${f(first - step / 2)}, ${f(step)}) - ${f(step / 2)});
+    float row = 1. - smoothstep(.302 - soft, .303 + soft, dz);
+${COLUMNS.map((c) => `    { float k = row * (1. - smoothstep(.302 - soft, .303 + soft, abs(p.x - ${f(c.x)}))); if (k > panel) { panel = k; panelOn = ${c.on}; } }`).join("\n")}
+    if (soft == 0. && panel > .5) return mix(vec3(.11, .1, .085), vec3(1.), panelOn);
   }
   float all = 0., lit = 0.;
 ${COLUMNS.map((c) => `  lampRow(p, n, ${f(c.x)}, ${c.on}, all, lit);`).join("\n")}
@@ -70,8 +77,9 @@ ${COLUMNS.map((c) => `  lampRow(p, n, ${f(c.x)}, ${c.on}, all, lit);`).join("\n"
   // глаз привыкает к темноте, а свет прожекторов теплее ламп
   float dark = 1. - dot(lamps, vec3(1. / 3.));
   vec3 rest = show * mix(vec3(1.), vec3(1.7, 1.42, 1.08), dark);
-  return min((lit + rest) / (all + show), vec3(1.08, 1.02, 1.));
+  return mix(min((lit + rest) / (all + show), vec3(1.08, 1.02, 1.)), mix(vec3(.11, .1, .085), vec3(1.), panelOn), panel);
 }
+vec3 lampLight(vec3 p, vec3 n) { return lampLight(p, n, 0.); }
 #endif`;
 
 /** Научить материал гаснуть вместе с лампами. Вызывать после остальных правок шейдера. */
@@ -105,6 +113,8 @@ export type Switches = {
   group: THREE.Group;
   /** увеличенные области нажатия, по порядку LAMPS.groups */
   hits: THREE.Mesh[];
+  /** где на стене клавиша: сюда тянется палец */
+  keyAt(i: number): THREE.Vector3;
   toggle(i: number): void;
   /** включить всё сразу, без перехода */
   reset(): void;
@@ -158,6 +168,7 @@ export function createSwitches(): Switches {
   return {
     group,
     hits,
+    keyAt: (i) => new THREE.Vector3(SWITCHES.x - (i - 1) * gap, SWITCHES.y - 0.01, SWITCHES.z - 0.02),
     reset,
     state: () => [...on],
     toggle(i) {

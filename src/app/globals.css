@@ -73,6 +73,21 @@ body {
 .fade {
   animation: fade 0.3s ease both;
 }
+/* подсказка «переверните телефон» */
+@keyframes tilt {
+  0%,
+  25% {
+    rotate: 0deg;
+  }
+  60%,
+  100% {
+    rotate: 90deg;
+  }
+}
+.tilt {
+  rotate: 90deg;
+  animation: tilt 1.8s ease-in-out 3 both;
+}
 /* огоньки гирлянды */
 @keyframes twinkle {
   50% {

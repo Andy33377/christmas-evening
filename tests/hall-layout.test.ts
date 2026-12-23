@@ -22,6 +22,18 @@ describe("hall layout", () => {
     expect(glb.length).toBeLessThan(5_000_000);
   });
 
+  it("у персонажей есть формы кистей: сложенные ладони и указательный палец (иначе: npm run people:hands)", () => {
+    for (const hero of ["a", "b"]) {
+      const glb = readFileSync(`public/models/person_${hero}.glb`);
+      const model = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString()) as { meshes: { name: string; extras?: { targetNames?: string[]; palm?: number; tip?: number[] }; primitives: { targets?: unknown[] }[] }[] };
+      const walk = model.meshes.find((m) => m.name === `walk_${hero}`)!;
+      expect(walk.extras?.targetNames).toEqual(["palm", "point"]);
+      expect(walk.extras?.palm).toBeGreaterThan(0.02);
+      expect(walk.extras?.tip).toHaveLength(3);
+      expect(walk.primitives.some((p) => p.targets?.length === 2)).toBe(true);
+    }
+  });
+
   it("у хвои, украшений и дерева есть развёртка: без неё листья прозрачные и ёлки пропадают", () => {
     const glb = readFileSync("public/models/venue.glb");
     const model = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString()) as { nodes: { name?: string; mesh?: number }[]; meshes: { primitives: { attributes: Record<string, number> }[] }[] };

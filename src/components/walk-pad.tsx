@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Armchair, ArrowBigUp, ChevronsDown, ChevronsUp, HandsFolded, Lightbulb, LightbulbOff, MessageCircle, PersonStanding, type LucideIcon } from "lucide-react";
+import { Armchair, ArrowBigUp, ChevronsDown, ChevronsUp, HandsFolded, Lightbulb, LightbulbOff, MessageCircle, PersonStanding, Smartphone, type LucideIcon } from "lucide-react";
 import { LAMPS } from "@/lib/venue";
 import { PHRASES } from "@/lib/online/protocol";
 import { haptic } from "@/lib/telegram/webapp-client";
@@ -264,6 +264,16 @@ export function WalkPad({ onInput, chair, lights, praying, together, aim }: { on
         <p role="status" className="fade pointer-events-none absolute inset-x-6 top-[calc(var(--safe-top)+112px)] mx-auto w-fit rounded-2xl bg-night/75 px-4 py-2 text-[13px] text-ivory/85">
           Вы сказали: {said}
         </p>
+      )}
+      {/* телефон держат вертикально: повёрнутый сразу убирает подсказку */}
+      {hint && (
+        <div role="note" className="fade pointer-events-none absolute inset-x-8 top-[38%] mx-auto flex w-fit max-w-72 -translate-y-1/2 items-center gap-4 rounded-3xl bg-night/80 px-5 py-4 text-ivory landscape:hidden pointer-fine:hidden">
+          <Smartphone aria-hidden size={36} className="tilt shrink-0" />
+          <p className="text-[15px] font-medium leading-snug">
+            Переверните телефон набок
+            <span className="mt-1 block text-[13px] font-normal text-ivory/75">Так видно больше зала. Не поворачивается — снимите блокировку поворота</span>
+          </p>
+        </div>
       )}
       {!lights && (hint || chair === "stand") && (
         <p className="fade pointer-events-none absolute inset-x-6 top-[calc(var(--safe-top)+68px)] mx-auto w-fit rounded-2xl bg-night/75 px-4 py-2 text-pretty text-center text-[13px] leading-snug text-ivory/85">

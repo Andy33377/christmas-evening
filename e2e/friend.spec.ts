@@ -130,7 +130,7 @@ test("вступление не перескакивает, если телеф�
   await expect(phase(page)).toHaveAttribute("data-phase", "intro", { timeout: 1 });
 });
 
-test("по залу можно пройтись и вернуться", async ({ page }) => {
+test("по залу можно пройтись и вернуться", async ({ page, isMobile }) => {
   test.setTimeout(90_000); // без видеокарты кадр прогулки рисуется до половины секунды
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openSeating(page, 301, { mode: "3d" });
@@ -140,6 +140,9 @@ test("по залу можно пройтись и вернуться", async ({
   const corridor = page.waitForResponse((r) => r.url().includes("/models/corridor.glb") && r.ok());
   await page.getByRole("button", { name: "Пройтись" }).click();
   await expect(page.getByRole("application", { name: "Прогулка по залу" })).toBeVisible();
+  // совет перевернуть телефон — только на телефоне, который держат вертикально
+  if (isMobile) await expect(page.getByText("Переверните телефон")).toBeVisible();
+  else await expect(page.getByText("Переверните телефон")).toBeHidden();
   await corridor;
   await expect(page.getByText("Нажмите на стол")).toHaveCount(0);
   await page.waitForTimeout(1500);

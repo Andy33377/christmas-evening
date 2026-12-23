@@ -592,7 +592,7 @@ export function createHallScene(): HallScene {
       sortAll();
       drawAll(null);
       scene.add(haze.group);
-      if (m.yard) scene.add((glazing = createGlazing(m.yard)).group);
+      if (m.square) scene.add((glazing = createGlazing(m.square)).group);
     },
     useCorridor(c) {
       corridor = c;

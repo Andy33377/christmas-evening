@@ -1,7 +1,7 @@
 """
 Люди для зала: персонаж для прогулки (со скелетом) и гости за столами (уже сидят). Запуск: npm run people:build
 
-Основа — открытые данные MakeHuman (CC0): тело, лица, одежда, причёски, кожа. Скачать их: npm pack ara3d-data@0.32,
+Основа — открытые данные MakeHuman (CC0): тело, лица, одежда, причёски, кожа. Скачать их: npm pack ara3d-data (версия 0.32; для --hands подходит и 1.0.0),
 распаковать и указать папку package/assets в MAKEHUMAN_ASSETS. В Git их нет, лежит только результат.
 Персонажи собирательные и не изображают участников; кто как сидит, от данных гостя не зависит.
 
@@ -9,6 +9,8 @@
   walk_<имя>       фигура со скелетом в спокойной стойке, ступни на полу, смотрит в −Z
   sit_<имя>        сидит на стуле из модели зала, подробная
   sit_<имя>_far    то же издалека
+Формы кисти для прогулки (ладони вместе, указательный палец) пишутся в .cache/hands_<имя>.json, в модель их
+добавляет compress.mts. Обновить только их: npm run people:hands.
 """
 import gzip, io, json, math, os, struct, sys, time
 import bpy
@@ -838,11 +840,68 @@ class Glb:
             f.write(struct.pack("<4sII", b"glTF", 2, 28 + len(h) + len(self.bin)) + struct.pack("<I4s", len(h), b"JSON") + h + struct.pack("<I4s", len(self.bin), b"BIN\0") + self.bin)
 
 
+def hand_shapes(rig, v):
+    """Две формы кисти относительно спокойной: прямые сомкнутые пальцы и вытянутый указательный. Точки — от запястья, в метрах."""
+    body = np.arange(13380)
+    faces = BASE.a["faceVerts"].reshape(-1, 4).astype(np.int64)
+    aims, spins = pose(rig, "stand")
+    calm = solve(rig, "stand")
+    wrist = {s: rig.o[f"wrist.{s}"].copy() for s in "LR"}
+    turned = {s: rig.R[f"wrist.{s}"].copy() for s in "LR"}
+
+    def bent(shape):
+        a, q = dict(aims), {b: w for b, w in spins.items() if not b.startswith("finger")}
+        for s, k in (("L", 1), ("R", -1)):
+            long = rig.head[f"finger3-1.{s}"] - rig.head[f"wrist.{s}"]
+            across = rig.head[f"finger5-1.{s}"] - rig.head[f"finger2-1.{s}"]
+            long, across = turned[s] @ long / np.linalg.norm(long), turned[s] @ across / np.linalg.norm(across)
+            for f in range(2, 6):
+                straight = long + across * (0.05 * (3.4 - f))  # пальцы сходятся к кончикам
+                for n in (1, 2, 3):
+                    if shape == "palm" or f == 2:
+                        a[f"finger{f}-{n}.{s}"] = straight
+                    else:
+                        q[f"finger{f}-{n}.{s}"] = [(across, k * (70 if n < 3 else 45))]
+            if shape == "palm":  # большой палец лежит вдоль указательного
+                a[f"finger1-2.{s}"] = a[f"finger1-3.{s}"] = long - across * 0.1
+        return rig.solve(a, q)
+
+    def placed(solved):
+        Rs, off = solved
+        w = WEIGHTS[body]
+        return np.einsum("vb,bij,vj->vi", w, Rs, v[body], optimize=True) + w @ off
+
+    def normals(c):
+        f = faces[(faces < 13380).all(1)]
+        n = np.zeros_like(c)
+        g = np.cross(c[f[:, 2]] - c[f[:, 0]], c[f[:, 3]] - c[f[:, 1]])
+        for j in range(4):
+            np.add.at(n, f[:, j], g)
+        return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+
+    base = placed(calm)
+    shapes = {q: placed(bent(q)) for q in ("palm", "point")}
+    away, out = np.array([-0.1, 0.1, -0.1]), {}
+    mine = SLIM_OF[WEIGHTS[body].argmax(1)]
+    for s in "LR":
+        at = np.flatnonzero(mine == SLIM.index(f"wrist.{s}"))
+        n0 = normals(base)[at]
+        out[s] = dict(at=((base[at] - wrist[s]) * away).round(5).ravel().tolist(), **{q: dict(move=((c[at] - base[at]) * away).round(5).ravel().tolist(), turn=((normals(c)[at] - n0) * np.sign(away)).round(3).ravel().tolist()) for q, c in shapes.items()})
+    return out
+
+
 bpy.ops.wm.read_factory_settings(use_empty=True)
 AWAY = np.array([-0.1, 0.1, -0.1])  # дециметры → метры, лицом в −Z
 SEAT_TOP, SEAT_BACK = 0.468, 0.185  # верх примятой подушки и место перед спинкой стула из build_venue.py
 for i, (name, p) in enumerate(PEOPLE.items()):
     if ONLY and name not in ONLY:
+        continue
+    if p.get("walk"):
+        os.makedirs(os.path.join(ROOT, ".cache"), exist_ok=True)
+        v = shaped(p)
+        with open(os.path.join(ROOT, ".cache", f"hands_{name}.json"), "w") as f:
+            json.dump(hand_shapes(Rig(v), v), f)
+    if "--hands" in sys.argv:
         continue
     glb = Glb()
     v, res, atlas = character(p)

@@ -51,6 +51,8 @@ const BOOM = 2.5;
 const SHOULDER = 0.15;
 /** На сколько голова сидящего впереди туловища, м */
 const LEAN = 0.27;
+/** С какого расстояния палец достаёт до выключателя, м */
+const ARM = 0.48;
 
 type Api = { focusTable: (n: number, seatId?: string) => void; stageView: (id: string) => void; walk: () => void; setHero: (h: Hero) => void; leaveStageView: () => void; reset: () => void; invalidate: () => void; hall: ReturnType<typeof createHallScene> };
 
@@ -264,6 +266,8 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       low: number; zoom: number; fov: number;
       /** молитва: k — насколько сложены руки; was — куда человек смотрел, free — сам крутит головой */
       pray: { on: boolean; k: number; free: boolean; was: number };
+      /** выключатель: k — насколько вытянута рука, done — уже щёлкнул, spent — сколько человек к нему тянется, с */
+      press: { lamp: number; k: number; spent: number; done: boolean; at: THREE.Vector3 } | null;
       /** стул: k — насколько человек уже сел */
       chair: { seat: Chair; k: number; leaving: boolean; last: Spot; free: boolean } | null;
     } | null = null;
@@ -291,18 +295,28 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       lightsKey = String(now);
       setLights(now);
     };
+    /** Рука тянется к клавише и нажимает её. Не дождавшись, следующее нажатие завершает прошлое */
+    const touch = (lamp: number) => {
+      const w = walker!;
+      if (w.press && !w.press.done) hall.switches.toggle(w.press.lamp);
+      if (!avatar || reduced) {
+        w.press = null;
+        return hall.switches.toggle(lamp);
+      }
+      w.press = { lamp, k: 0, spent: 0, done: false, at: hall.switches.keyAt(lamp) };
+    };
     /** Щёлкнуть: кнопкой, нажатием на саму клавишу или прицелом; closest — прицел прощает промах */
     const flip = (lamp: number | null, at: { x: number; y: number } | null, closest: boolean) => {
-      const { hits, toggle } = hall.switches;
-      if (lamp !== null) return toggle(lamp);
+      const { hits } = hall.switches;
+      if (lamp !== null) return touch(lamp);
       if (!at) return;
       camera.updateMatrixWorld();
       ray.setFromCamera(new THREE.Vector2(at.x * 2 - 1, 1 - at.y * 2), camera);
       const [hit] = ray.intersectObjects(hits, false);
-      if (hit) return toggle(hits.indexOf(hit.object as THREE.Mesh));
+      if (hit) return touch(hits.indexOf(hit.object as THREE.Mesh));
       if (!closest) return;
       const off = hits.map((o) => ray.ray.distanceToPoint(o.getWorldPosition(new THREE.Vector3())));
-      toggle(off.indexOf(Math.min(...off)));
+      touch(off.indexOf(Math.min(...off)));
     };
     let avatar: Avatar | null = null;
     let wanted: Hero | null = null;
@@ -363,6 +377,28 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         const next = move(w.at, (inp.side * cos - inp.ahead * sin) * k, (-inp.side * sin - inp.ahead * cos) * k, w.feet);
         if (!w.air) w.way += Math.hypot(next.x - w.at.x, next.z - w.at.z) * (own && inp.ahead < 0 ? -1 : 1); // пятясь, ноги шагают назад
         w.at = next;
+      }
+
+      // выключатель: человек подходит на длину руки, нажимает пальцем и убирает руку
+      const key = w.press;
+      if (key) {
+        const [tx, tz] = [key.at.x - w.at.x, key.at.z - w.at.z];
+        const far = Math.hypot(tx, tz);
+        key.spent += dt;
+        if (!key.done && far > ARM && push < 0.05 && dt > 0) {
+          const stride = Math.min(far - ARM, 1.7 * dt) / far;
+          const next = move(w.at, tx * stride, tz * stride, w.feet);
+          w.way += Math.hypot(next.x - w.at.x, next.z - w.at.z);
+          w.at = next;
+        }
+        if (!own) w.body += near(w.body, Math.atan2(-tx, -tz)) * (1 - Math.exp(-dt * 10));
+        const close = far < ARM + 0.35;
+        key.k = clamp(key.k + (key.done ? -dt / 0.4 : close ? dt / 0.32 : 0), 0, 1);
+        if (!key.done && (key.k === 1 || key.spent > 1.5 || push > 0.35)) {
+          hall.switches.toggle(key.lamp);
+          key.done = true;
+        }
+        if (key.done && key.k === 0) w.press = null;
       }
 
       // высота: ступеньки плавно, край сцены и прыжок — по законам падения
@@ -453,18 +489,20 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         camera.updateProjectionMatrix();
       }
       // своими глазами видно собственное тело: оно чуть позади камеры, иначе в кадр лезут плечи
-      const back = w.boom > 0.55 ? 0 : (0.29 + w.low * 0.06) * (1 - sit);
+      const back = w.boom > 0.55 ? 0 : (0.29 + w.low * 0.06) * (1 - sit) * (1 - 0.85 * (w.press?.k ?? 0)); // тянется к выключателю — подаётся вперёд
       hall.moveAvatar({ x: here.x + Math.sin(w.yaw) * back, z: here.z + Math.cos(w.yaw) * back }, ground, w.body, w.boom <= 0.55, w.feet);
       const air = w.air ? clamp((w.feet - floor) / 0.25, 0, 1) : 0;
       const crouched = Math.max(w.low, w.dip * 0.5);
       const prayer = THREE.MathUtils.smoothstep(p.k, 0, 1);
       const greeting = performance.now() - waved;
       const wave = greeting < 1700 && prayer < 0.1 ? THREE.MathUtils.smoothstep(Math.min(greeting, 1700 - greeting), 0, 300) : 0;
-      avatar?.pose(w.way, w.pace, reduced ? 0 : performance.now() / 1000, { sit, low: crouched * (1 - air), air, hold, pray: prayer, wave });
+      const press = w.press ? THREE.MathUtils.smoothstep(w.press.k, 0, 1) : 0;
+      const spot = avatar && w.press ? avatar.root.worldToLocal(w.press.at.clone()) : undefined;
+      avatar?.pose(w.way, w.pace, reduced ? 0 : performance.now() / 1000, { sit, low: crouched * (1 - air), air, hold, pray: prayer, wave, press, reach: spot });
       online?.send({ x: here.x, z: here.z, feet: w.feet, yaw: w.body, sit, low: crouched, pray: prayer, hold, air: w.air, seat: w.chair ? SEATS.findIndex((s) => s.id === w.chair!.seat.id) : -1, out });
       offer(w.chair ? (w.chair.leaving ? null : "stand") : !w.air && chairAhead(w.at, w.yaw, vacant) ? "sit" : null);
       return (
-        push > 0 || turned || act || greeting < 1700 || glancing || (p.on ? p.k < 1 : p.k > 0) || lamp !== null || !!tap || w.pace > 0.02 || w.air || w.dip > 0 || w.feet !== floor || w.low !== low ||
+        push > 0 || turned || act || !!w.press || greeting < 1700 || glancing || (p.on ? p.k < 1 : p.k > 0) || lamp !== null || !!tap || w.pace > 0.02 || w.air || w.dip > 0 || w.feet !== floor || w.low !== low ||
         Math.abs(w.boom - reach) > 0.004 || camera.fov !== wide || (!!w.chair && (w.chair.leaving || w.chair.k < 1))
       );
     };
@@ -671,7 +709,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         const pos = new THREE.Vector3(WALK_START.x, eye, WALK_START.z);
         flyTo({ pos, target: pos.clone().add(new THREE.Vector3(0, 0, -1)), fov: size.w / size.h < 0.8 ? 72 : 58 }, 1300, () => {
           controls.enabled = false;
-          walker = { at: { ...WALK_START }, yaw: 0, pitch: -0.08, pace: 0, way: 0, body: 0, boom: 0, feet: floorAt(WALK_START), up: 0, air: false, dip: 0, low: 0, zoom: BOOM, fov: camera.fov, pray: { on: false, k: 0, free: false, was: 0 }, chair: null };
+          walker = { at: { ...WALK_START }, yaw: 0, pitch: -0.08, pace: 0, way: 0, body: 0, boom: 0, feet: floorAt(WALK_START), up: 0, air: false, dip: 0, low: 0, zoom: BOOM, fov: camera.fov, pray: { on: false, k: 0, free: false, was: 0 }, press: null, chair: null };
           invalidate();
         });
       },

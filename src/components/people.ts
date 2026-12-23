@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { FLAT } from "@/lib/hands";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
@@ -71,8 +72,8 @@ export async function loadGuests(): Promise<Guest[]> {
   );
 }
 
-/** Насколько человек сел, пригнулся, оторвался от пола, держится за спинку стула, молится и машет рукой, 0…1 */
-export type Act = { sit: number; low: number; air: number; hold: number; pray: number; wave: number };
+/** Насколько человек сел, пригнулся, оторвался от пола, держится за спинку стула, молится, машет рукой и тянется к выключателю, 0…1; reach — точка в зале, которой касается палец */
+export type Act = { sit: number; low: number; air: number; hold: number; pray: number; wave: number; press?: number; reach?: THREE.Vector3 };
 const STILL: Act = { sit: 0, low: 0, air: 0, hold: 0, pray: 0, wave: 0 };
 /** Шаг анимации: way — пройдено метров, pace — скорость м/с, time — с */
 type PoseFn = (way: number, pace: number, time: number, act?: Act) => void;
@@ -109,27 +110,50 @@ const GREET = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.45, 0, 1.25)
 const greet = new THREE.Quaternion();
 const turned = new THREE.Euler();
 
+/** Плечо, локоть, запястье в точке at (от плеча): куда смотрят плечо и предплечье. Локоть уходит в сторону pole */
+function bend(a: number, b: number, at: THREE.Vector3, pole: THREE.Vector3): THREE.Vector3 {
+  const d = at.length();
+  const along = (a * a - b * b + d * d) / (2 * d);
+  const dir = at.clone().normalize();
+  return dir.clone().multiplyScalar(along).addScaledVector(pole.clone().projectOnPlane(dir).normalize(), Math.sqrt(Math.max(0, a * a - along * along)));
+}
+/** ближайший к наклону вперёд на tilt поворот, при котором кость смотрит вдоль to */
+const aimed = (from: THREE.Vector3, to: THREE.Vector3, tilt: number) => {
+  const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), tilt);
+  return new THREE.Quaternion().setFromUnitVectors(from.clone().normalize().applyQuaternion(q), to.clone().normalize()).multiply(q);
+};
+
+/** Правая рука тянется пальцем к точке; to — от начала фигуры, body — насколько опущен таз, finger — от запястья до кончика указательного пальца */
+function pressArm(bone: Record<string, THREE.Object3D>, to: THREE.Vector3, body: THREE.Vector3, finger: THREE.Vector3) {
+  const [upper, lower, wrist] = [bone.upperarm01R, bone.lowerarm01R, bone.wristR];
+  const shoulder = new THREE.Vector3();
+  for (let o: THREE.Object3D | null = upper; o && o !== bone.root; o = o.parent) shoulder.add(o.position);
+  const tip = to.clone().sub(body).sub(shoulder);
+  const [a, b, hand] = [lower.position.length(), wrist.position.length(), finger.length()];
+  const dir = tip.clone().normalize();
+  const at = tip.clone().addScaledVector(dir, -hand);
+  if (at.length() > (a + b) * 0.985) at.copy(dir).multiplyScalar((a + b) * 0.985);
+  if (at.length() < 0.22) at.setLength(0.22);
+  const elbow = bend(a, b, at, new THREE.Vector3(0.35, -1, 0.1));
+  const up = aimed(lower.position, elbow, 0.3);
+  const fore = aimed(wrist.position, at.clone().sub(elbow), 1.4);
+  return { up, fore: up.clone().invert().multiply(fore), hand: fore.clone().invert().multiply(aimed(finger, tip.sub(at), 1.5)) };
+}
+
 const JOINTS = ["root", "spine03", "spine01", "neck01", "head", ...["L", "R"].flatMap((s) => ["upperarm01", "lowerarm01", "wrist", "upperleg01", "lowerleg01", "foot", "toe1-1"].map((b) => b + s))];
 
 /** Ладони сложены у груди: повороты плеча, предплечья и кисти, чтобы запястье пришло в нужную точку. Локоть смотрит вниз и в сторону. */
-function foldedArm(bone: Record<string, THREE.Object3D>, s: "L" | "R") {
+function foldedArm(bone: Record<string, THREE.Object3D>, s: "L" | "R", palm: number) {
   const out = s === "L" ? -1 : 1;
   const [upper, lower, wrist] = [bone[`upperarm01${s}`], bone[`lowerarm01${s}`], bone[`wrist${s}`]];
   const shoulder = upper.position.clone().add(upper.parent!.position);
-  const at = new THREE.Vector3(out * 0.034, shoulder.y - 0.16, -0.29).sub(shoulder);
-  const [a, b, d] = [lower.position.length(), wrist.position.length(), at.length()];
-  const along = (a * a - b * b + d * d) / (2 * d);
-  const dir = at.clone().normalize();
-  const pole = new THREE.Vector3(out * 0.55, -1, 0.1).projectOnPlane(dir).normalize();
-  const elbow = dir.clone().multiplyScalar(along).addScaledVector(pole, Math.sqrt(Math.max(0, a * a - along * along)));
-  /** ближайший к наклону вперёд на tilt поворот, при котором кость смотрит вдоль to */
-  const aim = (from: THREE.Vector3, to: THREE.Vector3, tilt: number) => {
-    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), tilt);
-    return new THREE.Quaternion().setFromUnitVectors(from.clone().normalize().applyQuaternion(q), to.clone().normalize()).multiply(q);
-  };
-  const up = aim(lower.position, elbow, 0.3);
-  const fore = aim(wrist.position, at.clone().sub(elbow), 1.9);
-  const hand = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 2.55);
+  const at = new THREE.Vector3(out * palm, shoulder.y - 0.16, -0.29).sub(shoulder);
+  const elbow = bend(lower.position.length(), wrist.position.length(), at, new THREE.Vector3(out * 0.55, -1, 0.1));
+  const up = aimed(lower.position, elbow, 0.3);
+  const fore = aimed(wrist.position, at.clone().sub(elbow), 1.9);
+  const side = new THREE.Vector3(out, 0, 0);
+  const flat = new THREE.Vector3(out * FLAT[0], FLAT[1], FLAT[2]).normalize();
+  const hand = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 2.55).multiply(new THREE.Quaternion().setFromUnitVectors(flat, side));
   return { up, fore: up.clone().invert().multiply(fore), hand: fore.clone().invert().multiply(hand) };
 }
 
@@ -141,13 +165,17 @@ const seatedOut = (scene: THREE.Object3D) => {
 };
 
 /** Скелет стоящей фигуры → функция, которая ставит его в нужную позу */
-function animate(bone: Record<string, THREE.Object3D>): PoseFn {
+function animate(bone: Record<string, THREE.Object3D>, body: THREE.Mesh[]): PoseFn {
+  // формы кисти: сомкнутые прямые пальцы и вытянутый указательный (порядок — в compress.mts)
+  const hands = body.filter((m) => m.morphTargetInfluences?.length === 2);
   const rest = bone.root.position.clone();
   const [hipY, kneeY] = [bone.lowerleg01L.position.length(), bone.footL.position.length()];
 
-  const folded = { L: foldedArm(bone, "L"), R: foldedArm(bone, "R") };
+  const palm = (hands[0]?.userData.palm as number | undefined) ?? 0.04;
+  const finger = new THREE.Vector3(...((hands[0]?.userData.tip as [number, number, number] | undefined) ?? [0.01, -0.175, -0.04]));
+  const folded = { L: foldedArm(bone, "L", palm), R: foldedArm(bone, "R", palm) };
 
-  const pose: PoseFn = (way, pace, time, { sit, low, air, hold, pray, wave } = STILL) => {
+  const pose: PoseFn = (way, pace, time, { sit, low, air, hold, pray, wave, press = 0, reach } = STILL) => {
     const go = Math.min(1, pace / 1.1) * (1 - air * 0.7);
     const run = THREE.MathUtils.smoothstep(pace, 1.5, 2.2);
     const a = (way / (1.42 + run * 0.6)) * Math.PI * 2;
@@ -184,6 +212,16 @@ function animate(bone: Record<string, THREE.Object3D>): PoseFn {
     const breath = Math.sin(time * 1.7) * calm;
     // таз опускается ровно настолько, чтобы опорная нога стояла на полу
     bone.root.position.set(rest.x + Math.sin(a) * go * 0.018 + Math.sin(time * 0.55) * calm * 0.008, rest.y + longest - hipY - kneeY + run * Math.abs(Math.cos(a)) * 0.05, rest.z);
+    if (press && reach) {
+      const arm = pressArm(bone, reach, bone.root.position, finger);
+      bone.upperarm01R.quaternion.slerp(arm.up, press);
+      bone.lowerarm01R.quaternion.slerp(arm.fore, press);
+      bone.wristR.quaternion.slerp(arm.hand, press);
+    }
+    for (const m of hands) {
+      m.morphTargetInfluences![0] = pray;
+      m.morphTargetInfluences![1] = press;
+    }
     bone.root.rotation.set(0, Math.sin(a) * go * 0.09, Math.cos(a) * go * 0.022);
     bone.spine03.rotation.set(-go * 0.035 - run * 0.13 - low * 0.35 + breath * 0.008, -Math.sin(a) * go * 0.1, -Math.cos(a) * go * 0.02);
     bone.spine01.rotation.set(breath * 0.012, -Math.sin(a) * go * 0.08, 0);
@@ -211,7 +249,7 @@ export async function loadAvatar(name: Hero): Promise<Avatar> {
   root.add(scene);
   return {
     root,
-    pose: animate(bone),
+    pose: animate(bone, body),
     headless: (yes) => void (off.value = yes ? 1 : 0),
     dispose() {
       for (const m of body) {
@@ -246,7 +284,7 @@ export async function loadFigures(name: Hero): Promise<FigureKit> {
       const [near, far] = [root.getObjectByName(`walk_${name}`)!, root.getObjectByName(`walk_${name}_far`)!];
       return {
         root,
-        pose: animate(bonesOf(root)),
+        pose: animate(bonesOf(root), meshesOf(near)),
         detailed(yes) {
           near.visible = yes;
           far.visible = !yes;

@@ -1,4 +1,5 @@
-import { statSync } from "node:fs";
+import { FLAT } from "../../src/lib/hands";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Accessor, NodeIO, PropertyType, type Document, type Primitive } from "@gltf-transform/core";
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
@@ -8,7 +9,7 @@ import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from "meshoptimizer
 /**
  * Сжатие моделей: одинаковые вершины объединяются, координаты квантуются, буферы жмутся meshopt. Имена моделей — в аргументах.
  * Заодно делаются облегчённые копии для дальнего плана: телефон не рисует тысячи треугольников там, где видно несколько точек.
- * --lod — только обновить облегчённые копии в уже сжатых файлах (Blender не нужен).
+ * --lod — только обновить облегчённые копии и формы кистей в уже сжатых файлах.
  */
 /** имя предмета → имя облегчённой копии и сколько в ней оставить треугольников */
 const LODS: [RegExp, (name: string) => string, number][] = [
@@ -61,6 +62,7 @@ function addLods(doc: Document) {
     const mesh = doc.createMesh(name);
     for (const p of solid) {
       const light = p.clone();
+      for (const t of light.listTargets()) light.removeTarget(t);
       light.setIndices(p.getIndices()!.clone());
       for (const s of p.listSemantics()) light.setAttribute(s, p.getAttribute(s)!.clone());
       simplify(light, rule[2] / total);
@@ -74,6 +76,76 @@ function addLods(doc: Document) {
   }
 }
 
+type Shape = { move: number[]; turn: number[] };
+type Hand = { at: number[]; palm: Shape; point: Shape };
+/** Формы кисти из build_people.py: сдвиг каждой вершины берётся у ближайших точек исходной фигуры */
+function addHands(doc: Document, name: string) {
+  const file = fileURLToPath(new URL(`../../.cache/hands_${name}.json`, import.meta.url));
+  const node = doc.getRoot().listNodes().find((n) => n.getName() === `walk_${name}`);
+  const skin = node?.getSkin();
+  if (!node || !skin || !existsSync(file)) return;
+  const hands = JSON.parse(readFileSync(file, "utf8")) as Record<"L" | "R", Hand>;
+  const joints = skin.listJoints().map((j) => j.getName());
+  const mesh = node.getMesh()!;
+  const buffer = doc.getRoot().listBuffers()[0];
+  for (const p of mesh.listPrimitives()) {
+    for (const t of p.listTargets()) {
+      p.removeTarget(t);
+      t.dispose();
+    }
+    const [pos, ids, weights] = ["POSITION", "JOINTS_0", "WEIGHTS_0"].map((s) => p.getAttribute(s)!);
+    const count = pos.getCount();
+    const made = (["palm", "point"] as const).map((shape) => ({ shape, move: new Int16Array(count * 3), turn: new Int8Array(count * 3) }));
+    let touched = 0;
+    for (const s of ["L", "R"] as const) {
+      const j = joints.indexOf(`wrist${s}`);
+      const bind = skin.getInverseBindMatrices()!.getElement(j, []); // из координат файла в метры от запястья
+      const { at, ...shapes } = hands[s];
+      for (let i = 0; i < count; i++) {
+        const w = weights.getElement(i, []).reduce((sum, v, k) => sum + (ids.getElement(i, [])[k] === j ? v : 0), 0);
+        if (w < 0.5) continue;
+        const v = pos.getElement(i, []);
+        const [x, y, z] = [0, 1, 2].map((r) => bind[r] * v[0] + bind[4 + r] * v[1] + bind[8 + r] * v[2] + bind[12 + r]);
+        const near: [number, number][] = [];
+        for (let q = 0; q < at.length; q += 3) near.push([(at[q] - x) ** 2 + (at[q + 1] - y) ** 2 + (at[q + 2] - z) ** 2, q]);
+        near.sort((a, b) => a[0] - b[0]);
+        if (near[0][0] > 0.012 ** 2) continue; // манжета, а не кисть
+        const pull = near.slice(0, 3).map(([d, q]) => [1 / (d + 1e-8), q]);
+        const all = pull.reduce((sum, [k]) => sum + k, 0);
+        touched++;
+        for (const m of made)
+          for (let r = 0; r < 3; r++) {
+            const mix = (a: number[]) => pull.reduce((sum, [k, q]) => sum + (k / all) * a[q + r], 0);
+            m.move[i * 3 + r] = Math.round((mix(shapes[m.shape].move) / bind[r * 5]) * 32767);
+            m.turn[i * 3 + r] = Math.round(Math.max(-1, Math.min(1, mix(shapes[m.shape].turn))) * 127);
+          }
+      }
+    }
+    if (!touched) continue; // брови и ресницы
+    console.log(`  walk_${name}: формы кистей, вершин ${touched}`);
+    for (const m of made)
+      p.addTarget(
+        doc.createPrimitiveTarget(m.shape)
+          .setAttribute("POSITION", doc.createAccessor().setType("VEC3").setArray(m.move).setNormalized(true).setBuffer(buffer))
+          .setAttribute("NORMAL", doc.createAccessor().setType("VEC3").setArray(m.turn).setNormalized(true).setBuffer(buffer)),
+      );
+  }
+  // сколько от запястья до плоскости, где сойдутся ладони: у каждого персонажа кисть своей толщины
+  const { at, palm, point } = hands.R;
+  const size = Math.hypot(...FLAT);
+  const depth = [];
+  for (let q = 0; q < at.length; q += 3) depth.push(-FLAT.reduce((sum, n, k) => sum + (n / size) * (at[q + k] + palm.move[q + k]), 0));
+  depth.sort((a, b) => b - a);
+  let tip = [0, 0, 0]; // кончик вытянутого указательного пальца
+  for (let q = 0; q < at.length; q += 3) {
+    const p = [0, 1, 2].map((k) => Math.round((at[q + k] + point.move[q + k]) * 1000) / 1000);
+    if (p[1] < tip[1]) tip = p;
+  }
+  const gap = Math.round((depth[Math.floor(depth.length * 0.02)] - 0.001) * 1000) / 1000;
+  console.log(`  walk_${name}: до сложенных ладоней ${gap} м`);
+  mesh.setExtras({ ...mesh.getExtras(), targetNames: ["palm", "point"], palm: gap, tip });
+}
+
 await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready, MeshoptSimplifier.ready]);
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ "meshopt.encoder": MeshoptEncoder, "meshopt.decoder": MeshoptDecoder });
 const args = process.argv.slice(2);
@@ -82,12 +154,14 @@ for (const name of args.filter((a) => a !== "--lod")) {
   const doc = await io.read(file);
   if (args.includes("--lod")) {
     addLods(doc);
+    addHands(doc, name.replace("person_", ""));
     // развёртку не выбрасывать, даже если материал в файле без картинки: хвою, дерево и украшения приложение красит само
     await doc.transform(prune({ keepAttributes: true, propertyTypes: [PropertyType.MESH, PropertyType.PRIMITIVE, PropertyType.ACCESSOR] }));
   } else {
     await doc.transform(weld());
     addLods(doc);
     await doc.transform(meshopt({ encoder: MeshoptEncoder, level: "medium", quantizePosition: 14, quantizeColor: 8 }));
+    addHands(doc, name.replace("person_", ""));
   }
   await io.write(file, doc);
   console.log(`${name}.glb: ${(statSync(file).size / 1e6).toFixed(2)} МБ`);
