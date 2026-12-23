@@ -104,9 +104,24 @@ describe("жеребьёвка", () => {
     expect(await publishRound(ADMIN_ID)).toEqual({ ok: true });
     const p = (await pairs()).find((x) => x.giverId === 2)!;
     expect(await getMyFriend(user(2))).toEqual({ status: "ready" });
-    expect(await openMyFriend(user(2))).toEqual({ status: "opened", recipient: `Гость ${p.receiverId}` });
-    expect(await getMyFriend(user(2))).toEqual({ status: "opened", recipient: `Гость ${p.receiverId}` });
+    expect(await openMyFriend(user(2))).toEqual({ status: "opened", recipient: `Гость ${p.receiverId}`, username: null });
+    expect(await getMyFriend(user(2))).toEqual({ status: "opened", recipient: `Гость ${p.receiverId}`, username: null });
     expect(await openMyFriend({ id: 777 })).toEqual({ status: "unknown" });
+  });
+
+  it("вместе с именем приходит username получателя: из Telegram, если привязан, иначе из списка", async () => {
+    await seed(3);
+    await generateRound(ADMIN_ID);
+    await publishRound(ADMIN_ID);
+    const { receiverId } = (await pairs()).find((x) => x.giverId === 1)!;
+    const set = (data: object) => prisma.participant.update({ where: { id: receiverId }, data });
+    await set({ username: "from_list", telegramUsername: "from_tg", telegramName: "Анна Белова" });
+    expect(await getMyFriend(user(1))).toEqual({ status: "ready" });
+    expect(await openMyFriend(user(1))).toEqual({ status: "opened", recipient: `Гость ${receiverId}`, username: "from_tg" });
+    await set({ fullName: "@from_list" }); // в списке был только username
+    expect(await getMyFriend(user(1))).toMatchObject({ recipient: "Анна Белова" });
+    await set({ link: "UNLINKED" });
+    expect(await getMyFriend(user(1))).toMatchObject({ username: "from_list" });
   });
 
   it("неподтверждённая привязка не даёт результата", async () => {

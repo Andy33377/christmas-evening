@@ -95,13 +95,17 @@ export async function findOrClaim(user: TelegramUser): Promise<Participant | nul
   const mine = await prisma.participant.findUnique({ where: { telegramId: BigInt(user.id) } });
   const username = user.username?.toLowerCase();
   if (!username || mine?.link === "LINKED") return mine;
-  if (mine && mine.username !== username) return mine;
-  // чужая неподтверждённая заявка (например, по имени) владельцу username не мешает
-  const matches = mine ? [mine] : await prisma.participant.findMany({ where: { username, link: { not: "LINKED" } }, take: 2 });
+  // чужая неподтверждённая заявка (например, по имени) и пометка «Проверить» владельцу username не мешают
+  const matches = await prisma.participant.findMany({ where: { username, link: { not: "LINKED" } }, take: 2 });
   if (matches.length !== 1) return mine;
   const [p] = matches;
-  if (p.reviewReason) return mine ?? attach(user, p.id, { telegramId: null }, "VERIFICATION_REQUIRED");
-  return attach(user, p.id, { username, reviewReason: null, link: { not: "LINKED" } }, "LINKED");
+  // раньше приняли за другого по имени — та заявка снимается
+  if (mine && mine.id !== p.id)
+    await prisma.participant.updateMany({
+      where: { id: mine.id, telegramId: mine.telegramId, link: "VERIFICATION_REQUIRED" },
+      data: { telegramId: null, telegramUsername: null, telegramName: null, link: "UNLINKED" },
+    });
+  return attach(user, p.id, { username, link: { not: "LINKED" } }, "LINKED");
 }
 
 /** «Иван Иванов» и «Иванов Иван» — одно и то же. Одного слова мало. */

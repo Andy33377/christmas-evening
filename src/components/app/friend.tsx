@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { MyFriend } from "@/lib/friend/service";
-import { haptic, tmaFetch } from "@/lib/telegram/webapp-client";
+import { haptic, openProfile, tmaFetch } from "@/lib/telegram/webapp-client";
 import { Notice, PrimaryButton, SecondaryButton } from "@/components/ui";
 
 const TEXT: Record<Exclude<MyFriend["status"], "ready" | "opened">, [title: string, text: string]> = {
@@ -16,6 +16,8 @@ export function Friend({ friend, onChange }: { friend: MyFriend; onChange: (f: M
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const recipient = friend.status === "opened" && revealed ? friend.recipient : null;
+
+  const username = friend.status === "opened" && revealed ? friend.username : null;
 
   const open = async () => {
     setBusy(true);
@@ -52,7 +54,7 @@ export function Friend({ friend, onChange }: { friend: MyFriend; onChange: (f: M
     <div className="mx-auto flex min-h-dvh max-w-xl flex-col px-6 pb-[calc(var(--tabbar)+20px)] pt-[calc(var(--safe-top)+20px)]">
       <h1 className="font-display text-[28px] font-medium">Тайный друг</h1>
       <div className="flex flex-1 flex-col items-center justify-center py-2 text-center">
-        <GiftBox open={!!recipient} dimmed={!playable && friend.status !== "waiting"} name={recipient} />
+        <GiftBox open={!!recipient} dimmed={!playable && friend.status !== "waiting"} name={recipient} username={username} />
         <div className="mt-5 min-h-24" aria-live="polite">
           {playable && friend.trial && <p className="mb-2 text-[13px] text-soft">Проверка организатора. Это не настоящий Тайный друг</p>}
           {title && <h2 className="font-display text-[24px] font-medium leading-7">{title}</h2>}
@@ -65,13 +67,18 @@ export function Friend({ friend, onChange }: { friend: MyFriend; onChange: (f: M
           {busy ? "Открываем…" : friend.status === "ready" ? "Открыть подарок" : "Посмотреть имя"}
         </PrimaryButton>
       )}
+      {username && (
+        <SecondaryButton className="mb-3" onClick={() => openProfile(username)}>
+          Открыть профиль
+        </SecondaryButton>
+      )}
       {recipient && <SecondaryButton onClick={() => setRevealed(false)}>Спрятать имя</SecondaryButton>}
     </div>
   );
 }
 
 /** Коробка: крышка поднимается, изнутри выходит карточка с именем. */
-function GiftBox({ open, dimmed, name }: { open: boolean; dimmed: boolean; name: string | null }) {
+function GiftBox({ open, dimmed, name, username }: { open: boolean; dimmed: boolean; name: string | null; username?: string | null }) {
   const move = "transition-[opacity,translate,scale,transform] duration-700 ease-ios";
   return (
     <div className={`relative h-72 w-72 [@media(max-height:700px)]:-my-3 [@media(max-height:700px)]:scale-90 ${dimmed ? "opacity-45 saturate-50" : ""}`}>
@@ -86,6 +93,7 @@ function GiftBox({ open, dimmed, name }: { open: boolean; dimmed: boolean; name:
             <p className="mt-1 text-balance font-display text-[24px] font-semibold leading-tight" data-testid="recipient">
               {name}
             </p>
+            {username && <p className="mt-1 max-w-full truncate text-[14px] text-night/60">@{username}</p>}
           </>
         )}
       </div>

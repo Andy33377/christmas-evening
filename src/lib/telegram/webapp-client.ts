@@ -13,6 +13,7 @@ type WebApp = {
   setHeaderColor?: (color: string) => void;
   setBackgroundColor?: (color: string) => void;
   setBottomBarColor?: (color: string) => void;
+  openTelegramLink?: (url: string) => void;
   showConfirm?: (message: string, cb: (ok: boolean) => void) => void;
   HapticFeedback?: { 
     notificationOccurred: (t: "success" | "error" | "warning") => void;
@@ -75,6 +76,14 @@ export function confirmAction(message: string): Promise<boolean> {
   const wa = getWebApp();
   if (wa?.initData && wa.showConfirm) return new Promise((resolve) => wa.showConfirm!(message, resolve));
   return Promise.resolve(window.confirm(message));
+}
+
+/** Профиль в Telegram: внутри Mini App открывается поверх него, в браузере — в новой вкладке. */
+export function openProfile(username: string) {
+  const url = `https://t.me/${username}`;
+  const wa = getWebApp();
+  if (wa?.initData && wa.openTelegramLink) wa.openTelegramLink(url);
+  else window.open(url, "_blank", "noopener");
 }
 
 export async function tmaFetch(path: string, init: RequestInit = {}) {

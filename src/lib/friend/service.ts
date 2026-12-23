@@ -299,9 +299,9 @@ export type MyFriend =
   | { status: "unknown" } // аккаунта нет в списке организатора
   | { status: "verification" | "registration_pending" | "not_playing" | "waiting" }
   | { status: "ready"; trial?: true }
-  | { status: "opened"; recipient: string; trial?: true };
+  | { status: "opened"; recipient: string; /** чтобы открыть профиль получателя; null — username неизвестен */ username?: string | null; trial?: true };
 
-/** Только собственный результат. Имя отдаётся лишь после открытия подарка. */
+/** Только собственный результат. Имя и username получателя отдаются лишь после открытия подарка. */
 export async function getMyFriend(user: TelegramUser): Promise<MyFriend> {
   const [me, tester] = await Promise.all([findOrClaim(user), prisma.admin.findUnique({ where: { telegramId: BigInt(user.id) } })]);
   if (tester?.trialRecipient) return tester.trialOpenedAt ? { status: "opened", recipient: tester.trialRecipient, trial: true } : { status: "ready", trial: true };
@@ -309,9 +309,16 @@ export async function getMyFriend(user: TelegramUser): Promise<MyFriend> {
   if (me.link !== "LINKED") return { status: "verification" };
   const mine = await prisma.secretFriendAssignment.findFirst({
     where: { giverId: me.id, round: { status: "PUBLISHED" } },
-    include: { receiver: { select: { fullName: true } } },
+    include: { receiver: { select: { fullName: true, username: true, link: true, telegramUsername: true, telegramName: true } } },
   });
-  if (mine) return mine.viewedAt ? { status: "opened", recipient: mine.receiver.fullName } : { status: "ready" };
+  if (mine) {
+    if (!mine.viewedAt) return { status: "ready" };
+    const r = mine.receiver;
+    // после привязки верим самому Telegram, до неё — списку организатора
+    const linked = r.link === "LINKED";
+    const recipient = linked && r.telegramName && r.fullName.startsWith("@") ? r.telegramName : r.fullName;
+    return { status: "opened", recipient, username: linked ? r.telegramUsername : r.username };
+  }
   if (me.game === "DECLINED" || me.registration === "CANCELLED") return { status: "not_playing" };
   if (me.registration === "PENDING" || me.game === "PENDING") return { status: "registration_pending" };
   return { status: "waiting" };

@@ -140,12 +140,20 @@ describe("привязка Telegram", () => {
     expect(await findOrClaim({ id: 2, username: "ivan_iv" })).toBeNull(); // место занято
   });
 
-  it("заявка, ждавшая подтверждения с тем же username, привязывается сама; спорная — ждёт организатора", async () => {
+  it("заявка, ждавшая подтверждения с тем же username, привязывается сама; пометка «Проверить» не мешает", async () => {
     const p = await add();
     await prisma.participant.update({ where: { id: p.id }, data: { telegramId: 1n, telegramUsername: "ivan_iv", link: "VERIFICATION_REQUIRED" } });
     expect(await findOrClaim({ id: 1, username: "ivan_iv" })).toMatchObject({ link: "LINKED" });
     await add({ username: "petr", reviewReason: "Несколько телефонов" });
-    expect(await findOrClaim({ id: 5, username: "petr" })).toMatchObject({ link: "VERIFICATION_REQUIRED" });
+    expect(await findOrClaim({ id: 5, username: "petr" })).toMatchObject({ link: "LINKED" });
+  });
+
+  it("приняли по имени за другого — username из списка исправляет", async () => {
+    const wrong = await add({ username: "tezka" });
+    expect(await claimByName({ id: 1, first_name: "Иван", last_name: "Иванов" })).toBe(true);
+    const right = await prisma.participant.create({ data: { fullName: "Ваня", username: "vanya" } });
+    expect(await findOrClaim({ id: 1, username: "vanya" })).toMatchObject({ id: right.id, link: "LINKED" });
+    expect(await prisma.participant.findUniqueOrThrow({ where: { id: wrong.id } })).toMatchObject({ telegramId: null, link: "UNLINKED" });
   });
 
   it("совпали имя и фамилия — только заявка; владелец username её вытесняет", async () => {

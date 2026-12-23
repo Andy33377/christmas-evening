@@ -29,6 +29,12 @@ test("три раздела; до публикации — ожидание, п�
   await expect(page.getByText("Мария Смирнова")).toHaveCount(0);
   await page.getByRole("button", { name: "Открыть подарок" }).click();
   await expect(page.getByTestId("recipient")).toHaveText("Мария Смирнова");
+  await expect(page.getByText("@maria_s")).toBeVisible();
+  await page.evaluate(() => {
+    window.open = (url) => ((document.title = String(url)), null);
+  });
+  await page.getByRole("button", { name: "Открыть профиль" }).click();
+  await expect(page).toHaveTitle("https://t.me/maria_s");
 
   await page.reload();
   await openTab(page, "Тайный друг");
