@@ -2,6 +2,9 @@ import * as THREE from "three";
 import { HALL, ROOMS, STAGE, TABLES } from "@/lib/hall-layout";
 import { CORRIDOR, LAMPS, SWITCHES, toWorld, VENUE } from "@/lib/venue";
 
+/** Середина второй таблички «ВЫХОД», над боковой дверью (первая — над дверью в коридор) */
+export const SIDE_EXIT_X = 5.01;
+
 /**
  * Свет зала по рядам светильников. Свет в модели запечён при всех включённых лампах, поэтому шейдер считает для каждой
  * точки, какая доля её света пришла от каждого ряда, а какая — от сцены и свечей, и убирает долю выключенных рядов.
@@ -55,7 +58,7 @@ vec3 lampLight(vec3 p, vec3 n, float soft) {
   if (soft == 0.) {
   if (p.x > ${f(nursery.a.x + 0.09)} && p.z > ${f(nursery.a.z + 0.09)}) return vec3(1.);
   // светятся сами: таблички «ВЫХОД», часы, мониторы пульта (места — как в build_venue.py)
-  if (p.z > ${f(D2 - 0.06)} && (abs(p.y - 2.46) < .08 && min(abs(p.x - ${f(CORRIDOR.door.x)}), abs(p.x - 5.01)) < .19 || abs(p.y - 2.98) < .09 && abs(p.x - .06) < .24)) return vec3(1.);
+  if (p.z > ${f(D2 - 0.06)} && (abs(p.y - 2.46) < .08 && min(abs(p.x - ${f(CORRIDOR.door.x)}), abs(p.x - ${f(SIDE_EXIT_X)})) < .19 || abs(p.y - 2.98) < .09 && abs(p.x - .06) < .24)) return vec3(1.);
   if (abs(p.y - 1.24) < .145 && abs(p.z - ${f(booth.a.z + 0.32)}) < .09 && p.x > ${f(booth.a.x)} && p.x < ${f(booth.b.x)}) return vec3(1.);
   }
   // сам светильник гаснет целиком
