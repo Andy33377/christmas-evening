@@ -1,0 +1,14 @@
+# Прогулка рядом с другими сайтами: наружу ничего не открывает, общий Caddy находит её в своей сети. Запускает install.sh.
+name: christmas-online
+services:
+  relay:
+    extends:
+      file: docker-compose.yml
+      service: relay
+    networks:
+      shared:
+        aliases: [christmas-online-relay]
+networks:
+  shared:
+    external: true
+    name: ${SHARED_NETWORK:?}

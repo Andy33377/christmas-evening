@@ -105,6 +105,8 @@ NEXT_PUBLIC_TELEGRAM_BOT_USERNAME=TestBot npm run build && npm run test:e2e
 1. На сервере: `git clone https://github.com/Andy33377/christmas-evening.git && cd christmas-evening && sudo bash server/online/install.sh`
 2. Скрипт напечатает `ONLINE_URL` и `ONLINE_SECRET`: добавить их в Vercel (Settings → Environment Variables, Production) и сделать Redeploy.
 
+Если порты заняты Caddy в Docker с другими сайтами: `sudo bash server/online/install.sh <контейнер Caddy> <его сеть>`. Скрипт допишет в его Caddyfile один блок (копия рядом, `.before-christmas`), остальное не тронет.
+
 Обновить: `git pull` и тот же скрипт. Остановить: `cd server/online && sudo docker compose down`, сайт продолжит работать, просто без других людей в зале.
 
 ## Если столы передвинули
