@@ -3,7 +3,7 @@ import { FLAT } from "@/lib/hands";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
-import type { Hero } from "@/lib/walk";
+import { GOLD, heroModel, type Hero } from "@/lib/walk";
 import { dimmable } from "./lamps";
 import { living } from "./shaders";
 import { GEAR } from "@/lib/shop/items";
@@ -23,10 +23,42 @@ export type Guest = { near: Part[]; far: Part[]; low: Part[] };
 
 const file = (name: string) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(modelUrl(`${name}.glb`));
 /** фигура для прогулки: у первых двух она в одном файле с сидящими гостями, у остальных — в своём */
-const walkFile = (name: Hero) => file(name === "a" || name === "b" ? `person_${name}` : `walk_${name}`);
+const walkFile = (name: ReturnType<typeof heroModel>) => file(name === "a" || name === "b" ? `person_${name}` : `walk_${name}`);
 
-function dress(old: THREE.Material): THREE.Material {
-  const { map, transparent } = old as THREE.MeshStandardMaterial;
+/**
+ * Жёлтый свитер: на свитере парня «a» красная основа становится жёлтой, узор и остальная одежда не меняются.
+ * Свитер лежит в левой части развёртки (TILE.outfit в build_people.py), лицо и руки правее — их не трогаем.
+ */
+const OUTFIT_SHARE = 960 / 2048;
+const YELLOW = [224, 176, 40];
+function goldKnit(map: THREE.Texture): THREE.Texture {
+  const img = map.image as CanvasImageSource & { width: number; height: number };
+  const canvas = document.createElement("canvas");
+  [canvas.width, canvas.height] = [img.width, img.height];
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return map;
+  ctx.drawImage(img, 0, 0);
+  const w = Math.round(img.width * OUTFIT_SHARE);
+  const px = ctx.getImageData(0, 0, w, img.height);
+  const d = px.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const [r, g, b] = [d[i], d[i + 1], d[i + 2]];
+    const t = Math.min(1, Math.max(0, (r / Math.max(g, b, 1) - 1.5) / 0.8)); // насколько пиксель красный; края узора смешиваются плавно
+    if (!t) continue;
+    const k = r / 126; // яркость нитки относительно основы «wine»
+    for (let c = 0; c < 3; c++) d[i + c] = d[i + c] * (1 - t) + Math.min(255, YELLOW[c] * k) * t;
+  }
+  ctx.putImageData(px, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  for (const key of ["flipY", "colorSpace", "wrapS", "wrapT", "magFilter", "minFilter", "channel"] as const) (tex as unknown as Record<string, unknown>)[key] = map[key];
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function dress(old: THREE.Material, gold = false): THREE.Material {
+  const { transparent } = old as THREE.MeshStandardMaterial;
+  let { map } = old as THREE.MeshStandardMaterial;
+  if (gold && map && !transparent) map = goldKnit(map);
   if (map) map.anisotropy = 4;
   const m = new THREE.MeshStandardMaterial({ map, vertexColors: true, side: THREE.DoubleSide, roughness: 0.78, metalness: 0 });
   if (transparent) Object.assign(m, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
@@ -273,7 +305,8 @@ function animate(bone: Record<string, THREE.Object3D>, body: THREE.Mesh[], root:
   return { pose, wear: (mask) => gear.wear(mask), gear };
 }
 
-export async function loadAvatar(name: Hero): Promise<Avatar> {
+export async function loadAvatar(hero: Hero): Promise<Avatar> {
+  const name = heroModel(hero);
   const { scene } = await walkFile(name);
   const root = new THREE.Group();
   seatedOut(scene);
@@ -281,8 +314,11 @@ export async function loadAvatar(name: Hero): Promise<Avatar> {
   const body = meshesOf(scene.getObjectByName(`walk_${name}`));
   const bone = bonesOf(scene);
   const off = { value: 0 };
+  const made = new Map<THREE.Material, THREE.Material>();
   for (const m of body) {
-    m.material = dress(m.material as THREE.Material);
+    const old = m.material as THREE.Material;
+    if (!made.has(old)) made.set(old, dress(old, hero === GOLD));
+    m.material = made.get(old)!;
     if (m instanceof THREE.SkinnedMesh) beheadable(m, bone.neck01, off);
     m.castShadow = !(m.material as THREE.Material).transparent;
     m.frustumCulled = false; // скелет выводит фигуру за рамки исходной позы
@@ -309,14 +345,15 @@ export async function loadAvatar(name: Hero): Promise<Avatar> {
 export type Figure = { root: THREE.Object3D; pose: PoseFn; wear(mask: number): void; /** рядом — подробная фигура, дальше — облегчённая */ detailed(yes: boolean): void; dispose(): void };
 export type FigureKit = { sample: THREE.Object3D; make(): Figure; dispose(): void };
 
-export async function loadFigures(name: Hero): Promise<FigureKit> {
+export async function loadFigures(hero: Hero): Promise<FigureKit> {
+  const name = heroModel(hero);
   const { scene } = await walkFile(name);
   seatedOut(scene);
   const made = new Map<THREE.Material, THREE.Material>();
   const all = meshesOf(scene);
   for (const m of all) {
     const old = m.material as THREE.Material;
-    if (!made.has(old)) made.set(old, dress(old));
+    if (!made.has(old)) made.set(old, dress(old, hero === GOLD));
     m.material = made.get(old)!;
     m.frustumCulled = false;
   }

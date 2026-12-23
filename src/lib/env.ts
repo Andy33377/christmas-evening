@@ -30,6 +30,13 @@ export const env = {
     const [url, secret] = [(process.env.ONLINE_URL ?? "").trim(), (process.env.ONLINE_SECRET ?? "").trim()];
     return /^wss?:\/\/\S+$/.test(url) && secret.length >= 32 ? { url, secret } : null;
   },
+  /** Ники Telegram (без @, через запятую), которым в прогулке доступен жёлтый свитер */
+  get goldHeroUsernames(): string[] {
+    return (process.env.GOLD_HERO_USERNAMES ?? "")
+      .split(",")
+      .map((s) => s.trim().replace(/^@/, "").toLowerCase())
+      .filter(Boolean);
+  },
   /** Только для локальной разработки вне Telegram. В production игнорируется. */
   get devTelegramId(): number | null {
     if (process.env.NODE_ENV === "production") return null;

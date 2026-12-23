@@ -33,6 +33,7 @@ export default defineConfig({
         SESSION_SECRET: E2E.sessionSecret,
         ONLINE_URL: `ws://localhost:${E2E.relayPort}`,
         ONLINE_SECRET: E2E.onlineSecret,
+        GOLD_HERO_USERNAMES: "gold_tester",
       },
     },
   ],

@@ -128,14 +128,14 @@ describe("сервер прогулки", () => {
   beforeAll(async () => void (relay = await startRelay({ secret: SECRET, port: 0 })));
   afterAll(() => relay.close());
 
-  const join = async (id: number, name = "", sees = false, owns = 0) => {
+  const join = async (id: number, name = "", sees = false, { owns = 0, gold = false, hero = "a" } = {}) => {
     const ws = new WebSocket(`ws://127.0.0.1:${relay.port}`);
     const got: FromRelay[] = [];
     let code = 0;
     ws.on("message", (d) => got.push(JSON.parse(d.toString())));
     ws.on("close", (c) => (code = c));
     await new Promise((r) => ws.once("open", r));
-    ws.send(JSON.stringify(["t", createTicket({ id, name, sees, owns }, SECRET), "a"]));
+    ws.send(JSON.stringify(["t", createTicket({ id, name, sees, owns, gold }, SECRET), hero]));
     await expect.poll(() => got.some((m) => m.hi)).toBe(true);
     return { ws, got, say: (m: unknown) => ws.send(JSON.stringify(m)), code: () => code };
   };
@@ -163,6 +163,22 @@ describe("сервер прогулки", () => {
     a.ws.close();
     await expect.poll(() => b.got.find((m) => m.out)?.out).toBe(id);
     b.ws.close();
+  });
+
+  it("жёлтый свитер — только с отметкой в пропуске", async () => {
+    const owner = await join(21, "", false, { gold: true, hero: "g" });
+    const other = await join(22, "", false, { hero: "g" }); // чужой без отметки входит обычным парнем
+    expect(other.got.find((m) => m.hi)!.v).toBeGreaterThanOrEqual(3);
+    expect(other.got.find((m) => m.hi)!.all!.map((c) => c[1])).toEqual(["g"]);
+    await expect.poll(() => owner.got.find((m) => m.in)?.in?.[1]).toBe("a");
+    other.say(["h", "g"]); // и переодеться не может
+    owner.say(["h", "b"]);
+    await expect.poll(() => other.got.find((m) => m.h)?.h?.[1]).toBe("b");
+    owner.say(["h", "g"]);
+    await expect.poll(() => other.got.filter((m) => m.h).at(-1)?.h?.[1]).toBe("g");
+    expect(owner.got.some((m) => m.h)).toBe(false);
+    owner.ws.close();
+    other.ws.close();
   });
 
   it("второе устройство заменяет первое, без пропуска не пускает", async () => {
@@ -197,7 +213,7 @@ describe("сервер прогулки", () => {
   });
 
   it("вещи: надеть можно только купленное, видят все — и кто вошёл позже", async () => {
-    const a = await join(31, "", false, 5);
+    const a = await join(31, "", false, { owns: 5 });
     const b = await join(32);
     const me = a.got.find((m) => m.hi)!.hi!;
     a.say(["w", 7]);

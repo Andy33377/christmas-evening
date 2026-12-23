@@ -1,6 +1,6 @@
 import { censor } from "../../../server/online/censor.mjs";
 import { tmaFetch } from "@/lib/telegram/webapp-client";
-import type { Hero } from "@/lib/walk";
+import { GOLD, type Hero } from "@/lib/walk";
 import { BASE_HERO, isHero, PHRASES, pack, unpack, type Card, type FromRelay, type Pose } from "./protocol";
 import { Track } from "./track";
 
@@ -54,6 +54,8 @@ export function joinHall({ hero, wear = 0, onCount, onServer, onHear, onAct, onL
   let pose: Pose | null = null;
   let sent = "";
   let sentAt = -Infinity;
+  /** что видят другие: сервер постарше не знает новых персонажей, ему называемся похожим. Жёлтый свитер — с версии 3, остальные — с 4 */
+  const shown = (h: Hero) => (version >= (h === GOLD ? 3 : 4) ? h : BASE_HERO[h]);
 
   const post = (m: unknown[]) => inside && ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
   const count = () => onCount(inside ? others.size + 1 : null);
@@ -90,10 +92,8 @@ export function joinHall({ hero, wear = 0, onCount, onServer, onHear, onAct, onL
       others.clear();
       m.all?.forEach(add);
       onServer(version);
-      if (version >= 4) {
-        if (BASE_HERO[hero] !== hero) post(["h", hero]);
-        if (wear) post(["w", wear]);
-      }
+      if (shown(hero) !== BASE_HERO[hero]) post(["h", shown(hero)]);
+      if (version >= 4 && wear) post(["w", wear]);
       flush();
       count();
     }
@@ -204,7 +204,7 @@ export function joinHall({ hero, wear = 0, onCount, onServer, onHear, onAct, onL
     setHero(next) {
       if (next === hero) return;
       hero = next;
-      post(["h", version >= 4 ? next : BASE_HERO[next]]);
+      post(["h", shown(next)]);
     },
     wear(mask) {
       wear = mask;

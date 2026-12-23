@@ -3,6 +3,7 @@ import { listAnnouncements } from "@/lib/announcements";
 import { getMyFriend } from "@/lib/friend/service";
 import { claimByName } from "@/lib/guests/link";
 import { fail, getMiniAppUser, getSeatAccess, json } from "@/lib/http";
+import { isGold } from "@/lib/online/ticket";
 
 /**
  * Вход в Mini App: подлинность initData + членство в закрытом канале (или режим предпросмотра).
@@ -24,6 +25,7 @@ export async function GET(req: NextRequest) {
     lastName: user.last_name ?? "",
     preview: membership === "preview",
     seating: membership !== "not_member",
+    gold: isGold(user.username),
     friend,
     announcements: await listAnnouncements(),
   });

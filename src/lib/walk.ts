@@ -10,7 +10,13 @@ export type Spot = { x: number; z: number };
 
 /** Персонажи на выбор: человек решает сам, по данным гостя ничего не угадывается */
 export const HEROES = ["a", "b", "c", "d", "e", "f"] as const;
-export type Hero = (typeof HEROES)[number];
+/** g — тот же парень в жёлтом свитере, только для ников из GOLD_HERO_USERNAMES (организатор) */
+export const GOLD = "g" as const;
+export type Hero = (typeof HEROES)[number] | typeof GOLD;
+/** Какой файл фигуры у персонажа: жёлтый свитер перекрашивается на телефоне из парня «a» */
+export const heroModel = (h: Hero): (typeof HEROES)[number] => (h === GOLD ? "a" : h);
+/** Персонажи, между которыми человек переключается сам */
+export const heroesFor = (gold: boolean): Hero[] => (gold ? [GOLD, ...HEROES.slice(1)] : [...HEROES]);
 
 /** Рост глаз стоя, пригнувшись и сидя; скорости, м/с: спокойный шаг, лёгкий бег, крадучись; climb — ступенька без прыжка; прыжок около 60 см */
 export const WALK = { eye: 1.65, low: 1.15, seated: 1.2, speed: 1.3, run: 2.3, sneak: 0.7, radius: 0.2, climb: 0.25, jump: 3.6, gravity: 11 };
