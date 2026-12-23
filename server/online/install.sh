@@ -47,16 +47,43 @@ printf 'ONLINE_SECRET=%s\nONLINE_HOSTS="%s, %s"\n' "$secret" "${hosts[@]}" > .en
 
 # --- общий Caddy: проверить, что с ним всё ясно, до любых изменений ---
 running() { docker exec "$caddy" wget -qO- http://127.0.0.1:2019/config/; }
-adapted() { docker exec "$caddy" caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile 2>/dev/null; }
-same() { python3 -c 'import json,sys; a,b=(json.load(open(f)) for f in sys.argv[1:]); sys.exit(a!=b)' "$1" "$2"; }
+# Настройки берём с диска: файл могли заменить новым, и тогда контейнер до перезапуска видит у себя старую версию
+inside=/tmp/christmas-online.caddyfile
+hand() { docker exec -i "$caddy" sh -c "cat > $inside" < "$file"; }
+in_caddy() { docker exec "$caddy" caddy "$1" --config "$inside" --adapter caddyfile; }
+# молчит, если настройки совпали; иначе печатает, где они расходятся, без самих значений
+differ() {
+  python3 - "$1" "$2" <<'PY'
+import json, sys
+def walk(a, b, at):
+    if type(a) is not type(b): yield at
+    elif isinstance(a, dict):
+        for k in sorted({*a, *b}):
+            if k in a and k in b: yield from walk(a[k], b[k], f"{at}/{k}")
+            else: yield f"{at}/{k} ({'только сейчас работает' if k in a else 'только на диске'})"
+    elif isinstance(a, list):
+        if len(a) != len(b): yield f"{at} (сейчас {len(a)}, на диске {len(b)})"
+        for i, (x, y) in enumerate(zip(a, b)): yield from walk(x, y, f"{at}/{i}")
+    elif a != b: yield at
+try:
+    a, b = (json.load(open(f)) for f in sys.argv[1:])
+except Exception as e:
+    print("не удалось прочитать настройки:", type(e).__name__); sys.exit()
+print(*list(walk(a, b, ""))[:15], sep="\n")
+PY
+}
 if [ -n "$caddy" ]; then
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
   file="$(docker inspect "$caddy" --format '{{range .Mounts}}{{if eq .Destination "/etc/caddy/Caddyfile"}}{{.Source}}{{end}}{{end}}' 2>/dev/null || true)"
   [ -n "$file" ] && [ -f "$file" ] || stop "не нашёл Caddyfile контейнера $caddy. Ничего не изменено."
   docker inspect "$caddy" --format '{{range $n, $_ := .NetworkSettings.Networks}}{{$n}}{{"\n"}}{{end}}' | grep -qx "$network" || stop "контейнер $caddy не подключён к сети $network. Ничего не изменено."
-  docker exec "$caddy" cat /etc/caddy/Caddyfile | cmp -s - "$file" || stop "Caddy видит не ту версию файла $file, что на диске. Ничего не изменено."
-  { running > "$tmp/running" && adapted > "$tmp/adapted" && same "$tmp/running" "$tmp/adapted"; } || stop "Caddy сейчас работает не с теми настройками, что записаны в $file: перезагрузка задела бы другие сайты. Ничего не изменено."
+  running > "$tmp/running" 2>/dev/null || stop "Caddy не показывает свои настройки. Ничего не изменено."
+  hand && in_caddy adapt > "$tmp/disk" 2> "$tmp/log" || { tail -3 "$tmp/log"; stop "Caddy не понимает файл $file. Ничего не изменено."; }
+  diff="$(differ "$tmp/running" "$tmp/disk")"
+  [ -z "$diff" ] || stop "Caddy сейчас работает не с теми настройками, что записаны в $file. Перезагрузка задела бы другие сайты. Расходится:
+$diff
+Ничего не изменено."
   # здесь же запоминаем, как запускать нашу часть
   export COMPOSE_FILE=docker-compose.shared.yml SHARED_NETWORK="$network"
 fi
@@ -69,12 +96,12 @@ if [ -n "$caddy" ]; then
   if ! grep -qF "$mark" "$file"; then
     copy="$file.before-christmas"
     cp -p "$file" "$copy"
-    # пишем в тот же файл, не заменяя его: иначе контейнер продолжит видеть старый
-    back() { cat "$copy" > "$file"; docker exec "$caddy" caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 || true; }
+    # пишем в тот же файл, не заменяя его: права и владелец остаются прежними
+    back() { cat "$copy" > "$file"; hand && in_caddy reload >/dev/null 2>&1 || true; }
     trap 'back; rm -rf "$tmp"' EXIT
     printf '\n%s\n' "$block" >> "$file"
-    docker exec "$caddy" caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile > "$tmp/log" 2>&1 || { tail -3 "$tmp/log"; stop "Caddy не принял настройки. Файл возвращён как был."; }
-    docker exec "$caddy" caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile > "$tmp/log" 2>&1 || { tail -3 "$tmp/log"; stop "Caddy не перечитал настройки. Файл возвращён как был."; }
+    hand && in_caddy validate > "$tmp/log" 2>&1 || { tail -3 "$tmp/log"; stop "Caddy не принял настройки. Файл возвращён как был."; }
+    in_caddy reload > "$tmp/log" 2>&1 || { tail -3 "$tmp/log"; stop "Caddy не перечитал настройки. Файл возвращён как был."; }
     trap 'rm -rf "$tmp"' EXIT
     echo "В $file добавлен один блок. Прежняя версия: $copy"
   fi
