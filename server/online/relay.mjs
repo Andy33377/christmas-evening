@@ -1,0 +1,143 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { createServer } from "node:http";
+import { WebSocketServer } from "ws";
+
+/**
+ * Общая прогулка: передаёт каждому, кто где стоит в зале. Работает на своём сервере, сайт остаётся на Vercel.
+ * Ничего не хранит и не знает о брони и Тайном друге. Впускает только с пропуском, который подписал сайт (/api/online):
+ * ключ ONLINE_SECRET один и тот же здесь и на Vercel. Формат сообщений описан в src/lib/online/protocol.ts.
+ */
+const TICK_MS = 50;
+const MAX_PEOPLE = 100;
+const MAX_WAITING = 200;
+const HERO = /^[ab]$/;
+/** границы полей состояния: время, x, z, высота (см), поворот (сотые радиана), поза, стул, на сколько он отодвинут (см) */
+const LIMITS = [[0, 1e12], [-3000, 3000], [-3000, 3000], [-100, 600], [-100000, 100000], [0, 99999], [-1, 999], [0, 60]];
+
+const sign = (body, secret) => createHmac("sha256", secret).update(body).digest();
+
+/** Пропуск: base64url(json).base64url(hmac). u — кто (обезличенный код), n — имя, s — можно ли видеть чужие имена */
+export function readTicket(ticket, secret, now = Date.now()) {
+  if (typeof ticket !== "string") return null;
+  const [body, sig] = ticket.split(".");
+  if (!body || !sig) return null;
+  const [want, given] = [sign(body, secret), Buffer.from(sig, "base64url")];
+  if (want.length !== given.length || !timingSafeEqual(want, given)) return null;
+  try {
+    const p = JSON.parse(Buffer.from(body, "base64url").toString());
+    return typeof p.u === "string" && p.exp > now / 1000 ? { user: p.u, name: String(p.n ?? "").slice(0, 40), sees: p.s === true } : null;
+  } catch {
+    return null;
+  }
+}
+
+const isState = (s) => Array.isArray(s) && s.length === LIMITS.length && s.every((v, i) => Number.isInteger(v) && v >= LIMITS[i][0] && v <= LIMITS[i][1]);
+
+/** @param {{ secret?: string, port?: number, host?: string }} options */
+export function startRelay({ secret, port = 8080, host }) {
+  if (!secret || secret.length < 32) throw new Error("ONLINE_SECRET: нужна строка от 32 символов");
+  const people = new Map();
+  let lastId = 0;
+  const http = createServer((req, res) => {
+    res.writeHead(req.url === "/health" ? 200 : 404, { "Content-Type": "text/plain" });
+    res.end(req.url === "/health" ? "ok" : "");
+  });
+  const wss = new WebSocketServer({ server: http, maxPayload: 1024, perMessageDeflate: false });
+  // у кого связь не успевает, тот пропускает кадры, а не копит их
+  const send = (p, data) => p.ws.readyState === 1 && p.ws.bufferedAmount < 65536 && p.ws.send(data);
+  const others = (me, make) => {
+    for (const p of people.values()) if (p !== me) send(p, JSON.stringify(make(p)));
+  };
+  const card = (p, viewer) => [p.id, p.hero, viewer.sees ? p.name : "", p.state];
+
+  const enter = (ws, pass, hero) => {
+    for (const p of people.values()) if (p.user === pass.user) p.ws.close(4001, "другое устройство");
+    if (people.size >= MAX_PEOPLE) return ws.close(1013, "зал полон");
+    const me = { ...pass, ws, id: ++lastId, hero, state: null, fresh: false };
+    people.set(me.id, me);
+    ws.send(JSON.stringify({ hi: me.id, all: [...people.values()].filter((p) => p !== me && p.user !== me.user).map((p) => card(p, me)) }));
+    others(me, (p) => ({ in: card(me, p) }));
+    return me;
+  };
+
+  wss.on("connection", (ws) => {
+    if (wss.clients.size > MAX_PEOPLE + MAX_WAITING) return ws.close(1013);
+    let me = null;
+    let left = 40;
+    const refill = setInterval(() => (left = 40), 1000);
+    const late = setTimeout(() => me || ws.close(4003, "нет пропуска"), 5000);
+    ws.alive = true;
+    ws.on("pong", () => (ws.alive = true));
+    ws.on("error", () => ws.terminate());
+    ws.on("message", (raw, binary) => {
+      if (binary || --left < 0) return left < -200 ? ws.close(1008) : undefined;
+      let m;
+      try {
+        m = JSON.parse(raw.toString());
+      } catch {
+        return ws.close(1003);
+      }
+      if (!Array.isArray(m)) return ws.close(1003);
+      const [kind, a, b] = m;
+      if (!me) {
+        const pass = kind === "t" && HERO.test(b) ? readTicket(a, secret) : null;
+        if (!pass) return ws.close(4003, "нет пропуска");
+        me = enter(ws, pass, b) ?? null;
+      } else if (kind === "s" && isState(a)) Object.assign(me, { state: a, fresh: true });
+      else if (kind === "h" && HERO.test(a)) {
+        me.hero = a;
+        others(me, () => ({ h: [me.id, a] }));
+      } else if (kind === "p" && Number.isInteger(a) && a >= 0 && a < 16) others(me, () => ({ p: [me.id, a] }));
+    });
+    ws.on("close", () => {
+      clearInterval(refill);
+      clearTimeout(late);
+      if (me && people.delete(me.id)) others(me, () => ({ out: me.id }));
+    });
+  });
+
+  const tick = setInterval(() => {
+    const fresh = [...people.values()].filter((p) => p.fresh);
+    if (!fresh.length) return;
+    for (const p of fresh) p.fresh = false;
+    const rows = fresh.map((p) => JSON.stringify([p.id, ...p.state]));
+    const all = `{"s":[${rows.join(",")}]}`;
+    for (const p of people.values()) {
+      const mine = fresh.indexOf(p);
+      if (mine < 0) send(p, all);
+      else if (rows.length > 1) send(p, `{"s":[${rows.filter((_, i) => i !== mine).join(",")}]}`);
+    }
+  }, TICK_MS);
+  // пустое сообщение: по нему телефон понимает, что связь жива; по ping сервер замечает пропавших
+  const beat = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (!ws.alive) {
+        ws.terminate();
+        continue;
+      }
+      ws.alive = false;
+      ws.ping();
+    }
+    for (const p of people.values()) send(p, '{"s":[]}');
+  }, 10_000);
+
+  return new Promise((resolve) =>
+    http.listen(port, host, () =>
+      resolve({
+        port: http.address().port,
+        close() {
+          clearInterval(tick);
+          clearInterval(beat);
+          for (const ws of wss.clients) ws.terminate();
+          return new Promise((done) => http.close(done));
+        },
+      }),
+    ),
+  );
+}
+
+if (import.meta.main ?? process.argv[1]?.endsWith("relay.mjs")) {
+  const relay = await startRelay({ secret: process.env.ONLINE_SECRET, port: Number(process.env.PORT ?? 8080) });
+  console.log(`Общая прогулка: порт ${relay.port}`);
+  for (const s of ["SIGTERM", "SIGINT"]) process.on(s, () => relay.close().then(() => process.exit(0)));
+}

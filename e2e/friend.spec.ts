@@ -257,3 +257,26 @@ test("звук без касания запрещён: музыка ждёт п�
   await page.getByRole("heading", { name: "Рождественский" }).click();
   await expect(page.getByRole("button", { name: "Выключить музыку" })).toBeVisible();
 });
+
+test("общая прогулка: двое видят друг друга, фразы и уход", async ({ browser }) => {
+  test.setTimeout(150_000);
+  const enter = async (id: number) => {
+    const page = await (await browser.newContext({ baseURL: E2E.baseURL, viewport: { width: 390, height: 664 }, reducedMotion: "reduce" })).newPage();
+    await openSeating(page, id, { mode: "3d" });
+    await expect(page.locator("[data-phase=ready]")).toBeVisible({ timeout: 40_000 });
+    await page.getByRole("button", { name: "Пройтись" }).click();
+    return page;
+  };
+  const anna = await enter(301);
+  await expect(anna.getByLabel("Людей в зале: 1")).toBeVisible({ timeout: 20_000 });
+  const boris = await enter(302);
+  await expect(boris.getByLabel("Людей в зале: 2")).toBeVisible({ timeout: 20_000 });
+  await expect(anna.getByLabel("Людей в зале: 2")).toBeVisible({ timeout: 20_000 });
+  await boris.getByRole("button", { name: "Сказать", exact: true }).click();
+  await boris.getByRole("button", { name: "Сказать: С Рождеством!" }).click();
+  await expect(boris.getByText("Вы сказали: С Рождеством!")).toBeVisible();
+  await boris.getByRole("button", { name: "Выйти" }).click();
+  await expect(anna.getByLabel("Людей в зале: 1")).toBeVisible({ timeout: 20_000 });
+  await anna.context().close();
+  await boris.context().close();
+});

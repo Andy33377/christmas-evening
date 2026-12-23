@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { Eye, Footprints, RotateCcw, UserRound, X } from "lucide-react";
+import { Eye, Footprints, RotateCcw, UserRound, Users, X } from "lucide-react";
 import { Legend, SeatMap, type SeatVisual } from "@/components/seat-map";
 import { GlassButton, Notice, PrimaryButton, StateBadge } from "@/components/ui";
 import type { PublicSeatMap } from "@/lib/booking/service";
@@ -60,6 +60,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
   const [walking, setWalking] = useState(false);
   const [hero, setHero] = useState<Hero>("a");
   const [ownEyes, setOwnEyes] = useState(true);
+  const [company, setCompany] = useState<number | null>(null);
   const music = useMusic();
   const [resetKey, setResetKey] = useState(0);
   const [released, setReleased] = useState<string | null>(null); // место, от которого человек только что отказался
@@ -201,6 +202,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
           walking={walking}
           hero={hero}
           ownEyes={ownEyes}
+          onCompany={setCompany}
           resetKey={resetKey}
           active={active}
           forced={forced}
@@ -265,7 +267,12 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
                 <GlassButton data-music aria-label={music.label} className="pointer-events-auto w-11 px-0!" onClick={music.toggle}>
                   <music.Icon size={18} aria-hidden />
                 </GlassButton>
-                <GlassButton className="pointer-events-auto ml-auto" onClick={() => setWalking(false)}>
+                {company && (
+                  <span role="status" aria-label={`Людей в зале: ${company}`} className="fade ml-auto flex items-center gap-1.5 rounded-full bg-night/60 px-3 py-2 text-[14px] font-medium tabular-nums text-ivory">
+                    <Users size={16} aria-hidden /> {company}
+                  </span>
+                )}
+                <GlassButton className={`pointer-events-auto ${company ? "" : "ml-auto"}`} onClick={() => setWalking(false)}>
                   <X size={17} aria-hidden /> Выйти
                 </GlassButton>
               </div>

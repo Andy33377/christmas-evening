@@ -1,0 +1,22 @@
+import { createHmac } from "node:crypto";
+
+/** Сколько действует пропуск в общую прогулку: хватает, чтобы сразу подключиться */
+const TTL_SECONDS = 120;
+
+const hmac = (data: string, secret: string) => createHmac("sha256", secret).update(data).digest("base64url");
+
+/**
+ * Пропуск для сервера общей прогулки (server/online/relay.mjs). Telegram ID туда не попадает, только его обезличенный код:
+ * по нему сервер узнаёт, что человек зашёл со второго устройства.
+ */
+export function createTicket({ id, name, sees }: { id: number; name: string; sees: boolean }, secret: string, now = Date.now()): string {
+  const body = Buffer.from(JSON.stringify({ u: hmac(`user:${id}`, secret).slice(0, 22), n: name, s: sees, exp: Math.floor(now / 1000) + TTL_SECONDS })).toString("base64url");
+  return `${body}.${hmac(body, secret)}`;
+}
+
+/** Имя над головой: имя и первая буква фамилии, без управляющих и невидимых знаков */
+export function displayName(first = "", last = ""): string {
+  const clean = (s: string) => s.replace(/[\p{C}\p{Z}]+/gu, " ").trim();
+  const [a, b] = [[...clean(first)].slice(0, 20).join(""), [...clean(last)][0]];
+  return b ? `${a} ${b}.` : a;
+}

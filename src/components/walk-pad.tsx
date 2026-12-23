@@ -1,17 +1,18 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Armchair, ArrowBigUp, ChevronsDown, ChevronsUp, HandsFolded, Lightbulb, LightbulbOff, PersonStanding, type LucideIcon } from "lucide-react";
+import { Armchair, ArrowBigUp, ChevronsDown, ChevronsUp, HandsFolded, Lightbulb, LightbulbOff, MessageCircle, PersonStanding, type LucideIcon } from "lucide-react";
 import { LAMPS } from "@/lib/venue";
+import { PHRASES } from "@/lib/online/protocol";
 import { haptic } from "@/lib/telegram/webapp-client";
 
 /**
  * Что человек просит сделать в прогулке. side и ahead (−1…1) — куда идти, run и low — бежать и красться; остальное
  * копится до ближайшего кадра: поворот головы (px вправо и вниз), приближение камеры (во сколько раз), прыжок, сесть
- * или встать, начать или закончить молитву, нажатая кнопка света и нажатие на экран (доли экрана, 0…1): им можно щёлкнуть выключателем.
+ * или встать, начать или закончить молитву, сказать фразу (её номер), нажатая кнопка света и нажатие на экран (доли экрана, 0…1): им можно щёлкнуть выключателем.
  */
-export type WalkInput = { side: number; ahead: number; run: boolean; low: boolean; lookX: number; lookY: number; zoom: number; jump: boolean; act: boolean; pray: boolean; lamp: number | null; tap: { x: number; y: number } | null };
-export const stillInput = (): WalkInput => ({ side: 0, ahead: 0, run: false, low: false, lookX: 0, lookY: 0, zoom: 1, jump: false, act: false, pray: false, lamp: null, tap: null });
+export type WalkInput = { side: number; ahead: number; run: boolean; low: boolean; lookX: number; lookY: number; zoom: number; jump: boolean; act: boolean; pray: boolean; lamp: number | null; say: number | null; tap: { x: number; y: number } | null };
+export const stillInput = (): WalkInput => ({ side: 0, ahead: 0, run: false, low: false, lookX: 0, lookY: 0, zoom: 1, jump: false, act: false, pray: false, lamp: null, say: null, tap: null });
 /** Что предложить у стула: сесть, встать или ничего */
 export type ChairAct = "sit" | "stand" | null;
 
@@ -30,7 +31,7 @@ const HINT_MS = 7000;
 type Touch = { kind: "move" | "look"; x: number; y: number; moved: number };
 
 /** Кнопка действия: срабатывает от касания, даже когда другой палец держит джойстик (click в этот момент не приходит) */
-function PadButton({ label, Icon, onPress, pressed, className = "", text }: { label: string; Icon: LucideIcon; onPress: () => void; pressed?: boolean; className?: string; text?: string }) {
+function PadButton({ label, Icon, onPress, pressed, className = "", text }: { label: string; Icon?: LucideIcon; onPress: () => void; pressed?: boolean; className?: string; text?: string }) {
   return (
     <button
       type="button"
@@ -43,14 +44,14 @@ function PadButton({ label, Icon, onPress, pressed, className = "", text }: { la
       onClick={(e) => e.detail === 0 && onPress()}
       className={`glass glass-live press flex items-center justify-center gap-2 rounded-full text-[14px] font-medium text-ivory ${pressed ? "bg-none! bg-ivory/80! text-night!" : ""} ${className}`}
     >
-      <Icon aria-hidden size={text ? 18 : 26} />
+      {Icon && <Icon aria-hidden size={text ? 18 : 26} />}
       {text}
     </button>
   );
 }
 
 /** Управление как в играх от первого лица: джойстик слева, обзор пальцем, кнопки справа; на компьютере — мышь и клавиши. */
-export function WalkPad({ onInput, chair, lights, praying, aim }: { onInput: (change: (input: WalkInput) => void) => void; chair: ChairAct; lights: LampState; praying: boolean; aim: boolean }) {
+export function WalkPad({ onInput, chair, lights, praying, together, aim }: { onInput: (change: (input: WalkInput) => void) => void; chair: ChairAct; lights: LampState; praying: boolean; /** в зале есть связь с другими людьми */ together: boolean; aim: boolean }) {
   const base = useRef<HTMLDivElement>(null);
   const knob = useRef<HTMLDivElement>(null);
   const touches = useRef(new Map<number, Touch>());
@@ -59,6 +60,8 @@ export function WalkPad({ onInput, chair, lights, praying, aim }: { onInput: (ch
   const dragged = useRef(0);
   const [low, setLow] = useState(false);
   const [hint, setHint] = useState(true);
+  const [talking, setTalking] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
   const changed = useRef(onInput);
   useEffect(() => {
     changed.current = onInput;
@@ -87,6 +90,17 @@ export function WalkPad({ onInput, chair, lights, praying, aim }: { onInput: (ch
     haptic("tap");
     send({ lamp: i });
   };
+  const say = (i: number) => {
+    haptic("tap");
+    setTalking(false);
+    setSaid(PHRASES[i]);
+    send({ say: i });
+  };
+  useEffect(() => {
+    if (!said) return;
+    const t = setTimeout(() => setSaid(null), 2500);
+    return () => clearTimeout(t);
+  }, [said]);
   const keys = useRef({ jump, act, pray, crouch: () => crouch(!low) });
   useEffect(() => {
     keys.current = { jump, act, pray, crouch: () => crouch(!low) };
@@ -232,12 +246,25 @@ export function WalkPad({ onInput, chair, lights, praying, aim }: { onInput: (ch
       )}
       <div className="pointer-events-none absolute bottom-[calc(var(--safe-bottom)+22px)] right-4 flex flex-col items-end gap-3 *:pointer-events-auto">
         {chair && <PadButton label={chair === "sit" ? "Сесть на стул" : "Встать"} text={chair === "sit" ? "Сесть" : "Встать"} Icon={chair === "sit" ? Armchair : PersonStanding} onPress={act} className="fade h-12 px-5" />}
+        {together && talking && (
+          <div role="group" aria-label="Что сказать" className="fade flex max-w-56 flex-wrap justify-end gap-2">
+            {PHRASES.map((text, i) => (
+              <PadButton key={text} label={`Сказать: ${text}`} text={text} onPress={() => say(i)} className="h-10 px-3.5" />
+            ))}
+          </div>
+        )}
+        {together && <PadButton label="Сказать" Icon={MessageCircle} pressed={talking} onPress={() => setTalking(!talking)} className="mr-2 h-13 w-13" />}
         <PadButton label="Помолиться" Icon={HandsFolded} pressed={praying} onPress={pray} className="mr-2 h-13 w-13" />
         <div className="flex items-end gap-3">
           <PadButton label="Пригнуться" Icon={ChevronsDown} pressed={low} onPress={() => crouch(!low)} className="h-13 w-13" />
           <PadButton label="Прыгнуть" Icon={ArrowBigUp} onPress={jump} className="h-17 w-17" />
         </div>
       </div>
+      {said && (
+        <p role="status" className="fade pointer-events-none absolute inset-x-6 top-[calc(var(--safe-top)+112px)] mx-auto w-fit rounded-2xl bg-night/75 px-4 py-2 text-[13px] text-ivory/85">
+          Вы сказали: {said}
+        </p>
+      )}
       {!lights && (hint || chair === "stand") && (
         <p className="fade pointer-events-none absolute inset-x-6 top-[calc(var(--safe-top)+68px)] mx-auto w-fit rounded-2xl bg-night/75 px-4 py-2 text-pretty text-center text-[13px] leading-snug text-ivory/85">
           {chair === "stand" ? (

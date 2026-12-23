@@ -53,7 +53,10 @@ roughnessFactor = eyes ? .3 : skin ? .62 : ${inTile(1280, 704, 256, 320)} ? .42 
         `#include <lights_fragment_end>
 #if NUM_DIR_LIGHTS > 0
 {
-  vec3 V = normalize(vViewPosition), N = normal, L = directionalLights[0].direction, sun = directionalLights[0].color;
+  vec3 V = normalize(vViewPosition), N = normal;
+  // на прогулке ведущий свет — ключевой (он в списке первый), в остальное время он погашен и светит солнце
+  bool walk = directionalLights[0].color.r > 0.;
+  vec3 L = walk ? directionalLights[0].direction : directionalLights[NUM_DIR_LIGHTS - 1].direction, sun = walk ? directionalLights[0].color : directionalLights[NUM_DIR_LIGHTS - 1].color;
   float nl = dot(N, L), rim = pow(1. - clamp(dot(N, V), 0., 1.), 3.);
   if (skin) {
     reflectedLight.directSpecular *= .45; // иначе лоб издали белеет

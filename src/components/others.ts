@@ -1,0 +1,207 @@
+import * as THREE from "three";
+import type { Online, Other } from "@/lib/online/client";
+import { PHRASES } from "@/lib/online/protocol";
+import { SEATS } from "@/lib/hall-layout";
+import { floorAt, type Hero } from "@/lib/walk";
+import { footShadow, type HallScene } from "./hall-scene";
+import { loadFigures, type Figure, type FigureKit } from "./people";
+
+/** Другие люди на общей прогулке: фигуры, имена над головой и фразы. Рисуются только те, кто в кадре. */
+export type Others = {
+  /** расставить всех на момент now (мс); true — кто-то движется, нужен следующий кадр */
+  step(online: Online, now: number, camera: THREE.PerspectiveCamera): boolean;
+  /** стул занят другим человеком на прогулке */
+  sitsOn(seatId: string): boolean;
+  clear(): void;
+  dispose(): void;
+};
+
+const SPEECH_MS = 4500;
+const WAVE_MS = 1700;
+/** Подробная фигура — нескольким ближайшим, не дальше этого */
+const NEAR_M = 4;
+const NEAR_MOST = 4;
+/** Имена читаются до этого расстояния */
+const NAME_M = 9;
+/** Ближе этого надписи больше не растут на экране */
+const TEXT_M = 3;
+
+/** Надпись на плашке, всегда лицом к камере */
+function caption(text: string, speech: boolean): THREE.Sprite {
+  const px = 44;
+  const c = document.createElement("canvas");
+  const ctx = c.getContext("2d")!;
+  const font = `600 ${px}px system-ui, sans-serif`;
+  ctx.font = font;
+  c.width = Math.ceil(ctx.measureText(text).width) + px * 1.3;
+  c.height = px * 1.7;
+  ctx.font = font;
+  ctx.fillStyle = speech ? "#f6efe0" : "rgba(16,23,19,.72)";
+  ctx.beginPath();
+  ctx.roundRect(0, 0, c.width, c.height, c.height / 2);
+  ctx.fill();
+  ctx.fillStyle = speech ? "#101713" : "#f6efe0";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, c.width / 2, c.height * 0.53);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const o = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, toneMapped: false, fog: false }));
+  const h = speech ? 0.17 : 0.12;
+  o.userData = { w: (h * c.width) / c.height, h };
+  o.renderOrder = 6;
+  return o;
+}
+const discard = (o: THREE.Sprite) => {
+  o.removeFromParent();
+  o.material.map?.dispose();
+  o.material.dispose();
+};
+
+type Body = {
+  hero: Hero; figure: Figure; group: THREE.Group; name: THREE.Sprite | null; speech: THREE.Sprite | null; phrase: Other["said"];
+  way: number; pace: number; x: number; z: number; seat: number;
+};
+
+/** prepare — заранее собрать материалы фигуры, чтобы её появление не подвесило кадр; onReady — фигуры загрузились */
+export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Promise<unknown>, onReady: () => void): Others {
+  const kits = new Map<Hero, FigureKit | null>();
+  const bodies = new Map<number, Body>();
+  let taken = new Set<string>();
+  let last = 0;
+  let disposed = false;
+  const at = new THREE.Vector3();
+  const spot = footShadow();
+
+  const kit = (hero: Hero) => {
+    const has = kits.get(hero);
+    if (has !== undefined) return has;
+    kits.set(hero, null);
+    loadFigures(hero).then(
+      async (k) => {
+        if (disposed) return k.dispose();
+        await prepare(k.sample);
+        if (disposed) return k.dispose();
+        kits.set(hero, k);
+        onReady();
+      },
+      () => void setTimeout(() => kits.delete(hero), 5000), // сеть подвела — попробуем чуть позже
+    );
+    return null;
+  };
+  const remove = (id: number) => {
+    const b = bodies.get(id);
+    if (!b) return;
+    if (b.seat >= 0) hall.pullChair(SEATS[b.seat].id, 0);
+    b.group.removeFromParent();
+    b.figure.dispose();
+    for (const s of [b.name, b.speech]) if (s) discard(s);
+    bodies.delete(id);
+  };
+  const build = (o: Other, k: FigureKit): Body => {
+    const figure = k.make();
+    const group = new THREE.Group();
+    const foot = new THREE.Mesh(spot.geometry, spot.material);
+    foot.name = "foot";
+    group.add(figure.root, foot);
+    const name = o.name ? caption(o.name, false) : null;
+    if (name) group.add(name);
+    hall.scene.add(group);
+    const b: Body = { hero: o.hero, figure, group, name, speech: null, phrase: null, way: 0, pace: 0, x: NaN, z: NaN, seat: -1 };
+    bodies.set(o.id, b);
+    return b;
+  };
+
+  return {
+    step(online, now, camera) {
+      const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
+      last = now;
+      let busy = false;
+      const seats = new Set<string>();
+      const close: { b: Body; d: number }[] = [];
+      for (const id of bodies.keys()) if (!online.others.has(id)) remove(id);
+      for (const o of online.others.values()) {
+        const where = o.track.at(now);
+        if (!where) continue;
+        const { pose, moving } = where;
+        busy ||= moving;
+        let b = bodies.get(o.id);
+        if (b && b.hero !== o.hero) {
+          if (!kit(o.hero)) continue;
+          remove(o.id);
+          b = undefined;
+        }
+        if (!b) {
+          const k = kit(o.hero);
+          if (!k) continue;
+          b = build(o, k);
+        }
+        // шаги считаются по пройденному пути, поэтому ноги не скользят
+        const gone = Number.isNaN(b.x) ? 0 : Math.hypot(pose.x - b.x, pose.z - b.z);
+        [b.x, b.z] = [pose.x, pose.z];
+        if (gone < 1) b.way += gone * (1 - pose.sit);
+        if (dt) b.pace = THREE.MathUtils.damp(b.pace, Math.min(2.5, gone / dt) * (1 - pose.sit), 10, dt);
+        if (b.pace > 0.03) busy = true;
+        // стул отодвигается вместе с человеком
+        const seat = pose.seat < SEATS.length ? pose.seat : -1;
+        if (seat !== b.seat && b.seat >= 0) hall.pullChair(SEATS[b.seat].id, 0);
+        if (seat >= 0) {
+          if (moving || seat !== b.seat) hall.pullChair(SEATS[seat].id, pose.out);
+          seats.add(SEATS[seat].id);
+        }
+        b.seat = seat;
+        if (o.said !== b.phrase) {
+          if (b.speech) discard(b.speech);
+          b.phrase = o.said;
+          const text = o.said && PHRASES[o.said.phrase];
+          b.speech = text ? caption(text, true) : null;
+          if (b.speech) b.group.add(b.speech);
+        }
+        const heard = o.said ? now - o.said.at : Infinity;
+        if (b.speech && heard > SPEECH_MS) {
+          discard(b.speech);
+          b.speech = null;
+        }
+        if (b.speech) busy = true;
+
+        const far = Math.hypot(pose.x - camera.position.x, pose.z - camera.position.z);
+        at.set(pose.x, pose.feet + 1.05, pose.z);
+        // вплотную фигура закрыла бы весь экран изнутри
+        b.group.visible = far > 0.45 && hall.sees(at, 1.3);
+        if (!b.group.visible) continue;
+        close.push({ b, d: far });
+        b.group.position.set(pose.x, pose.feet, pose.z);
+        b.figure.root.rotation.y = pose.yaw;
+        const foot = b.group.getObjectByName("foot")!;
+        foot.position.y = floorAt(pose) - pose.feet + 0.006;
+        const top = 1.86 - pose.sit * 0.44 - pose.low * 0.45;
+        const text = Math.min(1, far / TEXT_M);
+        for (const s of [b.name, b.speech]) s?.scale.set(s.userData.w * text, s.userData.h * text, 1);
+        if (b.name) {
+          b.name.position.y = top;
+          b.name.visible = far < NAME_M;
+        }
+        if (b.speech) b.speech.position.y = top + (b.name ? 0.17 : 0.03) * text;
+        const wave = heard < WAVE_MS && pose.pray < 0.1 ? THREE.MathUtils.smoothstep(Math.min(heard, WAVE_MS - heard), 0, 300) : 0;
+        b.figure.pose(b.way, b.pace, now / 1000 + o.id * 1.7, { sit: pose.sit, low: pose.low * (pose.air ? 0 : 1), air: pose.air ? 1 : 0, hold: pose.hold, pray: pose.pray, wave });
+      }
+      close.sort((a, b) => a.d - b.d).forEach(({ b, d }, i) => b.figure.detailed(i < NEAR_MOST && d < NEAR_M));
+      taken = seats;
+      return busy;
+    },
+    sitsOn: (id) => taken.has(id),
+    clear() {
+      for (const id of [...bodies.keys()]) remove(id);
+      taken.clear();
+      last = 0;
+    },
+    dispose() {
+      disposed = true;
+      this.clear();
+      kits.forEach((k) => k?.dispose());
+      spot.geometry.dispose();
+      spot.material.map?.dispose();
+      spot.material.dispose();
+    },
+  };
+}

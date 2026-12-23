@@ -25,6 +25,11 @@ export const env = {
   get telegramApiBase() {
     return process.env.TELEGRAM_API_BASE || "https://api.telegram.org";
   },
+  /** Сервер общей прогулки (server/online). Не настроен — каждый гуляет по залу один. */
+  get online(): { url: string; secret: string } | null {
+    const [url, secret] = [(process.env.ONLINE_URL ?? "").trim(), (process.env.ONLINE_SECRET ?? "").trim()];
+    return /^wss?:\/\/\S+$/.test(url) && secret.length >= 32 ? { url, secret } : null;
+  },
   /** Только для локальной разработки вне Telegram. В production игнорируется. */
   get devTelegramId(): number | null {
     if (process.env.NODE_ENV === "production") return null;

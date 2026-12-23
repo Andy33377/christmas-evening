@@ -19,6 +19,7 @@ export default defineConfig({
   ],
   webServer: [
     { command: "npx tsx e2e/telegram-stub.ts", port: E2E.stubPort, reuseExistingServer: !process.env.CI },
+    { command: "node server/online/relay.mjs", port: E2E.relayPort, reuseExistingServer: false, env: { PORT: String(E2E.relayPort), ONLINE_SECRET: E2E.onlineSecret } },
     {
       command: `npx next start -p ${E2E.port}`,
       port: E2E.port,
@@ -30,6 +31,8 @@ export default defineConfig({
         TELEGRAM_CHANNEL_ID: "-100123",
         TELEGRAM_API_BASE: `http://127.0.0.1:${E2E.stubPort}`,
         SESSION_SECRET: E2E.sessionSecret,
+        ONLINE_URL: `ws://localhost:${E2E.relayPort}`,
+        ONLINE_SECRET: E2E.onlineSecret,
       },
     },
   ],

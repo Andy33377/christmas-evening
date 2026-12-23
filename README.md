@@ -99,6 +99,14 @@ NEXT_PUBLIC_TELEGRAM_BOT_USERNAME=TestBot npm run build && npm run test:e2e
 Между сообщениями пауза 25 секунд. Если Telegram просит подождать, очередь останавливается и показывает причину.
 Ответ «стоп» отключает сообщения этому человеку.
 
+## Общая прогулка (необязательно)
+Нужен сервер Ubuntu со свободными портами 80 и 443, домен не нужен.
+
+1. На сервере: `git clone https://github.com/Andy33377/christmas-evening.git && cd christmas-evening && sudo bash server/online/install.sh`
+2. Скрипт напечатает `ONLINE_URL` и `ONLINE_SECRET`: добавить их в Vercel (Settings → Environment Variables, Production) и сделать Redeploy.
+
+Обновить: `git pull` и тот же скрипт. Остановить: `cd server/online && sudo docker compose down`, сайт продолжит работать, просто без других людей в зале.
+
 ## Если столы передвинули
 
 1. Поменять координаты в `src/lib/hall-layout.ts` (единственный источник для 2D, 3D, базы и выгрузок).

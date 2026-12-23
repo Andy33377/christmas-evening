@@ -1,0 +1,3 @@
+{$ONLINE_HOSTS} {
+	reverse_proxy relay:8080
+}

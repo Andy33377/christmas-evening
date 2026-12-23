@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import type { Hero } from "@/lib/walk";
@@ -14,7 +15,8 @@ const GUESTS = ["a", "b", "c", "d", "e", "f"] as const;
 
 /** Часть фигуры: тело или мягкие волоски (брови, ресницы) */
 type Part = { geometry: THREE.BufferGeometry; material: THREE.Material };
-export type Guest = { near: Part[]; far: Part[] };
+/** подробная фигура, средняя и облегчённая для дальних столов */
+export type Guest = { near: Part[]; far: Part[]; low: Part[] };
 
 const file = (name: string) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(modelUrl(`person_${name}.glb`));
 
@@ -64,15 +66,20 @@ export async function loadGuests(): Promise<Guest[]> {
       const { scene } = await file(name);
       scene.updateMatrixWorld(true);
       const made = new Map<THREE.Material, THREE.Material>();
-      return { near: parts(scene, `sit_${name}`, made), far: parts(scene, `sit_${name}_far`, made) };
+      return { near: parts(scene, `sit_${name}`, made), far: parts(scene, `sit_${name}_far`, made), low: parts(scene, `sit_${name}_low`, made) };
     }),
   );
 }
 
+/** Насколько человек сел, пригнулся, оторвался от пола, держится за спинку стула, молится и машет рукой, 0…1 */
+export type Act = { sit: number; low: number; air: number; hold: number; pray: number; wave: number };
+const STILL: Act = { sit: 0, low: 0, air: 0, hold: 0, pray: 0, wave: 0 };
+/** Шаг анимации: way — пройдено метров, pace — скорость м/с, time — с */
+type PoseFn = (way: number, pace: number, time: number, act?: Act) => void;
+
 export type Avatar = {
   root: THREE.Group;
-  /** шаг анимации: way — пройдено метров, pace — скорость м/с, time — с; act — насколько человек сел, пригнулся, оторвался от пола, держится за спинку стула и молится, 0…1 */
-  pose(way: number, pace: number, time: number, act?: { sit: number; low: number; air: number; hold: number; pray: number }): void;
+  pose: PoseFn;
   /** чужими глазами человек виден целиком, своими — без головы: камера на её месте. Тень и отражение всегда полные */
   headless(yes: boolean): void;
   dispose(): void;
@@ -98,6 +105,10 @@ function beheadable(mesh: THREE.SkinnedMesh, neck: THREE.Object3D, off: { value:
   m.customProgramCacheKey = () => "avatar";
 }
 
+const GREET = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.45, 0, 1.25));
+const greet = new THREE.Quaternion();
+const turned = new THREE.Euler();
+
 const JOINTS = ["root", "spine03", "spine01", "neck01", "head", ...["L", "R"].flatMap((s) => ["upperarm01", "lowerarm01", "wrist", "upperleg01", "lowerleg01", "foot", "toe1-1"].map((b) => b + s))];
 
 /** Ладони сложены у груди: повороты плеча, предплечья и кисти, чтобы запястье пришло в нужную точку. Локоть смотрит вниз и в сторону. */
@@ -122,26 +133,21 @@ function foldedArm(bone: Record<string, THREE.Object3D>, s: "L" | "R") {
   return { up, fore: up.clone().invert().multiply(fore), hand: fore.clone().invert().multiply(hand) };
 }
 
-export async function loadAvatar(name: Hero): Promise<Avatar> {
-  const { scene } = await file(name);
-  const root = new THREE.Group();
-  const body = meshesOf(scene.getObjectByName(`walk_${name}`));
-  const bone = Object.fromEntries(JOINTS.map((j) => [j, scene.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(j))!]));
-  const off = { value: 0 };
-  for (const m of [...scene.children]) if (m.name.startsWith("sit_")) m.removeFromParent();
-  for (const m of body) {
-    m.material = dress(m.material as THREE.Material);
-    if (m instanceof THREE.SkinnedMesh) beheadable(m, bone.neck01, off);
-    m.castShadow = !(m.material as THREE.Material).transparent;
-    m.frustumCulled = false; // скелет выводит фигуру за рамки исходной позы
-  }
-  root.add(scene);
+const bonesOf = (scene: THREE.Object3D): Record<string, THREE.Object3D> => Object.fromEntries(JOINTS.map((j) => [j, scene.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(j))!]));
+const seatedOut = (scene: THREE.Object3D) => {
+  const sitting: THREE.Object3D[] = [];
+  scene.traverse((o) => void (o.name.startsWith("sit_") && sitting.push(o)));
+  sitting.forEach((o) => o.removeFromParent());
+};
+
+/** Скелет стоящей фигуры → функция, которая ставит его в нужную позу */
+function animate(bone: Record<string, THREE.Object3D>): PoseFn {
   const rest = bone.root.position.clone();
   const [hipY, kneeY] = [bone.lowerleg01L.position.length(), bone.footL.position.length()];
 
   const folded = { L: foldedArm(bone, "L"), R: foldedArm(bone, "R") };
 
-  const pose: Avatar["pose"] = (way, pace, time, { sit, low, air, hold, pray } = { sit: 0, low: 0, air: 0, hold: 0, pray: 0 }) => {
+  const pose: PoseFn = (way, pace, time, { sit, low, air, hold, pray, wave } = STILL) => {
     const go = Math.min(1, pace / 1.1) * (1 - air * 0.7);
     const run = THREE.MathUtils.smoothstep(pace, 1.5, 2.2);
     const a = (way / (1.42 + run * 0.6)) * Math.PI * 2;
@@ -163,6 +169,11 @@ export async function loadAvatar(name: Hero): Promise<Avatar> {
       bone[`upperarm01${s}`].rotation.set(arm + run * 0.1 + sit * 0.32 + low * 0.25 + air * 0.35 + hold * 0.62, 0, -k * go * 0.03);
       bone[`lowerarm01${s}`].rotation.set(go * (0.16 + run * 1.15) + Math.max(0, arm) * 0.5 + sit * 0.95 + low * 0.5 + air * 0.4 + hold * 0.4, 0, 0);
       bone[`wrist${s}`].rotation.set(0, 0, 0);
+      if (wave && s === "R") {
+        // локоть в стороне, ладонь у головы, предплечье качается из стороны в сторону
+        bone.upperarm01R.quaternion.slerp(GREET, wave);
+        bone.lowerarm01R.quaternion.slerp(greet.setFromEuler(turned.set(0.25, 0, 1.45 + Math.sin(time * 9) * 0.35)), wave);
+      }
       if (pray) {
         bone[`upperarm01${s}`].quaternion.slerp(folded[s].up, pray);
         bone[`lowerarm01${s}`].quaternion.slerp(folded[s].fore, pray);
@@ -180,9 +191,27 @@ export async function loadAvatar(name: Hero): Promise<Avatar> {
     bone.head.rotation.set(run * 0.06 - breath * 0.012 - pray * 0.3, Math.sin(time * 0.31) * calm * 0.12 * (1 - pray), 0);
   };
   pose(0, 0, 0);
+  return pose;
+}
+
+export async function loadAvatar(name: Hero): Promise<Avatar> {
+  const { scene } = await file(name);
+  const root = new THREE.Group();
+  seatedOut(scene);
+  scene.getObjectByName(`walk_${name}_far`)?.removeFromParent();
+  const body = meshesOf(scene.getObjectByName(`walk_${name}`));
+  const bone = bonesOf(scene);
+  const off = { value: 0 };
+  for (const m of body) {
+    m.material = dress(m.material as THREE.Material);
+    if (m instanceof THREE.SkinnedMesh) beheadable(m, bone.neck01, off);
+    m.castShadow = !(m.material as THREE.Material).transparent;
+    m.frustumCulled = false; // скелет выводит фигуру за рамки исходной позы
+  }
+  root.add(scene);
   return {
     root,
-    pose,
+    pose: animate(bone),
     headless: (yes) => void (off.value = yes ? 1 : 0),
     dispose() {
       for (const m of body) {
@@ -191,6 +220,46 @@ export async function loadAvatar(name: Hero): Promise<Avatar> {
         mat.map?.dispose();
         mat.dispose();
       }
+    },
+  };
+}
+
+/** Другой человек на прогулке. Сетки, картинка и материал у всех общие, свой только скелет */
+export type Figure = { root: THREE.Object3D; pose: PoseFn; /** рядом — подробная фигура, дальше — облегчённая */ detailed(yes: boolean): void; dispose(): void };
+export type FigureKit = { sample: THREE.Object3D; make(): Figure; dispose(): void };
+
+export async function loadFigures(name: Hero): Promise<FigureKit> {
+  const { scene } = await file(name);
+  seatedOut(scene);
+  const made = new Map<THREE.Material, THREE.Material>();
+  const all = meshesOf(scene);
+  for (const m of all) {
+    const old = m.material as THREE.Material;
+    if (!made.has(old)) made.set(old, dress(old));
+    m.material = made.get(old)!;
+    m.frustumCulled = false;
+  }
+  return {
+    sample: scene,
+    make() {
+      const root = clone(scene);
+      const [near, far] = [root.getObjectByName(`walk_${name}`)!, root.getObjectByName(`walk_${name}_far`)!];
+      return {
+        root,
+        pose: animate(bonesOf(root)),
+        detailed(yes) {
+          near.visible = yes;
+          far.visible = !yes;
+        },
+        dispose: () => meshesOf(root).forEach((m) => m instanceof THREE.SkinnedMesh && m.skeleton.dispose()),
+      };
+    },
+    dispose() {
+      all.forEach((m) => m.geometry.dispose());
+      made.forEach((m) => {
+        (m as THREE.MeshStandardMaterial).map?.dispose();
+        m.dispose();
+      });
     },
   };
 }

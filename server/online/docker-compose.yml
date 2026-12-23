@@ -1,0 +1,25 @@
+# Запускает install.sh. Наружу смотрит только Caddy: он сам получает и продлевает сертификат https.
+name: christmas-online
+services:
+  relay:
+    build: .
+    environment:
+      ONLINE_SECRET: ${ONLINE_SECRET:?}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+  caddy:
+    image: caddy:2
+    command: caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    environment:
+      ONLINE_HOSTS: ${ONLINE_HOSTS:?}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    restart: unless-stopped
+    depends_on: [relay]
+volumes:
+  caddy_data:
