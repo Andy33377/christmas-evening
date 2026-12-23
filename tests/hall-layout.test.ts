@@ -22,6 +22,15 @@ describe("hall layout", () => {
     expect(glb.length).toBeLessThan(5_000_000);
   });
 
+  it("у хвои, украшений и дерева есть развёртка: без неё листья прозрачные и ёлки пропадают", () => {
+    const glb = readFileSync("public/models/venue.glb");
+    const model = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString()) as { nodes: { name?: string; mesh?: number }[]; meshes: { primitives: { attributes: Record<string, number> }[] }[] };
+    for (const name of ["FOLIAGE", "FOLIAGE_TOP", "DECOR", "WOOD"]) {
+      const mesh = model.meshes[model.nodes.find((n) => n.name === name)!.mesh!];
+      for (const p of mesh.primitives) expect(Object.keys(p.attributes), name).toContain("TEXCOORD_0");
+    }
+  });
+
   it("has 13 tables and 156 seats", () => {
     expect(TABLES).toHaveLength(13);
     expect(TOTAL_SEATS).toBe(156);

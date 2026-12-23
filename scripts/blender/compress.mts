@@ -82,7 +82,8 @@ for (const name of args.filter((a) => a !== "--lod")) {
   const doc = await io.read(file);
   if (args.includes("--lod")) {
     addLods(doc);
-    await doc.transform(prune({ propertyTypes: [PropertyType.MESH, PropertyType.PRIMITIVE, PropertyType.ACCESSOR] }));
+    // развёртку не выбрасывать, даже если материал в файле без картинки: хвою, дерево и украшения приложение красит само
+    await doc.transform(prune({ keepAttributes: true, propertyTypes: [PropertyType.MESH, PropertyType.PRIMITIVE, PropertyType.ACCESSOR] }));
   } else {
     await doc.transform(weld());
     addLods(doc);
