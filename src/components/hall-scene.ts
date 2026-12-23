@@ -5,6 +5,7 @@ import { chairYaw, toWorld, VENUE, settingPose } from "@/lib/venue";
 import type { Avatar, Guest } from "./people";
 import type { SeatVisual } from "./seat-map";
 import { glassMaterial, glowTexture, twinkle, type VenueModel } from "./venue-model";
+import { createSwitches, dimmable, type Switches } from "./lamps";
 import { createHaze } from "./shaders";
 import { createGlazing, type Glazing } from "./venue-windows";
 import type { Corridor } from "./venue-corridor";
@@ -384,6 +385,8 @@ export type HallScene = {
   setAvatar: (a: Avatar | null) => void;
   /** где персонаж и куда повёрнут; ground — высота пола под ним, feet — ступней: в прыжке тень остаётся на полу */
   moveAvatar: (at: { x: number; z: number }, ground: number, yaw: number, visible: boolean, feet?: number) => void;
+  /** выключатели у операторской */
+  switches: Switches;
   dispose: () => void;
 };
 
@@ -417,9 +420,9 @@ export function createHallScene(): HallScene {
   // --- стулья ---
   const chairMat = new THREE.MeshStandardMaterial({ roughness: 0.92 });
   const chairs = new THREE.InstancedMesh(chairGeometry(), chairMat, SEATS.length);
-  const people = new THREE.InstancedMesh(personGeometry(), new THREE.MeshStandardMaterial({ color: 0x8d978f, roughness: 1 }), SEATS.length);
+  const people = new THREE.InstancedMesh(personGeometry(), dimmable(new THREE.MeshStandardMaterial({ color: 0x8d978f, roughness: 1 })), SEATS.length);
   // табличка «резерв» на сиденье
-  const cards = new THREE.InstancedMesh(box(0.26, 0.2, 0.02, 0, 0.6, 0.02), new THREE.MeshStandardMaterial({ color: 0xe9d9b3, roughness: 0.8 }), SEATS.length);
+  const cards = new THREE.InstancedMesh(box(0.26, 0.2, 0.02, 0, 0.6, 0.02), dimmable(new THREE.MeshStandardMaterial({ color: 0xe9d9b3, roughness: 0.8 })), SEATS.length);
   const seatHits = new THREE.InstancedMesh(box(0.6, 1.15, 0.66, 0, 0.6, 0), hitMat, SEATS.length);
   const spots = SEATS.map((s) => ({ ...toWorld(s.x, s.y), yaw: chairYaw(s), id: s.id }));
   spots.forEach((s, i) => {
@@ -527,6 +530,8 @@ export function createHallScene(): HallScene {
   let glazing: Glazing | null = null;
   let shut: THREE.Object3D | null = null;
   let corridor: Corridor | null = null;
+  const switches = createSwitches();
+  scene.add(switches.group);
   const haze = createHaze();
   haze.group.visible = false;
   const cutPlane = [new THREE.Plane(new THREE.Vector3(0, -1, 0), CUT)];
@@ -546,8 +551,9 @@ export function createHallScene(): HallScene {
       chairs.geometry = m.chair;
       chairMat.vertexColors = true; // чёрный каркас задан цветом вершин
       upholster(chairMat, m.weave);
+      dimmable(chairMat);
       chairMat.needsUpdate = true;
-      const china = new THREE.MeshMatcapMaterial({ matcap: studioTexture(), vertexColors: true, side: THREE.DoubleSide, toneMapped: false });
+      const china = dimmable(new THREE.MeshMatcapMaterial({ matcap: studioTexture(), vertexColors: true, side: THREE.DoubleSide, toneMapped: false }));
       if (m.setting && m.settingFar && m.glass) laid = { near: new THREE.InstancedMesh(m.setting, china, NEAR), far: new THREE.InstancedMesh(m.settingFar, china, SEATS.length), glass: new THREE.InstancedMesh(m.glass, glassMaterial(), NEAR) };
       for (const o of laid ? Object.values(laid) : []) {
         o.frustumCulled = false; // состав меняется вместе с камерой
@@ -591,7 +597,12 @@ export function createHallScene(): HallScene {
     },
     // упрощённый зал окон не рисует
     useSimple() {
-      scene.add(buildSimpleHall());
+      const dimmed = new Set<THREE.Material>();
+      const simple = buildSimpleHall();
+      simple.traverse((o) => o instanceof THREE.Mesh && dimmed.add(o.material));
+      dimmed.add(chairMat);
+      dimmed.forEach(dimmable);
+      scene.add(simple);
     },
     follow(eye, look) {
       if (eye.distanceToSquared(crowdFrom) > 0.16) seatCrowd(eye, look);
@@ -622,6 +633,7 @@ export function createHallScene(): HallScene {
       if (corridor) corridor.root.visible = inside;
       haze.group.visible = inside;
       halo.visible = !inside;
+      switches.group.visible = inside;
       labels.visible = !inside; // с места номер на столе только мешает
     },
     pullChair(id, out) {
@@ -669,7 +681,9 @@ export function createHallScene(): HallScene {
     seatHits,
     tableHits,
     setStatuses,
+    switches,
     dispose() {
+      switches.reset();
       hitMat.dispose();
       for (const hit of [seatHits, tableHits]) {
         hit.geometry.dispose();

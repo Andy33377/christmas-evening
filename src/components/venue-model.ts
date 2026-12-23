@@ -3,6 +3,7 @@ import { mergeVertices, toCreasedNormals } from "three/examples/jsm/utils/Buffer
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { STAGE } from "@/lib/hall-layout";
+import { dimmable } from "./lamps";
 import { HALL_GLSL, hallLight } from "./shaders";
 import { layoutHash, toWorld, VENUE } from "@/lib/venue";
 
@@ -177,7 +178,7 @@ export function flatten(root: THREE.Object3D, tiles: Tiles, special?: (m: THREE.
         m.map = tiles.sprig;
         m.alphaTest = 0.4;
       }
-      o.material = m;
+      o.material = special ? m : dimmable(m); // у коридора свой свет
       old.dispose();
       made.push(m);
     }
@@ -236,7 +237,7 @@ void main() {
   vec3 seen = seenFrom(wp, reflect(-E, N), 1.);
   float shine = clamp(dot(seen, vec3(.33)) * (.12 + rim), 0., .7);
   vec3 base = mix(vec3(.86, .9, .88), vec3(1., .93, .78), spark);
-  gl_FragColor = vec4(mix(base, min(seen * 1.4, vec3(1.)), ready * .45), .05 + .4 * rim + .8 * spark + shine);
+  gl_FragColor = vec4(mix(base * lampLight(wp, N), min(seen * 1.4, vec3(1.)), ready * .45), .05 + .4 * rim + .8 * spark + shine);
   #include <colorspace_fragment>
 }`,
   });

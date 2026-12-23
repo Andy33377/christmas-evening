@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { HALL, STAGE } from "@/lib/hall-layout";
 import { toWorld, VENUE } from "@/lib/venue";
+import { LAMP_GLSL, lampUniforms } from "./lamps";
 
 /**
  * Шейдеры зала: отражения в лаке, золоте и стекле, живая кожа, волосы и вязка, бархат стульев, лучи прожекторов.
@@ -11,6 +12,7 @@ import { toWorld, VENUE } from "@/lib/venue";
 export const PROBE = new THREE.Vector3(0, 1.9, 0.6);
 /** Общие для всех материалов: снимок зала, точка съёмки, размеры комнаты. ready = 0, пока снимка нет. */
 export const hallLight = {
+  ...lampUniforms,
   hall: { value: null as THREE.CubeTexture | null },
   ready: { value: 0 },
   probe: { value: PROBE },
@@ -18,13 +20,14 @@ export const hallLight = {
 };
 
 /** seenFrom — что видно из точки по направлению, с поправкой на стены; blur 0…6 — размытие. */
-export const HALL_GLSL = `
+export const HALL_GLSL = `${LAMP_GLSL}
 uniform samplerCube hall; uniform float ready; uniform vec3 probe; uniform vec3 room;
 vec3 seenFrom(vec3 from, vec3 r, float blur) {
   if (ready < .5) return vec3(0.);
   vec3 wall = (sign(r) * room + vec3(0., room.y, 0.) - from) / (abs(r) + 1e-4) * sign(r);
   float t = max(min(min(wall.x, wall.y), wall.z), 0.);
-  return textureLod(hall, from + r * t - probe, blur).rgb;
+  vec3 at = from + r * t; // снимок сделан при полном свете: выключенные ряды гаснут и в отражении
+  return textureLod(hall, at - probe, blur).rgb * lampLight(min(at, vec3(1e3, ${(VENUE.wallHeight - 0.06).toFixed(3)}, 1e3)), -r);
 }`;
 
 /** Клетки общего листа человека: TILE и ATLAS в scripts/blender/build_people.py, в точках */
@@ -87,7 +90,7 @@ export function createHaze(): Haze {
   const group = new THREE.Group();
   const cone = new THREE.CylinderGeometry(0.1, 0.95, 1, 28, 1, true).translate(0, -0.5, 0);
   const beam = new THREE.ShaderMaterial({
-    uniforms: { time },
+    uniforms: { time, lamps: lampUniforms.lamps },
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
@@ -99,14 +102,14 @@ void main() {
   n = mat3(modelMatrix) * vec3(normal.x, 0., normal.z);
   gl_Position = projectionMatrix * viewMatrix * p;
 }`,
-    fragmentShader: `varying vec3 n; varying vec3 e; varying vec3 w; varying float along; uniform float time;
+    fragmentShader: `varying vec3 n; varying vec3 e; varying vec3 w; varying float along; uniform float time; uniform vec3 lamps;
 void main() {
   // к краю конуса луч тает, поэтому самой поверхности не видно
   float body = pow(abs(dot(normalize(n), normalize(e))), 2.6);
   float fade = smoothstep(0., .06, along) * pow(1. - along, 1.5);
   float smoke = .8 + .2 * sin(w.x * 3.1 + time * .21 + sin(w.y * 2.3 - time * .17) * 1.4) * sin(w.y * 2.7 + w.z * 1.9 - time * .13);
   float near = smoothstep(.4, 1.6, length(e));
-  gl_FragColor = vec4(vec3(1., .8, .52) * body * fade * smoke * near * .15, 1.);
+  gl_FragColor = vec4(vec3(1., .8, .52) * body * fade * smoke * near * (.27 - .04 * dot(lamps, vec3(1.))), 1.);
   #include <colorspace_fragment>
 }`,
   });

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { SEATS, TABLES } from "@/lib/hall-layout";
-import { CORRIDOR, toWorld } from "@/lib/venue";
-import { ceilingAt, chairAhead, clearance, floorAt, free, move, openCorridor, sitting, WALK_START, type Spot } from "@/lib/walk";
+import { CORRIDOR, LAMPS, SWITCHES, toWorld } from "@/lib/venue";
+import { atSwitches, ceilingAt, chairAhead, clearance, floorAt, free, move, openCorridor, sitting, turn, WALK_START, type Spot } from "@/lib/walk";
 
 const STEP = 0.1;
 /** Все точки, куда можно дойти от начала прогулки */
@@ -29,6 +29,23 @@ describe("прогулка по залу", () => {
     expect(clearance(WALK_START, 0, 1, 2.5)).toBeGreaterThan(2);
     const corner = reachable().reduce((a, b) => (b.z > a.z ? b : a));
     expect(clearance(corner, 0, 1, 2.5)).toBeLessThan(0.5);
+  });
+
+  it("палец вправо — смотрим вправо, влево — влево, вниз — вниз", () => {
+    const from = { yaw: 0, pitch: 0 }; // к сцене; yaw растёт влево
+    expect(turn(from, 100, 0, 1.45).yaw).toBeLessThan(0);
+    expect(turn(from, -100, 0, 1.45).yaw).toBeGreaterThan(0);
+    expect(turn(from, 0, 100, 1.45).pitch).toBeLessThan(0);
+    expect(turn(from, 0, -9999, 1.45).pitch).toBe(1.45);
+  });
+
+  it("к выключателям можно подойти, издалека и спиной они не работают", () => {
+    const near = reachable().filter((p) => atSwitches(p, Math.atan2(p.x - SWITCHES.x, p.z - SWITCHES.z)));
+    expect(near.length).toBeGreaterThan(10);
+    const p = near[0];
+    expect(atSwitches(p, Math.atan2(p.x - SWITCHES.x, p.z - SWITCHES.z) + Math.PI)).toBe(false);
+    expect(atSwitches(WALK_START, Math.PI)).toBe(false);
+    expect(LAMPS.groups).toHaveLength(3);
   });
 
   it("сквозь столы, стулья и стены не пройти", () => {

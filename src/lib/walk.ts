@@ -1,5 +1,5 @@
 import { HALL, PILLARS, ROOMS, SEATS, SIZES, STAGE, TABLES } from "./hall-layout";
-import { chairYaw, CORRIDOR, toWorld, VENUE } from "./venue";
+import { chairYaw, CORRIDOR, SWITCHES, toWorld, VENUE } from "./venue";
 
 /**
  * Прогулка по залу и коридору от первого лица: где можно пройти и на какой высоте пол.
@@ -121,6 +121,23 @@ export function move(from: Spot, dx: number, dz: number, feet = floorAt(from)): 
     feet = Math.max(feet, floorAt(at));
   }
   return at;
+}
+
+const TURN = 0.0052;
+/**
+ * Поворот головы, как в Minecraft: палец или мышь вправо — смотрим вправо, вниз — вниз. dx и dy — путь по экрану, px.
+ * yaw растёт влево (0 — к сцене), pitch — вверх.
+ */
+export const turn = (view: { yaw: number; pitch: number }, dx: number, dy: number, limit: number) => ({
+  yaw: view.yaw - dx * TURN,
+  pitch: Math.min(limit, Math.max(-limit, view.pitch - dy * TURN)),
+});
+
+/** Человек стоит у выключателей и смотрит в их сторону */
+export function atSwitches(at: Spot, yaw: number): boolean {
+  const [dx, dz] = [SWITCHES.x - at.x, SWITCHES.z - at.z];
+  const d = Math.hypot(dx, dz);
+  return d < 1.7 && (-dx * Math.sin(yaw) - dz * Math.cos(yaw)) / d > 0.6;
 }
 
 export type Chair = Spot & { id: string; yaw: number };

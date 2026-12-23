@@ -1,19 +1,25 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Armchair, ArrowBigUp, ChevronsDown, ChevronsUp, PersonStanding, type LucideIcon } from "lucide-react";
+import { Armchair, ArrowBigUp, ChevronsDown, ChevronsUp, Lightbulb, LightbulbOff, PersonStanding, type LucideIcon } from "lucide-react";
+import { LAMPS } from "@/lib/venue";
 import { haptic } from "@/lib/telegram/webapp-client";
 
 /**
  * Что человек просит сделать в прогулке. side и ahead (−1…1) — куда идти, run и low — бежать и красться; остальное
- * копится до ближайшего кадра: поворот головы (px), приближение камеры (во сколько раз), прыжок, сесть или встать.
+ * копится до ближайшего кадра: поворот головы (px вправо и вниз), приближение камеры (во сколько раз), прыжок, сесть
+ * или встать, нажатая кнопка света и нажатие на экран (доли экрана, 0…1): им можно щёлкнуть выключателем.
  */
-export type WalkInput = { side: number; ahead: number; run: boolean; low: boolean; lookX: number; lookY: number; zoom: number; jump: boolean; act: boolean };
-export const stillInput = (): WalkInput => ({ side: 0, ahead: 0, run: false, low: false, lookX: 0, lookY: 0, zoom: 1, jump: false, act: false });
+export type WalkInput = { side: number; ahead: number; run: boolean; low: boolean; lookX: number; lookY: number; zoom: number; jump: boolean; act: boolean; lamp: number | null; tap: { x: number; y: number } | null };
+export const stillInput = (): WalkInput => ({ side: 0, ahead: 0, run: false, low: false, lookX: 0, lookY: 0, zoom: 1, jump: false, act: false, lamp: null, tap: null });
 /** Что предложить у стула: сесть, встать или ничего */
 export type ChairAct = "sit" | "stand" | null;
 
+/** Горят ли ряды светильников; null — выключатели далеко */
+export type LampState = boolean[] | null;
+
 const REACH = 46;
+const TAP_PX = 8;
 /** Джойстик дотянут до упора вперёд — человек бежит */
 const RUN = 1.3;
 const KEYS: Record<string, [number, number]> = {
@@ -21,7 +27,7 @@ const KEYS: Record<string, [number, number]> = {
   KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0],
 };
 const HINT_MS = 7000;
-type Touch = { kind: "move" | "look"; x: number; y: number };
+type Touch = { kind: "move" | "look"; x: number; y: number; moved: number };
 
 /** Кнопка действия: срабатывает от касания, даже когда другой палец держит джойстик (click в этот момент не приходит) */
 function PadButton({ label, Icon, onPress, pressed, className = "", text }: { label: string; Icon: LucideIcon; onPress: () => void; pressed?: boolean; className?: string; text?: string }) {
@@ -44,7 +50,7 @@ function PadButton({ label, Icon, onPress, pressed, className = "", text }: { la
 }
 
 /** Управление как в играх от первого лица: джойстик слева, обзор пальцем, кнопки справа; на компьютере — мышь и клавиши. */
-export function WalkPad({ onInput, chair, aim }: { onInput: (change: (input: WalkInput) => void) => void; chair: ChairAct; aim: boolean }) {
+export function WalkPad({ onInput, chair, lights, aim }: { onInput: (change: (input: WalkInput) => void) => void; chair: ChairAct; lights: LampState; aim: boolean }) {
   const base = useRef<HTMLDivElement>(null);
   const knob = useRef<HTMLDivElement>(null);
   const touches = useRef(new Map<number, Touch>());
@@ -72,6 +78,10 @@ export function WalkPad({ onInput, chair, aim }: { onInput: (change: (input: Wal
     haptic("tap");
     send({ act: true });
   };
+  const lamp = (i: number) => {
+    haptic("tap");
+    send({ lamp: i });
+  };
   const keys = useRef({ jump, act, crouch: () => crouch(!low) });
   useEffect(() => {
     keys.current = { jump, act, crouch: () => crouch(!low) };
@@ -96,6 +106,8 @@ export function WalkPad({ onInput, chair, aim }: { onInput: (change: (input: Wal
     };
     const down = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const digit = Number(/^Digit([1-3])$/.exec(e.code)?.[1]);
+      if (digit) return e.repeat ? undefined : changed.current((i) => Object.assign(i, { lamp: digit - 1 }));
       const once = { Space: "jump", KeyE: "act", KeyC: "crouch" }[e.code] as keyof typeof keys.current | undefined;
       if (!once && !(e.code in KEYS) && !e.code.startsWith("Shift")) return;
       if (!e.code.startsWith("Shift")) e.preventDefault();
@@ -154,7 +166,7 @@ export function WalkPad({ onInput, chair, aim }: { onInput: (change: (input: Wal
     const kind = e.pointerType !== "mouse" && x < r.width * 0.45 && y > r.height * 0.35 && !moving ? "move" : "look";
     el.setPointerCapture(e.pointerId);
     dragged.current = 0;
-    touches.current.set(e.pointerId, { kind, x: e.clientX, y: e.clientY });
+    touches.current.set(e.pointerId, { kind, x: e.clientX, y: e.clientY, moved: 0 });
     if (kind === "move") {
       // джойстик появляется под пальцем
       base.current!.style.left = `${x}px`;
@@ -163,12 +175,13 @@ export function WalkPad({ onInput, chair, aim }: { onInput: (change: (input: Wal
     }
   };
   const onMove = (e: React.PointerEvent) => {
-    if (document.pointerLockElement === e.currentTarget) return changed.current((i) => Object.assign(i, { lookX: i.lookX - e.movementX * 0.5, lookY: i.lookY - e.movementY * 0.5 }));
+    if (document.pointerLockElement === e.currentTarget) return changed.current((i) => Object.assign(i, { lookX: i.lookX + e.movementX * 0.5, lookY: i.lookY + e.movementY * 0.5 }));
     const t = touches.current.get(e.pointerId);
     if (!t) return;
+    if (t.kind === "move") t.moved = Math.max(t.moved, Math.hypot(e.clientX - t.x, e.clientY - t.y));
     if (t.kind === "move") return place(e.clientX - t.x, e.clientY - t.y);
     const [dx, dy, was] = [e.clientX - t.x, e.clientY - t.y, spread()];
-    touches.current.set(e.pointerId, { kind: "look", x: e.clientX, y: e.clientY });
+    touches.current.set(e.pointerId, { kind: "look", x: e.clientX, y: e.clientY, moved: t.moved + Math.abs(dx) + Math.abs(dy) });
     dragged.current += Math.abs(dx) + Math.abs(dy);
     const now = spread();
     // два пальца — приблизить камеру к персонажу или отдалить, один — оглядеться
@@ -178,6 +191,10 @@ export function WalkPad({ onInput, chair, aim }: { onInput: (change: (input: Wal
   const onUp = (e: React.PointerEvent<HTMLDivElement>) => {
     const t = touches.current.get(e.pointerId);
     touches.current.delete(e.pointerId);
+    if (t && t.moved < TAP_PX && e.type === "pointerup") {
+      const r = e.currentTarget.getBoundingClientRect();
+      send({ tap: { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height } });
+    }
     if (t?.kind !== "move") return;
     place(0, 0);
     base.current!.removeAttribute("style");
@@ -185,8 +202,8 @@ export function WalkPad({ onInput, chair, aim }: { onInput: (change: (input: Wal
   /** Щелчок мышью прячет курсор: дальше голова поворачивается вслед за мышью, Esc возвращает курсор */
   const grab = (e: React.MouseEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget || (e.nativeEvent as PointerEvent).pointerType !== "mouse") return;
-    if (document.pointerLockElement === e.currentTarget) return chair ? act() : undefined;
-    if (dragged.current > 6) return;
+    if (document.pointerLockElement === e.currentTarget) return chair || lights ? act() : undefined;
+    if (dragged.current > 6 || lights) return;
     try {
       void Promise.resolve(e.currentTarget.requestPointerLock?.()).catch(() => {});
     } catch {}
@@ -201,6 +218,13 @@ export function WalkPad({ onInput, chair, aim }: { onInput: (change: (input: Wal
         <ChevronsUp size={20} className="absolute inset-x-0 top-1.5 mx-auto text-ivory/45 transition-colors group-data-[run=true]:text-ivory" />
         <div ref={knob} className="absolute inset-0 m-auto h-12 w-12 rounded-full bg-ivory/75" />
       </div>
+      {lights && (
+        <div role="group" aria-label="Свет в зале" className="fade absolute inset-x-0 top-[calc(var(--safe-top)+72px)] mx-auto flex w-fit gap-2">
+          {LAMPS.groups.map(({ name }, i) => (
+            <PadButton key={name} label={`Свет: ${name.toLowerCase()}`} text={name} Icon={lights[i] ? Lightbulb : LightbulbOff} pressed={lights[i]} onPress={() => lamp(i)} className="h-12 px-3.5" />
+          ))}
+        </div>
+      )}
       <div className="pointer-events-none absolute bottom-[calc(var(--safe-bottom)+22px)] right-4 flex flex-col items-end gap-3 *:pointer-events-auto">
         {chair && <PadButton label={chair === "sit" ? "Сесть на стул" : "Встать"} text={chair === "sit" ? "Сесть" : "Встать"} Icon={chair === "sit" ? Armchair : PersonStanding} onPress={act} className="fade h-12 px-5" />}
         <div className="flex items-end gap-3">
@@ -208,14 +232,14 @@ export function WalkPad({ onInput, chair, aim }: { onInput: (change: (input: Wal
           <PadButton label="Прыгнуть" Icon={ArrowBigUp} onPress={jump} className="h-17 w-17" />
         </div>
       </div>
-      {(hint || chair === "stand") && (
+      {!lights && (hint || chair === "stand") && (
         <p className="fade pointer-events-none absolute inset-x-6 top-[calc(var(--safe-top)+68px)] mx-auto w-fit rounded-2xl bg-night/75 px-4 py-2 text-pretty text-center text-[13px] leading-snug text-ivory/85">
           {chair === "stand" ? (
             "Вы просто присели. Место этим не занято"
           ) : (
             <>
               <span className="pointer-fine:hidden">Слева идти, справа смотреть. Джойстик до упора вперёд — бег</span>
-              <span className="hidden pointer-fine:inline">Щёлкните, чтобы смотреть мышью. WASD — идти, Shift — бег, пробел — прыжок, C — пригнуться, E — сесть</span>
+              <span className="hidden pointer-fine:inline">Щёлкните, чтобы смотреть мышью. WASD — идти, Shift — бег, пробел — прыжок, C — пригнуться, E — сесть или щёлкнуть выключателем</span>
             </>
           )}
         </p>

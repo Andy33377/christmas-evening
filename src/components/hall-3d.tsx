@@ -5,14 +5,14 @@ import Image from "next/image";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HALL, SEATS, TABLES } from "@/lib/hall-layout";
-import { ceilingAt, chairAhead, clearance, floorAt, move, openCorridor, SIT_SECONDS, sitting, WALK, WALK_START, type Chair, type Hero, type Spot } from "@/lib/walk";
+import { atSwitches, ceilingAt, chairAhead, clearance, floorAt, move, openCorridor, SIT_SECONDS, sitting, turn, WALK, WALK_START, type Chair, type Hero, type Spot } from "@/lib/walk";
 import { seatById, STAGE_FOCUS, toWorld, VENUE } from "@/lib/venue";
 import { Snowfall } from "./app/winter";
 import { createHallScene } from "./hall-scene";
 import type { SeatVisual } from "./seat-map";
 import { loadVenue, type Tiles } from "./venue-model";
 import { loadAvatar, loadGuests, type Avatar } from "./people";
-import { stillInput, WalkPad, type ChairAct } from "./walk-pad";
+import { stillInput, WalkPad, type ChairAct, type LampState } from "./walk-pad";
 
 type Props = {
   /** Свободная от меню часть экрана: зал встаёт по её центру. Сам холст всегда во весь экран и не меняет размер. */
@@ -75,6 +75,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
   const [church] = useState(() => withIntro && !introSeen() && !matchMedia("(prefers-reduced-motion: reduce)").matches);
   const skip = useRef<() => void>(() => {});
   const walkInput = useRef(stillInput());
+  const [lights, setLights] = useState<LampState>(null);
   const [chairAct, setChairAct] = useState<ChairAct>(null);
   const cb = useRef({ onSeatTap, onFail, forced, active, withIntro, ownEyes, statuses });
   useEffect(() => {
@@ -152,9 +153,10 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       controls.minPolarAngle = s ? Math.PI * 0.3 : 0.12;
       controls.maxPolarAngle = s ? Math.PI * 0.7 : 1.38;
       controls.enableZoom = controls.enablePan = !s;
-      controls.rotateSpeed = s ? -0.35 : 0.75; // сидя «осматриваемся», а не вращаем зал
+      controls.rotateSpeed = s ? 0.35 : 0.75; // сидя палец вправо — смотрим вправо, как на прогулке
     };
 
+    const ray = new THREE.Raycaster();
     // --- отрисовка по требованию ---
     let frame = 0;
     let tween: { from: Pose; to: Pose; at: number; ms: number; done?: () => void } | null = null;
@@ -204,6 +206,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       const alive = hall.tick(reduced ? 0 : (now / 1000) % 3600) && inside && !reduced;
       hall.follow(camera.position, controls.target);
       if (glide(step)) more = true;
+      if (hall.switches.fade(reduced ? Infinity : step)) more = true;
       renderer.render(hall.scene, camera);
       if (more) {
         if (last) measure(now - last);
@@ -253,6 +256,27 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
     const offer = (next: ChairAct) => {
       if (next !== offered) setChairAct((offered = next));
     };
+    /** то же для выключателей: горящие ряды, пока человек рядом */
+    let lightsKey = "null";
+    const offerLights = (near: boolean) => {
+      const now = near ? hall.switches.state() : null;
+      if (String(now) === lightsKey) return;
+      lightsKey = String(now);
+      setLights(now);
+    };
+    /** Щёлкнуть: кнопкой, нажатием на саму клавишу или прицелом; closest — прицел прощает промах */
+    const flip = (lamp: number | null, at: { x: number; y: number } | null, closest: boolean) => {
+      const { hits, toggle } = hall.switches;
+      if (lamp !== null) return toggle(lamp);
+      if (!at) return;
+      camera.updateMatrixWorld();
+      ray.setFromCamera(new THREE.Vector2(at.x * 2 - 1, 1 - at.y * 2), camera);
+      const [hit] = ray.intersectObjects(hits, false);
+      if (hit) return toggle(hits.indexOf(hit.object as THREE.Mesh));
+      if (!closest) return;
+      const off = hits.map((o) => ray.ray.distanceToPoint(o.getWorldPosition(new THREE.Vector3())));
+      toggle(off.indexOf(Math.min(...off)));
+    };
     let avatar: Avatar | null = null;
     let wanted: Hero | null = null;
     const heading = new THREE.Vector3();
@@ -263,18 +287,20 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       const inp = walkInput.current;
       const own = cb.current.ownEyes;
       const turned = inp.lookX !== 0 || inp.lookY !== 0;
-      w.yaw += inp.lookX * 0.0052;
-      w.pitch = clamp(w.pitch + inp.lookY * 0.0052, own ? -1.45 : -1.1, own ? 1.45 : 1.1);
+      Object.assign(w, turn(w, inp.lookX, inp.lookY, own ? 1.45 : 1.1));
       w.zoom = clamp(w.zoom * inp.zoom, 1.1, 3.6);
-      const { act, jump } = inp;
-      Object.assign(inp, { lookX: 0, lookY: 0, zoom: 1, act: false, jump: false });
+      const { act, jump, lamp, tap } = inp;
+      const reachable = !w.chair && atSwitches(w.at, w.yaw);
+      const seatNear = !w.chair && !w.air ? chairAhead(w.at, w.yaw, vacant) : null;
+      if (reachable) flip(lamp, tap ?? (act && !seatNear ? { x: 0.5, y: 0.5 } : null), !tap);
+      offerLights(reachable);
+      Object.assign(inp, { lookX: 0, lookY: 0, zoom: 1, act: false, jump: false, lamp: null, tap: null });
 
       const push = Math.hypot(inp.side, inp.ahead);
       const steady = !w.air && !w.chair;
       if (w.chair) w.chair.leaving ||= act || jump || push > 0.35;
       else if (act && steady) {
-        const seat = chairAhead(w.at, w.yaw, vacant);
-        if (seat) w.chair = { seat, k: 0, leaving: false, last: w.at, free: false };
+        if (seatNear) w.chair = { seat: seatNear, k: 0, leaving: false, last: w.at, free: false };
       } else if (jump && steady) {
         w.up = WALK.jump;
         w.air = true;
@@ -377,7 +403,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       avatar?.pose(w.way, w.pace, reduced ? 0 : performance.now() / 1000, { sit, low: Math.max(w.low, w.dip * 0.5) * (1 - air), air, hold });
       offer(w.chair ? (w.chair.leaving ? null : "stand") : !w.air && chairAhead(w.at, w.yaw, vacant) ? "sit" : null);
       return (
-        push > 0 || turned || act || w.pace > 0.02 || w.air || w.dip > 0 || w.feet !== floor || w.low !== low ||
+        push > 0 || turned || act || lamp !== null || !!tap || w.pace > 0.02 || w.air || w.dip > 0 || w.feet !== floor || w.low !== low ||
         Math.abs(w.boom - reach) > 0.004 || camera.fov !== wide || (!!w.chair && (w.chair.leaving || w.chair.k < 1))
       );
     };
@@ -609,6 +635,8 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         if (walker?.chair) hall.pullChair(walker.chair.seat.id, 0);
         walker = null;
         offer(null);
+        offerLights(false);
+        hall.switches.reset(); // места выбирают при полном свете
         avatar = wanted = null;
         hall.setAvatar(null);
         applyLimits();
@@ -618,7 +646,6 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
     };
 
     // --- нажатия ---
-    const ray = new THREE.Raycaster();
     let down: { x: number; y: number; id: number } | null = null;
     let touches = 0;
     const onDown = (e: PointerEvent) => {
@@ -744,6 +771,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       {walking && (
         <WalkPad
           chair={chairAct}
+          lights={lights}
           aim={ownEyes && chairAct !== "stand"}
           onInput={(change) => {
             change(walkInput.current);
