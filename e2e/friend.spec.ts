@@ -311,3 +311,32 @@ test("десятина: счёт в звёздах, запись оплаты и
   await adminLogin(request);
   expect((await (await request.get("/api/admin/stats")).json()).tithe).toEqual({ stars: 100, count: 1 });
 });
+
+test("организатор гуляет в жёлтом свитере, остальным он не достаётся", async ({ page, browser }) => {
+  test.setTimeout(90_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openSeating(page, 301, { mode: "3d", username: "Gold_Tester" });
+  await expect(phase(page)).toHaveAttribute("data-phase", "ready", { timeout: 20_000 });
+  const own = page.waitForResponse((r) => r.url().includes("/models/person_a.glb") && r.ok());
+  await page.getByRole("button", { name: "Пройтись" }).click();
+  await own;
+  // другой человек в прогулке видит жёлтый свитер организатора
+  const guest = await browser.newPage();
+  await guest.emulateMedia({ reducedMotion: "reduce" });
+  const seen = new Promise<string>((resolve) =>
+    guest.on("websocket", (ws) => ws.on("framereceived", (f) => {
+      const text = String(f.payload);
+      if (text.includes('"hi"') || text.includes('"in"') || text.includes('"h"')) resolve(text);
+    })),
+  );
+  await openSeating(guest, 302, { mode: "3d" });
+  await expect(phase(guest)).toHaveAttribute("data-phase", "ready", { timeout: 20_000 });
+  await guest.getByRole("button", { name: "Пройтись" }).click();
+  await expect.poll(async () => (await seen).includes('"g"'), { timeout: 20_000 }).toBe(true);
+  await guest.close();
+  const eyes = page.getByRole("button", { name: "Смотреть своими глазами" });
+  await eyes.click();
+  await expect(eyes).toHaveAttribute("aria-pressed", "false");
+  await page.waitForTimeout(4000);
+  await phase(page).locator("canvas").screenshot({ path: "test-results/gold-hero.png" });
+});

@@ -1,5 +1,5 @@
 import { tmaFetch } from "@/lib/telegram/webapp-client";
-import type { Hero } from "@/lib/walk";
+import { GOLD, type Hero } from "@/lib/walk";
 import { isHero, PHRASES, pack, unpack, type Card, type FromRelay, type Pose } from "./protocol";
 import { Track } from "./track";
 
@@ -21,6 +21,9 @@ const SEND_MS = 100;
 const SILENCE_MS = 25_000;
 /** Коды закрытия, после которых пробовать снова не нужно: зашли с другого устройства */
 const MOVED = 4001;
+/** С этой версии сервер знает жёлтый свитер; старому сначала показываемся обычным парнем, иначе он не пустит */
+const GOLD_SINCE = 3;
+const plain = (h: Hero): Hero => (h === GOLD ? "a" : h);
 
 /**
  * Войти в общую прогулку. Не получилось — человек просто гуляет один, а подключение тихо повторяется.
@@ -40,6 +43,9 @@ export function joinHall({ hero, onCount, onChat, onHear, onChange }: { hero: He
   let pose: Pose | null = null;
   let sent = "";
   let sentAt = -Infinity;
+  let relayV = 1;
+  /** что видят другие: на старом сервере вместо жёлтого свитера обычный парень */
+  const shown = (h: Hero) => (relayV >= GOLD_SINCE ? h : plain(h));
 
   const post = (m: unknown[]) => inside && ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
   const count = () => onCount(inside ? others.size + 1 : null);
@@ -73,7 +79,9 @@ export function joinHall({ hero, onCount, onChat, onHear, onChange }: { hero: He
       sent = "";
       others.clear();
       m.all?.forEach(add);
-      onChat((m.v ?? 1) >= 2);
+      relayV = m.v ?? 1;
+      onChat(relayV >= 2);
+      if (shown(hero) !== plain(hero)) post(["h", hero]);
       flush();
       count();
     }
@@ -132,7 +140,7 @@ export function joinHall({ hero, onCount, onChat, onHear, onChange }: { hero: He
       };
       const next = (ws = new WebSocket(url));
       alive();
-      next.onopen = () => next.send(JSON.stringify(["t", ticket, hero]));
+      next.onopen = () => next.send(JSON.stringify(["t", ticket, plain(hero)]));
       next.onmessage = (e) => {
         alive();
         try {
@@ -171,7 +179,7 @@ export function joinHall({ hero, onCount, onChat, onHear, onChange }: { hero: He
     setHero(next) {
       if (next === hero) return;
       hero = next;
-      post(["h", next]);
+      post(["h", shown(next)]);
     },
     leave() {
       over = true;

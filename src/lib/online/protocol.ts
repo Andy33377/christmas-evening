@@ -1,9 +1,9 @@
-import { HEROES, type Hero } from "@/lib/walk";
+import { GOLD, HEROES, type Hero } from "@/lib/walk";
 
 /**
  * Общая прогулка: что телефон и сервер (server/online/relay.mjs) пишут друг другу. Все числа целые, чтобы сообщения были короткими.
  * Телефон: ["t", пропуск, персонаж] — войти; ["s", состояние]; ["h", персонаж]; ["p", номер фразы]; ["m", текст].
- * Сервер: {hi, v, all} — кто уже в зале и что умеет сервер (v ≥ 2 — чат); {in}, {out} — вошёл, вышел; {s: [[id, …состояние], …]}; {h}, {p}, {m} — [id, что].
+ * Сервер: {hi, v, all} — кто уже в зале и что умеет сервер (v ≥ 2 — чат, v ≥ 3 — жёлтый свитер «g» по пропуску); {in}, {out} — вошёл, вышел; {s: [[id, …состояние], …]}; {h}, {p}, {m} — [id, что].
  */
 /** Самое длинное сообщение чата и пауза между своими сообщениями; сервер проверяет сам */
 export const CHAT = { max: 120, pauseMs: 1500 } as const;
@@ -29,4 +29,4 @@ export const unpack = ([at, x, z, feet, yaw, body, seat, out]: number[]): { at: 
 
 export type Card = [id: number, hero: Hero, name: string, state: number[] | null];
 export type FromRelay = { hi?: number; v?: number; all?: Card[]; in?: Card; out?: number; s?: number[][]; h?: [number, Hero]; p?: [number, number]; m?: [number, string] };
-export const isHero = (v: unknown): v is Hero => HEROES.includes(v as Hero);
+export const isHero = (v: unknown): v is Hero => HEROES.includes(v as (typeof HEROES)[number]) || v === GOLD;

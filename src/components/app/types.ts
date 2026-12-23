@@ -7,6 +7,8 @@ export type Me = {
   lastName: string;
   preview: boolean;
   seating: boolean;
+  /** жёлтый свитер в прогулке */
+  gold?: boolean;
   friend: MyFriend;
   announcements: AnnouncementView[];
 };

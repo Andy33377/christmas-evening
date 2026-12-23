@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import { env } from "@/lib/env";
 import { fail, getMiniAppUser, getSeatAccess, json, rateLimited } from "@/lib/http";
-import { createTicket, displayName } from "@/lib/online/ticket";
+import { createTicket, displayName, isGold } from "@/lib/online/ticket";
 
 /**
  * Пропуск в общую прогулку для тех, кому открыта рассадка. url: null — сервер прогулки не подключён, человек гуляет один.
@@ -19,5 +19,6 @@ export async function GET(req: NextRequest) {
   if (access === "unavailable") return fail(503, "membership_unavailable");
   const settings = await prisma.eventSettings.findUnique({ where: { id: 1 }, select: { showNames: true } });
   const names = !!settings?.showNames;
-  return json({ url: online.url, ticket: createTicket({ id: user.id, name: names ? displayName(user.first_name, user.last_name) : "", sees: names && access === "member" }, online.secret) });
+  const gold = isGold(user.username);
+  return json({ url: online.url, ticket: createTicket({ id: user.id, name: names ? displayName(user.first_name, user.last_name) : "", sees: names && access === "member", gold }, online.secret) });
 }

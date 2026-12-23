@@ -8,7 +8,7 @@ import { SEATS } from "@/lib/hall-layout";
 import { confirmAction, haptic, tmaFetch } from "@/lib/telegram/webapp-client";
 import { formatEventTime, openingLabel } from "@/lib/time";
 import { VENUE } from "@/lib/venue";
-import { HEROES, type Hero } from "@/lib/walk";
+import { heroesFor, type Hero } from "@/lib/walk";
 import { useMusic } from "./music";
 import type { Me } from "./types";
 
@@ -58,7 +58,8 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
   const [selected, setSelected] = useState<string | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   const [walking, setWalking] = useState(false);
-  const [hero, setHero] = useState<Hero>("a");
+  const heroes = heroesFor(!!me.gold);
+  const [hero, setHero] = useState<Hero>(heroes[0]);
   const [ownEyes, setOwnEyes] = useState(true);
   const [company, setCompany] = useState<number | null>(null);
   const music = useMusic();
@@ -258,7 +259,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
               </div>
             ) : walking ? (
               <div className="fade fixed inset-x-4 top-[calc(var(--safe-top)+10px)] flex items-center gap-2">
-                <GlassButton aria-label="Сменить персонажа" className="pointer-events-auto w-11 px-0!" onClick={() => setHero(HEROES[(HEROES.indexOf(hero) + 1) % HEROES.length])}>
+                <GlassButton aria-label="Сменить персонажа" className="pointer-events-auto w-11 px-0!" onClick={() => setHero(heroes[(heroes.indexOf(hero) + 1) % heroes.length])}>
                   <UserRound size={18} aria-hidden />
                 </GlassButton>
                 <GlassButton aria-label="Смотреть своими глазами" aria-pressed={ownEyes} className={`pointer-events-auto w-11 px-0! ${ownEyes ? "bg-ivory/20!" : ""}`} onClick={() => setOwnEyes(!ownEyes)}>

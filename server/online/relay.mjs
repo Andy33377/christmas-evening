@@ -10,9 +10,9 @@ import { WebSocketServer } from "ws";
 const TICK_MS = 50;
 const MAX_PEOPLE = 100;
 const MAX_WAITING = 200;
-const HERO = /^[ab]$/;
-/** Что умеет сервер: 2 — свои сообщения в чате. По нему телефон решает, показывать ли поле ввода */
-const VERSION = 2;
+const HERO = /^[abg]$/;
+/** Что умеет сервер: 2 — свои сообщения в чате, 3 — жёлтый свитер «g» (только с отметкой в пропуске). По нему телефон решает, что показывать */
+const VERSION = 3;
 /** Сообщение чата: самое длинное и сколько штук за 10 секунд */
 const TEXT = 120;
 const TEXTS = 8;
@@ -30,7 +30,7 @@ export function readTicket(ticket, secret, now = Date.now()) {
   if (want.length !== given.length || !timingSafeEqual(want, given)) return null;
   try {
     const p = JSON.parse(Buffer.from(body, "base64url").toString());
-    return typeof p.u === "string" && p.exp > now / 1000 ? { user: p.u, name: String(p.n ?? "").slice(0, 40), sees: p.s === true } : null;
+    return typeof p.u === "string" && p.exp > now / 1000 ? { user: p.u, name: String(p.n ?? "").slice(0, 40), sees: p.s === true, gold: p.g === true } : null;
   } catch {
     return null;
   }
@@ -93,9 +93,9 @@ export function startRelay({ secret, port = 8080, host }) {
       if (!me) {
         const pass = kind === "t" && HERO.test(b) ? readTicket(a, secret) : null;
         if (!pass) return ws.close(4003, "нет пропуска");
-        me = enter(ws, pass, b) ?? null;
+        me = enter(ws, pass, b === "g" && !pass.gold ? "a" : b) ?? null;
       } else if (kind === "s" && isState(a)) Object.assign(me, { state: a, fresh: true });
-      else if (kind === "h" && HERO.test(a)) {
+      else if (kind === "h" && HERO.test(a) && (a !== "g" || me.gold)) {
         me.hero = a;
         others(me, () => ({ h: [me.id, a] }));
       } else if (kind === "p" && Number.isInteger(a) && a >= 0 && a < 16) others(me, () => ({ p: [me.id, a] }));

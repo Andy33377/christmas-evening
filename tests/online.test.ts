@@ -101,14 +101,14 @@ describe("сервер прогулки", () => {
   beforeAll(async () => void (relay = await startRelay({ secret: SECRET, port: 0 })));
   afterAll(() => relay.close());
 
-  const join = async (id: number, name = "", sees = false) => {
+  const join = async (id: number, name = "", sees = false, gold = false, hero = "a") => {
     const ws = new WebSocket(`ws://127.0.0.1:${relay.port}`);
     const got: FromRelay[] = [];
     let code = 0;
     ws.on("message", (d) => got.push(JSON.parse(d.toString())));
     ws.on("close", (c) => (code = c));
     await new Promise((r) => ws.once("open", r));
-    ws.send(JSON.stringify(["t", createTicket({ id, name, sees }, SECRET), "a"]));
+    ws.send(JSON.stringify(["t", createTicket({ id, name, sees, gold }, SECRET), hero]));
     await expect.poll(() => got.some((m) => m.hi)).toBe(true);
     return { ws, got, say: (m: unknown) => ws.send(JSON.stringify(m)), code: () => code };
   };
@@ -138,6 +138,22 @@ describe("сервер прогулки", () => {
     b.ws.close();
   });
 
+  it("жёлтый свитер — только с отметкой в пропуске", async () => {
+    const owner = await join(21, "", false, true, "g");
+    const other = await join(22, "", false, false, "g"); // чужой без отметки входит обычным парнем
+    expect(other.got.find((m) => m.hi)!.v).toBeGreaterThanOrEqual(3);
+    expect(other.got.find((m) => m.hi)!.all!.map((c) => c[1])).toEqual(["g"]);
+    await expect.poll(() => owner.got.find((m) => m.in)?.in?.[1]).toBe("a");
+    other.say(["h", "g"]); // и переодеться не может
+    owner.say(["h", "b"]);
+    await expect.poll(() => other.got.find((m) => m.h)?.h?.[1]).toBe("b");
+    owner.say(["h", "g"]);
+    await expect.poll(() => other.got.filter((m) => m.h).at(-1)?.h?.[1]).toBe("g");
+    expect(owner.got.some((m) => m.h)).toBe(false);
+    owner.ws.close();
+    other.ws.close();
+  });
+
   it("второе устройство заменяет первое, без пропуска не пускает", async () => {
     const first = await join(7);
     const second = await join(7);
@@ -154,7 +170,7 @@ describe("сервер прогулки", () => {
   it("чат: сообщение доходит до остальных чистым, слишком частые не проходят", async () => {
     const a = await join(11);
     const b = await join(12);
-    expect(a.got.find((m) => m.hi)!.v).toBe(2);
+    expect(a.got.find((m) => m.hi)!.v).toBe(3);
     for (const bad of ["", "  \n ", "\u200b\u202e", 5, null, { a: 1 }]) a.say(["m", bad]);
     a.say(["m", " Всем\n\u202e привет! "]);
     await expect.poll(() => b.got.find((m) => m.m)?.m).toEqual([a.got.find((m) => m.hi)!.hi, "Всем привет!"]);
