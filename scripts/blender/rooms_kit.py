@@ -1,0 +1,1014 @@
+"""
+Общие заготовки помещений вокруг зала: комната, проём, окно, лестница и мебель. Из них собраны rooms_*.py.
+Размеры сняты на глаз с фотографий 24.12.2026 (масштаб — плитка и двери). Вместе с моделью пишется план для прогулки:
+где можно пройти, где препятствия и на какой высоте пол (src/lib/rooms/<часть>.json). Его не правят руками.
+"""
+import json, random, sys, zlib
+from kit import *  # noqa: F401,F403
+import kit
+
+STACK = [Matrix.Identity(4)]
+SURF, SMALL, WOODS, GLASS, LEAFY, BULBS = [], [], [], [], [], []
+WALK = {"zones": [], "floors": [], "blocks": [], "rooms": [], "doors": [], "switches": [], "chairs": [], "spots": []}
+LOOSE, SCREENS, ARTS = [], [], []  # створки и стулья двигаются в приложении, экраны оно рисует само
+KIND = {}  # материал поверхности → фактура, которую дорисует приложение
+rng = random.Random(2612)
+
+
+def surf(name, color, kind):
+    """Материал стен и полов. kind — имя фактуры (см. venue-rooms.ts)."""
+    KIND[name] = kind
+    return mat(name, color)
+
+
+W_ = {k: mat(k, c) for k, c in dict(white=0xf3f1ec, plastic=0xf4f4f1, black=0x17181a, dark=0x2a2c30, grey=0x8c9095, steel=0xa9a79f, chrome=0xc9ccce, brown=0x5a3420, beech=0xc39a66, oak=0xb98d5a,
+                                   greyoak=0xa5937d, orange=0xc9813f, cherry=0x9a4f2b, green=0x2f4238, red=0xb3342c, blue=0x2f66b0, yellow=0xf0c531, pink=0xe58fa6, paper=0xf7f4ea, card=0xb68a5a, glass=0x9fb0b2).items()}
+C = type("C", (), W_)
+door_wood = mat("wood_door", 0x6e3519, 0.6)
+wood_kinds = {"wood_door", "beech", "oak", "greyoak", "orange", "cherry", "brown"}
+night = mat("night", 0x24344f, emit=0.5)
+panel_on, lamp_on = mat("panel_on", 0xfffcf5, emit=2.6), mat("lamp_on", 0xfff3dd, emit=2.6)
+
+
+# ---------- расстановка ----------
+class place:
+    """Внутри блока координаты местные: x вправо, y вверх, z к зрителю. yaw — поворот против часовой, если смотреть сверху."""
+
+    def __init__(self, x=0.0, y=0.0, z=0.0, yaw=0.0):
+        self.m = Matrix.Translation(P(x, y, z)) @ Matrix.Rotation(yaw, 4, "Z")
+
+    def __enter__(self):
+        STACK.append(STACK[-1] @ self.m)
+
+    def __exit__(self, *a):
+        STACK.pop()
+
+
+def put(o, to=None):
+    o.matrix_world = STACK[-1] @ o.matrix_world
+    name = o.data.materials[0].name
+    (to if to is not None else WOODS if name in wood_kinds else SMALL).append(o)
+    return o
+
+
+def bx(w, h, d, x, y, z, m, bev=0.0, yaw=0.0, name=None, cut=0.55):
+    """Брусок: размеры и центр. Большие грани режутся: свет запекается в вершинах, и на них видны тени."""
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1)
+    bmesh.ops.scale(bm, vec=(w, d, h), verts=bm.verts)
+    if bev:
+        bmesh.ops.bevel(bm, geom=bm.edges[:], offset=min(bev, min(w, h, d) * 0.45), segments=1, affect="EDGES")
+    for ax, size in enumerate((w, d, h)):
+        n = min(8, int(size / cut)) if cut else 0
+        for k in range(1, n + 1):
+            co, no = [0, 0, 0], [0, 0, 0]
+            co[ax], no[ax] = -size / 2 + size * k / (n + 1), 1
+            bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=co, plane_no=no)
+    me = bpy.data.meshes.new(name or m.name)
+    bm.to_mesh(me)
+    bm.free()
+    me.materials.append(m)
+    o = bpy.data.objects.new(name or m.name, me)
+    o.matrix_world = Matrix.Translation(P(x, y, z)) @ Matrix.Rotation(yaw, 4, "Z")
+    COL["DECOR"].objects.link(o)
+    return put(o)
+
+
+def pipe(pts, r, m, sides=5, closed=False):
+    return put(tube("DECOR", m.name, [P(*q) for q in pts], r, sides, m, closed))
+
+
+def cyl(x, z, y0, y1, r, m, r1=None, sides=12):
+    """Стоячий цилиндр или конус."""
+    return put(tube("DECOR", m.name, [P(x, y0, z), P(x, y1, z)], (lambda t: r + ((r1 if r1 is not None else r) - r) * t), sides, m))
+
+
+def disc(x, y, z, r, d, m, sides=18, axis="z"):
+    a, b = (P(x, y, z), P(x, y, z + d)) if axis == "z" else (P(x, y, z), P(x + d, y, z))
+    return put(tube("DECOR", m.name, [a, b], r, sides, m))
+
+
+def flat(pts, m, toward, to=None):
+    return put(flat_to("DECOR", m.name, [P(*q) for q in pts], m, P(*toward)), to)
+
+
+def words(text, size, m, x, y, z, yaw=0.0, font=None, align="CENTER", tilt=0.0):
+    o = lettering("DECOR", "letters", text, size, m, P(x, y, z), yaw, font or SANS, align, 0.0, tilt)
+    return put(o) if o else None
+
+
+def bulb(p, r, m, detail=1):
+    o = ball("ball", P(*p), r, m, detail)
+    bpy.context.view_layer.update()
+    return put(o)
+
+
+def solid(w, d, x=0.0, z=0.0, tall=False, yaw=0.0):
+    """Препятствие для прогулки: прямоугольник вокруг точки. tall — выше глаз, камера за него не заходит."""
+    m = STACK[-1]
+    c = m @ P(x, 0, z)
+    a = m.to_euler().z + yaw
+    WALK["blocks"].append({"x": c.x, "z": -c.y, "w": w, "d": d, "deg": -math.degrees(a), "y": c.z, **({"tall": 1} if tall else {})})
+
+
+# ---------- комнаты ----------
+ROOMS = []
+OUT = {"N": (0, -1), "S": (0, 1), "W": (-1, 0), "E": (1, 0)}
+
+
+class Side:
+    """Стена комнаты: at(вдоль, вверх, от стены). Вдоль — настоящая координата x или z, вверх — от пола комнаты."""
+
+    def __init__(self, room, key):
+        self.room, self.key, self.holes = room, key, []
+        r = room
+        self.line = {"N": r.z0, "S": r.z1, "W": r.x0, "E": r.x1}[key]
+        self.span = (r.x0, r.x1) if key in "NS" else (r.z0, r.z1)
+        self.yaw = {"N": 0.0, "S": math.pi, "W": math.pi / 2, "E": -math.pi / 2}[key]
+
+    def xyz(self, u, y, q=0.0):
+        ox, oz = OUT[self.key]
+        return (u, self.room.y + y, self.line - oz * q) if self.key in "NS" else (self.line - ox * q, self.room.y + y, u)
+
+    def at(self, u, y, q=0.0):
+        return P(*self.xyz(u, y, q))
+
+    def slab(self, u0, u1, y0, y1, q0, q1, m, bev=0.0, cut=0.55):
+        a, b = self.xyz(u0, y0, q0), self.xyz(u1, y1, q1)
+        s = [abs(p - q) for p, q in zip(a, b)]
+        return bx(s[0], s[1], s[2], *((p + q) / 2 for p, q in zip(a, b)), m, bev, cut=cut)
+
+    def on(self, u, y=0.0, q=0.0):
+        """Местные координаты предмета у стены: спиной к ней, лицом в комнату."""
+        x, yy, z = self.xyz(u, y, q)
+        return place(x, yy, z, self.yaw)
+
+    def write(self, text, size, m, u, y, q=0.004, **kw):
+        x, yy, z = self.xyz(u, y, q)
+        return words(text, size, m, x, yy, z, self.yaw, **kw)
+
+
+class Room:
+    def __init__(self, name, x0, x1, z0, z1, y, h, sees=(), walk=True):
+        self.name, self.x0, self.x1, self.z0, self.z1, self.y, self.h = name, x0, x1, z0, z1, y, h
+        self.N, self.S, self.W, self.E = (Side(self, k) for k in "NSWE")
+        self.mid = P((x0 + x1) / 2, y + min(1.4, h / 2), (z0 + z1) / 2)
+        if walk:
+            zone(x0, x1, z0, z1, y, h)
+        WALK["rooms"].append({"name": name, "x0": x0, "x1": x1, "z0": z0, "z1": z1, "y": y, "h": h, "sees": list(sees)})
+        self.look = None
+        ROOMS.append(self)
+
+    def at(self, x, z, yaw=0.0, y=0.0):
+        return place(x, self.y + y, z, yaw)
+
+    def finish(self, *a, **kw):
+        """Отделка строится в самом конце, когда известны все проёмы. Параметры — как у build."""
+        self.look = (a, kw)
+
+    def build(self, floor, ceil, bands, skirting=None, bands_of=None):
+        """bands — [(до какой высоты, материал), …] снизу вверх; bands_of — свои полосы для отдельных стен."""
+        if floor:
+            SURF.append(flat_to("FLOOR", "floor", [P(x, self.y, z) for x, z in ((self.x0, self.z0), (self.x1, self.z0), (self.x1, self.z1), (self.x0, self.z1))], floor, self.mid))
+        if ceil:
+            SURF.append(flat_to("ROOF", "ceiling", [P(x, self.y + self.h, z) for x, z in ((self.x0, self.z0), (self.x1, self.z0), (self.x1, self.z1), (self.x0, self.z1))], ceil, self.mid))
+        for key in "NSWE":
+            s, lo = getattr(self, key), 0.0
+            for hi, m in (bands_of or {}).get(key, bands):
+                hi = min(hi, self.h)
+                holes = [(a, b, max(lo, c), min(hi, d)) for a, b, c, d in s.holes if d > lo and c < hi]
+                whole = any(a <= s.span[0] and b >= s.span[1] and c <= lo and d >= hi for a, b, c, d in holes)
+                if m and not whole:
+                    SURF.append(holed_wall("WALLS", "wall_" + key, lambda u, y, s=s: s.at(u, y), (*s.span, lo, hi), holes, m, self.mid))
+                lo = hi
+            if skirting:
+                for a, b in s.free(0.05):
+                    s.slab(a, b, 0, skirting[0], 0, 0.014, skirting[1], cut=0)
+
+
+def _free(self, y):
+    """Отрезки стены без проёмов на высоте y."""
+    at, out = self.span[0], []
+    for a, b, c, d in sorted(self.holes):
+        if c < y < d:
+            if a - at > 0.03:
+                out.append((at, a))
+            at = max(at, b)
+    if self.span[1] - at > 0.03:
+        out.append((at, self.span[1]))
+    return out
+
+
+Side.free = _free
+
+
+def zone(x0, x1, z0, z1, y, h, y1=None, name=None):
+    """Где можно ходить: y — пол, y1 — его верх, если внутри есть ступени, h — потолок над полом."""
+    WALK["zones"].append({"x0": x0, "x1": x1, "z0": z0, "z1": z1, "y0": y, "y1": y if y1 is None else y1, "c": y + h, **({"door": name} if name else {})})
+
+
+def step(x0, x1, z0, z1, y):
+    WALK["floors"].append({"x0": x0, "x1": x1, "z0": z0, "z1": z1, "y": y})
+
+
+def opening(side, u0, u1, h, to, m, floor=None, other=None, y0=0.0, door=None, lintel=None):
+    """Проём в стене до линии to. other — стена соседней комнаты: в ней появится такой же проём. Порог на уровне пола."""
+    r = side.room
+    side.holes.append((u0, u1, y0, h))
+    if other:
+        dy = r.y - other.room.y
+        other.holes.append((u0, u1, y0 + dy, h + dy))
+    q = abs(to - side.line)
+    rim = [(u0, y0), (u0, h), (u1, h), (u1, y0)]
+    mid = side.at((u0 + u1) / 2, (y0 + h) / 2, -q / 2)
+    for (ua, ya), (ub, yb) in zip(rim, rim[1:] + rim[:1]):
+        low = ya == yb == y0
+        if low and not floor:
+            continue
+        SURF.append(flat_to("WALLS", "reveal", [side.at(ua, ya + (0.002 if low else 0), 0), side.at(ub, yb + (0.002 if low else 0), 0), side.at(ub, yb + (0.002 if low else 0), -q), side.at(ua, ya + (0.002 if low else 0), -q)], floor if low else m, mid))
+    if y0 == 0.0 and door is not False:
+        a, b = sorted((side.line, to))
+        ys = [r.y, other.room.y if other else r.y]
+        box_ = (u0, u1, a - 0.5, b + 0.5) if side.key in "NS" else (a - 0.5, b + 0.5, u0, u1)
+        zone(*box_, min(ys), h + r.y - min(ys), max(ys))
+        step(*((u0, u1, a, b) if side.key in "NS" else (a, b, u0, u1)), r.y)
+
+
+def frame(side, u0, u1, h, m, w=0.06, d=0.03, y0=0.0):
+    """Наличник вокруг проёма."""
+    side.slab(u0 - w, u0, y0, h + w, 0, d, m)
+    side.slab(u1, u1 + w, y0, h + w, 0, d, m)
+    side.slab(u0, u1, h, h + w, 0, d, m)
+
+
+# ---------- то, что двигается ----------
+def lift(build):
+    """Построить предмет отдельно от остальных: возвращает его детали и препятствия."""
+    a, b, n = len(SMALL), len(WOODS), len(WALK["blocks"])
+    build()
+    objs, blocks = SMALL[a:] + WOODS[b:], WALK["blocks"][n:]
+    del SMALL[a:], WOODS[b:], WALK["blocks"][n:]
+    return objs, blocks
+
+
+def seat(kind, build):
+    """Стул, который можно сдвинуть. У одинаковых стульев (kind) в файле одна сетка на всех."""
+    objs, blocks = lift(build)
+    m = STACK[-1]
+    p = m @ P(0, 0, 0)
+    LOOSE.append((f"CHAIR_{kind}", m.copy(), objs))
+    WALK["chairs"].append({"kind": kind, "x": p.x, "y": p.z, "z": -p.y, "yaw": m.to_euler().z, "w": blocks[0]["w"], "d": blocks[0]["d"]})
+
+
+def door(name, hinge, latch, h, swing_, build, y=0.0, opened=True, pair=None):
+    """Створка на петлях: hinge и latch — (x, z) косяков, swing_ — куда и на сколько градусов открывается (плюс — против часовой, если смотреть сверху).
+    build(ширина, высота) строит её от петли по +x."""
+    dx, dz = latch[0] - hinge[0], latch[1] - hinge[1]
+    w, shut = math.hypot(dx, dz) - 0.012, math.atan2(-dz, dx)
+    ajar = shut + math.radians(swing_)
+    with place(hinge[0], y, hinge[1], ajar if opened else shut):
+        objs, _ = lift(lambda: build(w, h))
+        LOOSE.append((f"DOOR_{name}", STACK[-1].copy(), objs))
+    WALK["doors"].append({"id": name, "x": hinge[0], "y": y, "z": hinge[1], "w": w, "h": h, "shut": shut, "open": ajar, "on": int(opened), **({"pair": pair} if pair else {})})
+
+
+def locked(side, u, y=0.0):
+    """Запертая дверь: на неё можно нажать, но она не откроется."""
+    x, yy, z = side.xyz(u, y, 0)
+    WALK["spots"].append({"kind": "locked", "x": x, "y": yy, "z": z, "yaw": side.yaw})
+
+
+def switch(side, u, *rooms, y=1.02, m=None):
+    """Выключатель у двери: гасит свет в названных комнатах."""
+    m = m or C.plastic
+    side.slab(u - 0.041, u + 0.041, y, y + 0.082, 0.001, 0.011, m, 0.003, cut=0)
+    side.slab(u - 0.026, u + 0.026, y + 0.013, y + 0.069, 0.011, 0.017, m, 0.002, cut=0)
+    x, yy, z = side.xyz(u, y + 0.04, 0)
+    WALK["switches"].append({"x": x, "y": yy, "z": z, "yaw": side.yaw, "rooms": list(rooms or (side.room.name,))})
+
+
+def screen(name, w, h):
+    """Светящийся экран лицом в +z, середина в начале координат: картинку на него выводит приложение."""
+    o = flat_to("DECOR", f"SCREEN_{name}", [P(-w / 2, -h / 2, 0), P(w / 2, -h / 2, 0), P(w / 2, h / 2, 0), P(-w / 2, h / 2, 0)], mat("screen", 0x10151c), P(0, 0, 1))
+    layer = o.data.uv_layers.new(name="uv")
+    for l in o.data.loops:
+        v = o.data.vertices[l.vertex_index].co
+        layer.data[l.index].uv = (v.x / w + 0.5, v.z / h + 0.5)
+    o.matrix_world = STACK[-1] @ o.matrix_world
+    SCREENS.append(o)
+
+
+def split_loose():
+    """Запечь подвижные предметы на своих местах и разложить обратно: каждая створка и по одному стулу каждого вида."""
+    for i, (_, _, objs) in enumerate(LOOSE):
+        for k, o in enumerate(objs):
+            while o.data.uv_layers:
+                o.data.uv_layers.remove(o.data.uv_layers[0])
+            o.data.attributes.new("part", "INT", "POINT").data.foreach_set("value", [i * 1000 + k] * len(o.data.vertices))
+    o = join([q for _, _, objs in LOOSE for q in objs], "MOVE")
+    o.data.color_attributes.active_color = o.data.color_attributes.new("bake", "FLOAT_COLOR", "CORNER")
+    bake_vertices(o)
+    final.pop("MOVE")
+    me = o.data
+    co, part, col = np.empty(len(me.vertices) * 3, np.float32), np.empty(len(me.vertices), np.int32), np.empty(len(me.loops) * 4, np.float32)
+    me.vertices.foreach_get("co", co)
+    me.attributes["part"].data.foreach_get("value", part)
+    me.color_attributes["bake"].data.foreach_get("color", col)
+    co, col, faces = co.reshape(-1, 3), col.reshape(-1, 4), {}
+    for f in me.polygons:
+        q = int(part[f.vertices[0]])
+        faces.setdefault(q // 1000, []).append((q % 1000, f.index))
+    kinds, out = {}, []
+    for i, (name, m, _) in enumerate(LOOSE):
+        polys = [me.polygons[k] for _, k in sorted(faces[i])]
+        colors = np.concatenate([col[p.loop_start:p.loop_start + p.loop_total] for p in polys])
+        kinds.setdefault(name, []).append((m, polys, colors))
+    for name, same in kinds.items():
+        m, polys, _ = same[0]
+        levels = [c[:, :3].mean(0) for _, _, c in same]
+        mean = sum(levels) / len(levels)
+        colors = sum(np.clip(c[:, :3] * (mean / np.maximum(l_, 1e-3)), 0, 1) for (_, _, c), l_ in zip(same, levels)) / len(same)
+        used = sorted({v for p in polys for v in p.vertices})
+        at, back = {v: k for k, v in enumerate(used)}, m.inverted()
+        mesh = bpy.data.meshes.new(name)
+        mesh.from_pydata([tuple(back @ Vector(co[v])) for v in used], [], [[at[v] for v in p.vertices] for p in polys])
+        a = mesh.color_attributes.new("bake", "FLOAT_COLOR", "CORNER")
+        a.data.foreach_set("color", np.concatenate([colors, np.ones((len(colors), 1), np.float32)], 1).astype(np.float32).ravel())
+        mesh.color_attributes.active_color = a
+        n = bpy.data.objects.new(name, mesh)
+        scene.collection.objects.link(n)
+        final[name] = baked_material(name)
+        if name.startswith("CHAIR_"):
+            n["light"] = [round(float(v), 3) for l_ in levels for v in l_ / np.maximum(mean, 1e-3)]
+        out.append(n)
+    bpy.data.objects.remove(o)
+    return out
+
+
+# ---------- двери ----------
+def swing(side, hinge, y=0.0, q=0.0, yaw=0.0):
+    x, yy, z = side.xyz(hinge, y, q)
+    return place(x, yy, z, side.yaw + yaw)
+
+
+def panel_door(w, h, m, inset=None, rows=((0.12, 0.5, 2), (0.56, 0.62, 2), (0.68, 0.95, 2)), glass=None, handle=C.steel, d=0.045, side=1, block=True):
+    """Филёнчатая створка от петли в начале координат по +x (side=-1 — в другую сторону). rows — (низ, верх в долях высоты, сколько в ряд)."""
+    bx(w, h, d, side * w / 2, h / 2 + 0.008, 0, m, 0.004, name="leaf")
+    st = 0.09
+    for lo, hi, n in rows:
+        cw = (w - st * 2 - 0.05 * (n - 1)) / n
+        for k in range(n):
+            x = side * (st + cw * (k + 0.5) + 0.05 * k)
+            for s in (-1, 1):
+                bx(cw, h * (hi - lo) - 0.05, 0.012, x, h * (lo + hi) / 2, s * (d / 2 + 0.004), inset or m, 0.008, name="panel", cut=0)
+    for g in glass or ():
+        for s in (-1, 1):
+            bx(g[2], g[3], 0.014, side * g[0], g[1], s * (d / 2 + 0.006), g[4] if len(g) > 4 else C.glass, name="pane", cut=0)
+    for s in (-1, 1):
+        bx(0.04, 0.2, 0.008, side * (w - 0.055), 1.0, s * (d / 2 + 0.008), handle, name="plate", cut=0)
+        bx(0.12, 0.02, 0.02, side * (w - 0.1), 1.03, s * (d / 2 + 0.05), handle, 0.005, name="handle", cut=0)
+    if block:
+        solid(w, 0.1, side * w / 2, 0, True)
+
+
+OLD_ROWS = ((0.03, 0.17, 3), (0.19, 0.42, 3), (0.44, 0.5, 3), (0.52, 0.82, 3), (0.84, 0.96, 3))
+
+
+def old_door(w, h, side=1, amber=0xb8862f):
+    """Деревянная дверь пятью рядами филёнок, по углам янтарные стёкла: столовая, кухня, кладовая."""
+    a = mat("amber", amber)
+    k, y0, y1 = (w - 0.28) / 3, h * 0.1, h * 0.9
+    panel_door(w, h, door_wood, rows=OLD_ROWS, glass=[(0.09 + k / 2, y1, k - 0.02, h * 0.085, a), (w - 0.09 - k / 2, y1, k - 0.02, h * 0.085, a), (0.09 + k / 2, y0, k - 0.02, h * 0.1, a), (w - 0.09 - k / 2, y0, k - 0.02, h * 0.1, a)], side=side)
+
+
+def steel_door(w, h, color=0x3a302c, side=1, trim=True):
+    """Железная дверь с выбитым узором."""
+    m, t = mat(f"steel_{color:x}", color), mat(f"steel_t{color:x}", color + 0x0a0a0a)
+    bx(w, h, 0.06, side * w / 2, h / 2 + 0.01, 0, m, 0.004, name="leaf")
+    if trim:
+        for s in (-1, 1):
+            for lo, hi in ((0.06, 0.4), (0.46, 0.94)):
+                a, b, x0, x1 = h * lo, h * hi, 0.14, w - 0.14
+                arch = [(x0, a), (x1, a), (x1, b - 0.12), ((x0 + x1) / 2 + 0.12, b), ((x0 + x1) / 2 - 0.12, b), (x0, b - 0.12)]
+                for in_ in (0, 0.07):
+                    cx, cy = (x0 + x1) / 2, (a + b) / 2
+                    pipe([(side * (cx + (x - cx) * (1 - in_ * 2)), cy + (y - cy) * (1 - in_), s * 0.032) for x, y in arch], 0.008, t, 4, True)
+    for s in (-1, 1):
+        bx(0.05, 0.24, 0.012, side * (w - 0.07), 1.0, s * 0.036, C.steel, cut=0)
+        bx(0.13, 0.022, 0.022, side * (w - 0.12), 1.05, s * 0.075, C.steel, 0.005, cut=0)
+    solid(w, 0.12, side * w / 2, 0, True)
+
+
+def pvc_door(w, h, side=1, glass=C.glass, split=0.42, solid_low=False):
+    """Белая пластиковая дверь: рама, стекло сверху и низ."""
+    f = C.plastic
+    for x in (0.05, w - 0.05):
+        bx(0.1, h, 0.06, side * x, h / 2 + 0.01, 0, f, 0.006)
+    for y in (0.06, h * split, h - 0.05):
+        bx(w - 0.2, 0.1, 0.058, side * w / 2, y + 0.01, 0, f, 0.006)
+    bx(w - 0.2, h * (1 - split) - 0.15, 0.02, side * w / 2, h * (1 + split) / 2, 0, glass, name="pane")
+    bx(w - 0.2, h * split - 0.15, 0.02, side * w / 2, h * split / 2 + 0.01, 0, f if solid_low else glass, name="pane")
+    for s in (-1, 1):
+        bx(0.13, 0.022, 0.022, side * (w - 0.11), 1.0, s * 0.06, C.grey, 0.005, cut=0)
+    solid(w, 0.1, side * w / 2, 0, True)
+
+
+# ---------- окна ----------
+def window(side, u0, u1, y0, y1, depth=0.22, m=None, frame_m=None, bars=1, cross=(), pane=night, sill=None):
+    """Прямоугольное окно в нише."""
+    f = frame_m or C.plastic
+    side.holes.append((u0, u1, y0, y1))
+    rim = [(u0, y0), (u0, y1), (u1, y1), (u1, y0)]
+    mid = side.at((u0 + u1) / 2, (y0 + y1) / 2, -depth / 2)
+    for (ua, ya), (ub, yb) in zip(rim, rim[1:] + rim[:1]):
+        SURF.append(flat_to("WALLS", "reveal", [side.at(ua, ya), side.at(ub, yb), side.at(ub, yb, -depth), side.at(ua, ya, -depth)], m, mid))
+    put_flat(side, rim, -depth + 0.005, pane)
+    q0, q1 = -depth + 0.01, -depth + 0.06
+    for a, b, c, d in ((u0, u0 + 0.06, y0, y1), (u1 - 0.06, u1, y0, y1), (u0 + 0.06, u1 - 0.06, y0, y0 + 0.06), (u0 + 0.06, u1 - 0.06, y1 - 0.06, y1)):
+        side.slab(a, b, c, d, q0, q1, f)
+    for k in range(1, bars + 1):
+        u = u0 + (u1 - u0) * k / (bars + 1)
+        side.slab(u - 0.035, u + 0.035, y0 + 0.06, y1 - 0.06, q0, q1, f)
+    for y in cross:
+        side.slab(u0 + 0.06, u1 - 0.06, y - 0.03, y + 0.03, q0, q1 - 0.005, f)
+    if sill:
+        side.slab(u0 - 0.04, u1 + 0.04, y0 - 0.03, y0 + 0.004, -depth + 0.06, 0.06, sill, 0.006)
+
+
+def put_flat(side, rim, q, m, to=None):
+    return put(flat_to("DECOR", m.name, [side.at(u, y, q) for u, y in rim], m, side.room.mid), to)
+
+
+def arch_points(u0, u1, top, n=16):
+    r = (u1 - u0) / 2
+    return [((u0 + u1) / 2 - r * math.cos(math.pi * k / n), top - r + r * math.sin(math.pi * k / n)) for k in range(n + 1)]
+
+
+def spandrels(side, u0, u1, top, m, q=0.0, toward=None):
+    """Углы над аркой: проём в стене прямоугольный, дуга набирается отдельно."""
+    pts = arch_points(u0, u1, top)
+    half = len(pts) // 2
+    for part, corner in ((pts[: half + 1], (u0, top)), (pts[half:], (u1, top))):
+        SURF.append(flat_to("WALLS", "spandrel", [side.at(*corner, q)] + [side.at(u, y, q) for u, y in part], m, toward or side.room.mid))
+    return pts
+
+
+def soffit(side, pts, q0, q1, m, inside):
+    """Внутренняя поверхность арки или ниши вдоль точек pts."""
+    for (ua, ya), (ub, yb) in zip(pts, pts[1:]):
+        SURF.append(flat_to("WALLS", "soffit", [side.at(ua, ya, q0), side.at(ub, yb, q0), side.at(ub, yb, q1), side.at(ua, ya, q1)], m, inside))
+
+
+def arch_window(side, u0, u1, y0, top, m, depth=0.25, pane=night, frame_m=None):
+    f = frame_m or mat("window_frame", 0x4a2a1c)
+    side.holes.append((u0, u1, y0, top))
+    pts = spandrels(side, u0, u1, top, m)
+    rim = [(u0, y0)] + pts + [(u1, y0)]
+    inside = side.at((u0 + u1) / 2, (y0 + top) / 2, -depth / 2)
+    soffit(side, rim + rim[:1], 0, -depth, m, inside)
+    put_flat(side, rim, -depth + 0.005, pane)
+    r, mid, spring = (u1 - u0) / 2, (u0 + u1) / 2, top - (u1 - u0) / 2
+    pipe([side.xyz(u, y, -depth + 0.03) for u, y in rim], 0.035, f, 4, True)
+    pipe([side.xyz(u0, spring, -depth + 0.03), side.xyz(u1, spring, -depth + 0.03)], 0.025, f, 4)
+    for k in (-0.5, 0, 0.5):
+        pipe([side.xyz(mid + k * r, y0, -depth + 0.03), side.xyz(mid + k * r, spring + r * math.sqrt(1 - k * k), -depth + 0.03)], 0.02, f, 4)
+
+
+# ---------- свет ----------
+def panel(room, x, z, power=34, size=0.6, on=True, color=0xfffaf2):
+    y = room.y + room.h
+    bx(size, 0.03, size, x, y - 0.014, z, panel_on if on else C.white, cut=0)
+    put(panel_frame("LIGHTING", x, z, y, C.white, size / 2))
+    if on:
+        light("AREA", "panel_light", P(x, y - 0.06, z), power, color, P(x, y - 2, z), size=size)
+
+
+def lamp(room, x, z, power=22, r=0.15, color=0xfff1dc, on=True, drop=0.0):
+    y = room.y + room.h - drop
+    disc_y(x, y - 0.035, z, r, 0.035, lamp_on if on else C.white)
+    if on:
+        light("AREA", "lamp_light", P(x, y - 0.06, z), power, color, P(x, y - 2, z), size=r * 1.6)
+
+
+def disc_y(x, y, z, r, h, m, sides=20):
+    return put(tube("LIGHTING", m.name, [P(x, y, z), P(x, y + h, z)], r, sides, m))
+
+
+# ---------- мебель. Начало координат — на полу, лицо в +z ----------
+def chair(seat=C.green, frame_m=C.black, h=0.46, arms=False, block=True, w=0.48):
+    """Стул с мягким сиденьем на трубчатом каркасе."""
+    bx(w, 0.07, 0.44, 0, h, 0.02, seat, 0.025, cut=0)
+    with place(0, 0, -0.22):
+        o = bx(w, 0.42, 0.055, 0, h + 0.3, 0, seat, 0.022, cut=0)
+    for s in (-1, 1):
+        x = s * (w / 2 - 0.02)
+        pipe([(x, 0.01, 0.22), (x, h - 0.04, 0.2), (x, h - 0.04, -0.2), (x, 0.01, -0.24)], 0.012, frame_m, 4)
+        pipe([(x, h - 0.04, -0.2), (x, h + 0.46, -0.24)], 0.012, frame_m, 4)
+        if arms:
+            bx(0.05, 0.025, 0.34, x, h + 0.2, 0.0, frame_m, 0.006, cut=0)
+    if block:
+        solid(w, 0.5)
+
+
+def cafe_chair(m=C.black):
+    """Чёрный стул из столовой: круглое сиденье, гнутая спинка."""
+    disc_y(0, 0.44, 0, 0.2, 0.05, m, 16)
+    for a in (0.8, 2.34, 3.94, 5.48):
+        pipe([(0.15 * math.cos(a), 0.44, 0.15 * math.sin(a)), (0.22 * math.cos(a), 0.01, 0.22 * math.sin(a))], 0.011, m, 4)
+    pipe([(-0.16, 0.45, -0.13), (-0.18, 0.8, -0.2), (-0.1, 0.86, -0.23), (0.1, 0.86, -0.23), (0.18, 0.8, -0.2), (0.16, 0.45, -0.13)], 0.011, m, 4)
+    pipe([(-0.18, 0.7, -0.19), (0.0, 0.71, -0.22), (0.18, 0.7, -0.19)], 0.011, m, 4)
+    solid(0.42, 0.42)
+
+
+def stack(n, build, step_=0.075, lean=0.0):
+    """Стопка одинаковых стульев: одно препятствие на всю."""
+    keep = len(WALK["blocks"])
+    for k in range(n):
+        with place(0, k * step_, k * lean):
+            build()
+    del WALK["blocks"][keep + 1:]
+
+
+def upturned(build, h):
+    """Стул вверх ножками на столе."""
+    keep = len(WALK["blocks"])
+    STACK.append(STACK[-1] @ Matrix.Translation(P(0, h + 0.47, 0)) @ Matrix.Rotation(math.pi, 4, "X"))
+    build()
+    STACK.pop()
+    del WALK["blocks"][keep:]
+
+
+def spindle_chair(m=None):
+    """Деревянный стул с точёными рейками в спинке."""
+    m = m or mat("spindle", 0x3a2115)
+    bx(0.42, 0.045, 0.42, 0, 0.45, 0.0, mat("spindle_seat", 0x7a5a42), 0.016, cut=0)
+    for x in (-0.18, 0.18):
+        pipe([(x, 0.43, 0.17), (x * 1.06, 0, 0.2)], 0.016, m, 5)
+        pipe([(x, 0, -0.2), (x, 0.45, -0.18), (x, 0.92, -0.25)], 0.016, m, 5)
+    bx(0.4, 0.07, 0.025, 0, 0.92, -0.25, m, 0.01, cut=0)
+    bx(0.36, 0.03, 0.02, 0, 0.56, -0.2, m, cut=0)
+    for k in range(4):
+        x = -0.108 + 0.072 * k
+        pipe([(x, 0.56, -0.2), (x, 0.9, -0.247)], 0.008, m, 4)
+    for z in (0.1,):
+        pipe([(-0.18, 0.2, z), (0.18, 0.2, z)], 0.01, m, 4)
+    solid(0.44, 0.46)
+
+
+def sofa(w, m=C.black, legs=C.black, depth=0.82, seats=3, frame_white=False):
+    if frame_white:  # диван из белого бруса в молодёжном зале
+        f = C.white
+        for s in (-1, 1):
+            for z in (-depth / 2 + 0.05, depth / 2 - 0.05):
+                bx(0.07, 0.62, 0.07, s * (w / 2 - 0.035), 0.31, z, f)
+            bx(0.07, 0.07, depth, s * (w / 2 - 0.035), 0.6, 0, f)
+        bx(w, 0.1, 0.06, 0, 0.28, depth / 2 - 0.03, f)
+        bx(w, 0.1, 0.06, 0, 0.28, -depth / 2 + 0.03, f)
+        a = w - 0.16
+        for k in range(seats):
+            x = -a / 2 + a * (k + 0.5) / seats
+            bx(a / seats - 0.02, 0.16, depth - 0.16, x, 0.4, 0.03, m, 0.03)
+            bx(a / seats - 0.02, 0.46, 0.16, x, 0.66, -depth / 2 + 0.14, m, 0.04)
+    else:
+        bx(w, 0.26, depth, 0, 0.2, 0, m, 0.03)
+        a = w - 0.4
+        for s in (-1, 1):
+            bx(0.2, 0.56, depth, s * (w / 2 - 0.1), 0.34, 0, m, 0.05)
+        for k in range(seats):
+            x = -a / 2 + a * (k + 0.5) / seats
+            bx(a / seats - 0.012, 0.14, depth - 0.24, x, 0.39, 0.11, m, 0.035)
+            bx(a / seats - 0.012, 0.46, 0.2, x, 0.62, -depth / 2 + 0.13, m, 0.05)
+    solid(w, depth)
+
+
+def table(w, d, top=C.orange, legs=C.black, h=0.75, leg=0.035, thick=0.03, inset=0.05, block=True):
+    bx(w, thick, d, 0, h - thick / 2, 0, top, 0.004)
+    for a in (-1, 1):
+        for b in (-1, 1):
+            bx(leg, h - thick, leg, a * (w / 2 - inset), (h - thick) / 2, b * (d / 2 - inset), legs, cut=0)
+        bx(0.02, 0.03, d - 2 * inset, a * (w / 2 - inset), h - thick - 0.03, 0, legs, cut=0)
+    for b in (-1, 1):
+        bx(w - 2 * inset, 0.03, 0.02, 0, h - thick - 0.03, b * (d / 2 - inset), legs, cut=0)
+    if block:
+        solid(w, d)
+
+
+def school_desk(w=1.2, d=0.5, top=C.orange, h=0.74):
+    """Парта на двух металлических опорах."""
+    bx(w, 0.022, d, 0, h, 0, top, 0.004)
+    for s in (-1, 1):
+        x = s * (w / 2 - 0.12)
+        bx(0.05, 0.03, d - 0.02, x, 0.02, 0, C.black, cut=0)
+        bx(0.045, h - 0.05, 0.06, x, h / 2, 0, C.black, cut=0)
+        bx(0.04, 0.025, d - 0.1, x, h - 0.025, 0, C.black, cut=0)
+    bx(w - 0.28, 0.03, 0.03, 0, 0.3, 0, C.black, cut=0)
+    solid(w, d)
+
+
+def cabinet(w, h, d, m=C.greyoak, doors=2, handle=C.steel, y=0.0, block=True, top=None, base=0.0, gap=0.006, knob=False):
+    """Тумба или шкаф: корпус, дверцы, ручки. Стоит спиной к z=0."""
+    bx(w, h - base, d, 0, y + base + (h - base) / 2, d / 2, m, 0.003, name="case")
+    dw = w / max(1, doors)
+    for k in range(doors):
+        x = -w / 2 + dw * (k + 0.5)
+        bx(dw - gap * 2, h - base - gap * 2, 0.018, x, y + base + (h - base) / 2, d + 0.009, m, 0.003, name="front")
+        s = 1 if k % 2 == 0 and doors > 1 else -1
+        hy = y + base + (h - base) * (0.75 if h < 1.1 else 0.5) if y < 1 else y + 0.12
+        if knob:
+            disc(x + s * (dw / 2 - 0.05), hy, d + 0.018, 0.014, 0.025, handle, 8)
+        else:
+            bx(0.014, min(0.16, h * 0.3), 0.022, x + s * (dw / 2 - 0.045), hy, d + 0.032, handle, 0.003, cut=0)
+    if top:
+        bx(w + 0.03, 0.035, d + 0.05, 0, y + h + 0.0175, d / 2 + 0.012, top, 0.005)
+    if block:
+        solid(w, d + 0.03, 0, d / 2, h > 1.5)
+
+
+def drawers(w, h, d, m, n=3, handle=C.steel, base=0.05):
+    bx(w, h, d, 0, h / 2, d / 2, m, 0.003)
+    for k in range(n):
+        hh = (h - base) / n
+        bx(w - 0.02, hh - 0.012, 0.018, 0, base + hh * (k + 0.5), d + 0.009, m, 0.003, cut=0)
+        bx(w * 0.3, 0.012, 0.02, 0, base + hh * (k + 0.72), d + 0.028, handle, cut=0)
+    solid(w, d, 0, d / 2)
+
+
+def shelves(w, h, d, levels, m=C.greyoak, back=True, t=0.022, sides=True, block=True):
+    """Стеллаж спиной к z=0; возвращает высоты полок."""
+    ys = [h * k / levels for k in range(levels + 1)]
+    for y in ys:
+        bx(w - (2 * t if sides else 0), t, d, 0, max(t / 2, y - t / 2 if y else t / 2), d / 2, m)
+    if sides:
+        for s in (-1, 1):
+            bx(t, h, d, s * (w / 2 - t / 2), h / 2, d / 2, m)
+    if back:
+        bx(w - 2 * t, h, 0.008, 0, h / 2, 0.005, m)
+    if block:
+        solid(w, d, 0, d / 2, h > 1.5)
+    return ys
+
+
+SPINES = (0x5a2a27, 0x2f4a3b, 0x27344f, 0x6b4a2b, 0x3b3b40, 0xe9e4d8, 0x8a1f24, 0x1f5a6b, 0xd8c9a0, 0x4a3a5a)
+
+
+def books(x0, x1, y, z, depth=0.17, hmax=0.27, fill=0.95, lying=0.1):
+    """Ряд книг на полке; корешки смотрят в +z, полка у z."""
+    x = x0
+    while x < x1 - 0.05 and x < x0 + (x1 - x0) * fill:
+        c = mat(f"spine_{(k := rng.choice(SPINES))}", k)
+        if rng.random() < lying and x < x1 - 0.26:
+            for q in range(rng.randint(2, 4)):
+                bx(0.24, 0.03, depth, x + 0.12, y + 0.016 + q * 0.031, z + depth / 2, mat(f"spine_{(k := rng.choice(SPINES))}", k), cut=0)
+            x += 0.25
+            continue
+        w, h = rng.uniform(0.022, 0.05), rng.uniform(hmax * 0.68, hmax)
+        bx(w - 0.002, h, depth, x + w / 2, y + h / 2, z + depth / 2, c, cut=0)
+        x += w
+
+
+def radiator(w, h=0.55, m=C.plastic, ribs=None, y=0.12):
+    """Радиатор спиной к стене: панельный (ribs=0) или секционный."""
+    n = round(w / 0.08) if ribs is None else ribs
+    if n:
+        for k in range(n):
+            bx(w / n - 0.012, h, 0.07, -w / 2 + w * (k + 0.5) / n, y + h / 2, 0.075, m, 0.01, cut=0)
+        for yy in (y + 0.05, y + h - 0.05):
+            bx(w, 0.035, 0.03, 0, yy, 0.075, m, cut=0)
+    else:
+        bx(w, h, 0.07, 0, y + h / 2, 0.075, m, 0.008)
+        for k in range(round(w / 0.05)):
+            bx(0.006, h - 0.08, 0.004, -w / 2 + 0.03 + k * 0.05, y + h / 2, 0.112, mat("rad_line", 0xd9d8d2), cut=0)
+    pipe([(w / 2 - 0.02, y + 0.05, 0.075), (w / 2 + 0.05, y + 0.05, 0.075), (w / 2 + 0.05, 0, 0.075)], 0.011, m, 5)
+
+
+def conditioner(w=0.85, m=C.plastic):
+    """Внутренний блок кондиционера, середина в начале координат."""
+    bx(w, 0.28, 0.2, 0, 0, 0.1, m, 0.03, cut=0)
+    bx(w - 0.08, 0.014, 0.012, 0, -0.085, 0.203, C.grey, cut=0)
+    bx(w - 0.08, 0.03, 0.12, 0, -0.135, 0.12, mat("ac_slot", 0x55585c), cut=0)
+
+
+def outdoor_unit():
+    bx(0.85, 0.6, 0.3, 0, 0, 0.17, mat("ac_out", 0xdcdad2), 0.012)
+    disc(-0.12, 0, 0.32, 0.23, 0.006, C.dark, 22)
+    for r in (0.23, 0.16, 0.09):
+        pipe([(-0.12 + r * math.cos(a), r * math.sin(a), 0.335) for a in (math.pi * k / 9 for k in range(18))], 0.005, C.grey, 4, True)
+    for s in (-1, 1):
+        bx(0.03, 0.04, 0.36, s * 0.3, -0.32, 0.16, C.grey, cut=0)
+
+
+def tv(w=1.0, h=0.58, d=0.05):
+    bx(w, h, d, 0, 0, 0.05, mat("tv_frame", 0x1c1d20), 0.008, cut=0)
+    bx(w - 0.04, h - 0.05, 0.004, 0, 0.008, 0.05 + d / 2 + 0.001, mat("tv_screen", 0x0b0d10), cut=0)
+    bx(0.3, 0.2, 0.04, 0, 0, 0.012, C.black, cut=0)
+
+
+def whiteboard(w=1.6, h=1.0):
+    bx(w, h, 0.02, 0, 0, 0.012, mat("whiteboard", 0xfbfcfb), cut=0.6)
+    for y in (-h / 2, h / 2):
+        bx(w + 0.03, 0.022, 0.03, 0, y, 0.016, C.steel, cut=0)
+    for x in (-w / 2, w / 2):
+        bx(0.022, h, 0.03, x, 0, 0.016, C.steel, cut=0)
+    bx(w * 0.4, 0.014, 0.07, 0, -h / 2 - 0.012, 0.045, C.steel, cut=0)
+
+
+def corkboard(w=1.1, h=0.8, frame_m=C.black):
+    bx(w, h, 0.02, 0, 0, 0.012, mat("cork", 0xa97c4a), cut=0)
+    for y in (-h / 2, h / 2):
+        bx(w + 0.05, 0.035, 0.03, 0, y, 0.016, frame_m, cut=0)
+    for x in (-w / 2, w / 2):
+        bx(0.035, h, 0.03, x, 0, 0.016, frame_m, cut=0)
+
+
+def sheet(x, y, w, h, color=0xf7f4ea, lines=0, z=0.026, ink=0x6b6e75, head=None, turn=0.0):
+    """Лист на доске: бумага и строчки вместо текста."""
+    with place(x, y, z):
+        STACK.append(STACK[-1] @ Matrix.Rotation(turn, 4, "Y"))
+        bx(w, h, 0.003, 0, 0, 0, mat(f"sheet_{color:x}", color), cut=0)
+        if head:
+            bx(w * 0.86, h * 0.14, 0.002, 0, h * 0.38, 0.002, mat(f"sheet_{head:x}", head), cut=0)
+        for k in range(lines):
+            ln = w * rng.uniform(0.5, 0.84)
+            bx(ln, max(0.004, h * 0.022), 0.0016, -w * 0.42 + ln / 2, h * (0.24 - 0.62 * k / max(1, lines - 1)), 0.002, mat(f"ink_{ink:x}", ink), cut=0)
+        STACK.pop()
+
+
+def bunting(a, b, n, colors, drop=0.14, size=0.17, sag=0.12):
+    """Гирлянда из флажков между точками a и b (местные координаты)."""
+    pts = [tuple(p + (q - p) * t - (sag * 4 * t * (1 - t) if i == 1 else 0) for i, (p, q) in enumerate(zip(a, b))) for t in (k / (n * 2) for k in range(n * 2 + 1))]
+    pipe(pts, 0.004, C.white, 3)
+    dx, dz = b[0] - a[0], b[2] - a[2]
+    ln = math.hypot(dx, dz) or 1
+    ux, uz = dx / ln, dz / ln
+    for k in range(n):
+        x, y, z = pts[k * 2 + 1]
+        s = size / 2
+        m = mat(f"flag_{colors[k % len(colors)]:x}", colors[k % len(colors)])
+        v = [P(x - ux * s, y, z - uz * s), P(x + ux * s, y, z + uz * s), P(x, y - drop * 1.25, z)]
+        off = P(uz * 0.003, 0, -ux * 0.003)
+        put(add("DECOR", "flag", v + [q + off for q in v], [(0, 1, 2), (5, 4, 3)], m))
+
+
+def bow_garland(room_side, u0, u1, y, sag=0.06, q=0.05, per_m=70, spread=0.045, size=0.17, lights=True):
+    """Еловая гирлянда вдоль стены."""
+    n = max(1, round((u1 - u0) / 1.2))
+    path = [room_side.at(u0 + (u1 - u0) * k / (n * 6), y - sag * 4 * ((k / 6) % 1) * (1 - (k / 6) % 1), q) for k in range(n * 6 + 1)]
+    normal = (room_side.at(0, 0, 1) - room_side.at(0, 0, 0)).normalized()
+    garland(SPRIGS, BULBS if lights else [], rng, path, lambda t: normal, per_m, spread, size)
+
+
+SPRIGS = Sprigs()
+
+
+def boxes(x, z, items, y=0.0):
+    """Картонные и пластиковые коробки друг на друге: (ширина, высота, глубина, цвет, сдвиг)."""
+    for w, h, d, c, dx in items:
+        bx(w, h, d, x + dx, y + h / 2, z, mat(f"box_{c:x}", c), 0.006)
+        bx(w * 0.12, 0.003, d - 0.01, x + dx, y + h + 0.001, z, mat("tape", 0xcaa87a), cut=0)
+        y += h + 0.002
+
+
+def pot(x, z, r=0.09, h=0.15, m=None, y=0.0):
+    m = m or mat("terracotta", 0xa8512c)
+    cyl(x, z, y, y + h, r * 0.72, m, r, 12)
+    disc_y(x, y + h - 0.02, z, r * 0.9, 0.012, mat("soil", 0x2a1c14), 12)
+
+
+def leafy(x, y, z, r, h, n=26, long=0.13, wide=0.03, colors=(0x2f5f34, 0x3f7a3c, 0x274f2c), droop=0.4, seed=1, stems=5):
+    """Куст: стебли и узкие листья."""
+    g = random.Random(seed)
+    for s in range(stems):
+        a = 2 * math.pi * s / stems + g.uniform(-0.3, 0.3)
+        tip = (x + r * 0.62 * math.cos(a), y + h * g.uniform(0.75, 1), z + r * 0.62 * math.sin(a))
+        mid = (x + r * 0.2 * math.cos(a), y + h * 0.5, z + r * 0.2 * math.sin(a))
+        pipe([(x, y, z), mid, tip], 0.007, mat("stem", 0x5a5236), 4)
+        for k in range(n):
+            t = 0.25 + 0.75 * k / n
+            p = [((1 - t) ** 2) * o + 2 * t * (1 - t) * m_ + t * t * e for o, m_, e in zip((x, y, z), mid, tip)]
+            b = g.uniform(0, 2 * math.pi)
+            up = g.uniform(0.1, 0.9)
+            d = Vector((math.cos(b), math.sin(b), up)).normalized()
+            ln = long * g.uniform(0.7, 1.25)
+            side = d.cross(Vector((0, 0, 1))).normalized() * wide / 2
+            c = P(*p)
+            m_ = c + d * ln * 0.5 + Vector((0, 0, ln * 0.06))
+            e = c + d * ln - Vector((0, 0, ln * droop * 0.5))
+            put(add("DECOR", "leaf_green", [c, m_ - side, e, m_ + side], [(0, 1, 2, 3)], mat(f"leaf_{colors[k % len(colors)]:x}", colors[k % len(colors)])), LEAFY)
+
+
+def socket(side, u, y, n=1, m=C.plastic):
+    for k in range(n):
+        side.slab(u + k * 0.08 - 0.038, u + k * 0.08 + 0.038, y, y + 0.08, 0.001, 0.012, m, 0.003, cut=0)
+
+
+with open(os.path.join(ROOT, "assets", "rooms", "art.json"), encoding="utf-8") as _f:
+    SHEET = json.load(_f)
+sheet_img = image_material("art_sheet", ("public", "models", "rooms-art.webp"), 0xffffff)[0]
+
+
+def art(name, w, h=None, turn=0.0):
+    """Картинка с общего листа (rooms_art.py) лицом в +z, середина в начале координат."""
+    u, v, uw, vh, clear = SHEET[name]
+    h = h or w * vh / uw
+    c, s = math.cos(turn), math.sin(turn)
+    o = add("DECOR", "ART", [P(x * c - y * s, x * s + y * c, 0) for x, y in ((-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2))], [(0, 1, 2, 3)], sheet_img)
+    layer = o.data.uv_layers.new(name="uv")
+    for l, q in zip(o.data.loops, ((u, 1 - v - vh), (u + uw, 1 - v - vh), (u + uw, 1 - v), (u, 1 - v))):
+        layer.data[l.index].uv = q
+    o.matrix_world = STACK[-1] @ o.matrix_world
+    ARTS.append(o)
+    return o
+
+
+def canvas(name, w, h=None, d=0.03, frame_m=None, fw=0.025):
+    """Картина на подрамнике или в раме, спиной к z=0."""
+    h = h or w * SHEET[name][3] / SHEET[name][2]
+    bx(w, h, d, 0, 0, d / 2 + 0.002, C.white, cut=0)
+    with place(0, 0, d + 0.0035):
+        art(name, w, h)
+    if frame_m:
+        for y in (-h / 2, h / 2):
+            bx(w + fw * 2, fw, d + 0.015, 0, y, d / 2 + 0.012, frame_m, cut=0)
+        for x in (-w / 2, w / 2):
+            bx(fw, h, d + 0.015, x, 0, d / 2 + 0.012, frame_m, cut=0)
+
+
+
+
+def clip(poly, ax, at, keep):
+    """Часть многоугольника по одну сторону от прямой: keep = 1 — где координата больше."""
+    out = []
+    for p, q in zip(poly, poly[1:] + poly[:1]):
+        a, b = (p[ax] - at) * keep, (q[ax] - at) * keep
+        if a >= 0:
+            out.append(p)
+        if a * b < 0:
+            t = a / (a - b)
+            out.append(tuple(u + (v - u) * t for u, v in zip(p, q)))
+    return out
+
+
+def cut_poly(at, poly, rects, m, toward):
+    """Многоугольник стены (вдоль, вверх) с вырезанными прямоугольниками — для стен с наклонной плиткой."""
+    parts = [poly]
+    for a, b, c, d in rects:
+        parts = [r for q in parts for r in (clip(q, 0, a, -1), clip(q, 0, b, 1), clip(clip(clip(q, 0, a, 1), 0, b, -1), 1, c, -1), clip(clip(clip(q, 0, a, 1), 0, b, -1), 1, d, 1))]
+    for q in parts:
+        q = [p for i, p in enumerate(q) if math.dist(p, q[i - 1]) > 1e-4]
+        if len(q) > 2:
+            SURF.append(flat_to("WALLS", "wall_poly", [at(*p) for p in q], m, toward))
+
+
+# ---------- лестница ----------
+def flight(axis, u0, u1, a, b, y0, n, rise, m, solid_sides=(), nosing=None):
+    """Марш: ступени идут от a к b, первая на y0-rise (вниз) или y0+rise (вверх). axis — вдоль чего он идёт."""
+    run = (b - a) / n
+    for k in range(n):
+        y = y0 + rise * (k + 1)
+        p, q = a + run * k, a + run * (k + 1)
+        top = [(u0, p), (u1, p), (u1, q), (u0, q)] if axis == "z" else [(p, u0), (q, u0), (q, u1), (p, u1)]
+        xs, zs = [t[0] for t in top], [t[1] for t in top]
+        mid_ = P(sum(xs) / 4, y + 1, sum(zs) / 4)
+        SURF.append(flat_to("FLOOR", "tread", [P(x, y, z) for x, z in top], m, mid_))
+        edge = p
+        lo, hi = sorted((y, y - rise))
+        r_ = [(u0, lo), (u1, lo), (u1, hi), (u0, hi)]
+        pts = [P(u, yy, edge) if axis == "z" else P(edge, yy, u) for u, yy in r_]
+        see = P((u0 + u1) / 2, y, edge + (run if rise < 0 else -run) * 2) if axis == "z" else P(edge + (run if rise < 0 else -run) * 2, y, (u0 + u1) / 2)
+        SURF.append(flat_to("FLOOR", "riser", pts, m, see))
+        if nosing:
+            c = edge - (0.01 if rise < 0 else -0.01) * (1 if run > 0 else -1)
+            hy = hi - 0.004 + 0.008
+            if axis == "z":
+                bx(u1 - u0, 0.012, 0.035, (u0 + u1) / 2, hy, c, nosing, cut=0)
+            else:
+                bx(0.035, 0.012, u1 - u0, c, hy, (u0 + u1) / 2, nosing, cut=0)
+        step(min(xs), max(xs), min(zs), max(zs), y)
+
+
+def railing(pts, m, h=0.92, per=0.11, r=0.02):
+    """Перила вдоль ломаной по полу: стойки по концам, частые прутья, поручень."""
+    for a, b in zip(pts, pts[1:]):
+        a, b = Vector(a), Vector(b)
+        ln = math.hypot(b.x - a.x, b.z - a.z)
+        up = Vector((0, 1, 0))
+        for lift, rr in ((h, r), (0.12, 0.014)):
+            pipe([tuple(a + up * lift), tuple(b + up * lift)], rr, m, 6)
+        n = max(1, round(ln / per))
+        for k in range(1, n):
+            c = a.lerp(b, k / n)
+            pipe([tuple(c + up * 0.12), tuple(c + up * h)], 0.008, m, 4)
+    for p in pts:
+        bx(0.045, h + 0.06, 0.045, p[0], p[1] + (h + 0.06) / 2, p[2], m, cut=0)
+        bulb((p[0], p[1] + h + 0.085, p[2]), 0.032, m)
+
+
+# ---------- сборка ----------
+def shots(chunk):
+    """Снимки для проверки без запекания: --shot=x,y,z,куда_x,куда_y,куда_z[;…]"""
+    cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
+    cam.data.lens, cam.data.clip_start = 17, 0.03
+    scene.collection.objects.link(cam)
+    scene.camera = cam
+    scene.cycles.samples, scene.cycles.max_bounces = 10, 3
+    scene.render.resolution_x, scene.render.resolution_y = 570, 420
+    scene.view_settings.view_transform = "AgX"
+    spec = next(a for a in sys.argv if a.startswith("--shot="))[7:]
+    for i, one in enumerate(spec.split(";")):
+        v = [float(q) for q in one.split(",")]
+        cam.location = P(*v[:3])
+        cam.rotation_euler = (P(*v[3:]) - P(*v[:3])).to_track_quat("-Z", "Y").to_euler()
+        scene.render.filepath = os.path.join(os.environ["SHOTS"], f"{chunk}_{i}.png")
+        bpy.ops.render.render(write_still=True)
+
+
+def finish(chunk, tex=2048, exposure=1.0, world=(0.006, 0.007, 0.008), rays=0.6, extra=()):
+    """Запечь, разложить по фактурам и выгрузить. Рядом сохранить план для прогулки."""
+    kit.EXPOSURE = exposure
+    for q in ROOMS:
+        if q.look:
+            q.build(*q.look[0], **q.look[1])
+    scene.world = bpy.data.worlds.new("w")
+    scene.world.use_nodes = True
+    scene.world.node_tree.nodes["Background"].inputs[0].default_value = (*world, 1)
+    bpy.context.view_layer.update()
+    if "--check" in sys.argv:
+        clashes(SURF + SMALL + WOODS + [o for _, _, objs in LOOSE for o in objs])
+    plan = {k: [{q: round(v, 3) if isinstance(v, float) else v for q, v in o.items()} for o in WALK[k]] for k in WALK}
+    text = json.dumps(plan, ensure_ascii=False)
+    plan["hash"] = f"{zlib.crc32(text.encode()):08x}"
+    path = os.path.join(ROOT, "src", "lib", "rooms", f"{chunk}.json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("{\n" + ",\n".join(f'"{k}": ' + (json.dumps(v) if k == "hash" else "[\n" + ",\n".join("  " + json.dumps(o, ensure_ascii=False) for o in v) + "\n]") for k, v in plan.items()) + "\n}\n")
+    log(f"{chunk}: поверхностей {len(SURF)}, мелочей {len(SMALL)}, дерева {len(WOODS)}, препятствий {len(WALK['blocks'])}, дверей {len(WALK['doors'])}, стульев {len(WALK['chairs'])}")
+    if "--check" in sys.argv:
+        sys.exit()
+    if any(a.startswith("--shot=") for a in sys.argv):
+        shots(chunk)
+        sys.exit()
+    out = []
+    kinds = {}
+    for o in SURF:
+        kinds.setdefault(KIND.get(o.data.materials[0].name, "PAINT"), set()).add(o.data.materials[0].name)
+    S = join(SURF, "SURF")
+    unwrap(S, 0.0015)
+    bake_texture(S, tex // (3 if QUICK else 1), rays=rays)
+    image_m = final.pop("SURF")
+    slots = [m.name for m in S.data.materials]
+    for kind, names in sorted(kinds.items()):
+        me = S.data.copy()
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if slots[f.material_index] not in names], context="FACES")
+        bm.to_mesh(me)
+        bm.free()
+        o = bpy.data.objects.new(f"{kind}_{chunk}", me)
+        scene.collection.objects.link(o)
+        me.materials.clear()
+        me.materials.append(image_m)
+        me.polygons.foreach_set("material_index", [0] * len(me.polygons))
+        out.append(o)
+    S.hide_render = False
+    parts = [(SMALL, "DECOR", False), (WOODS, "WOOD", False), (LEAFY, "DETAILS", False)]
+    for objs, name, _ in parts:
+        if not objs:
+            continue
+        for q in objs:  # развёртки мелочам не нужны
+            while q.data.uv_layers:
+                q.data.uv_layers.remove(q.data.uv_layers[0])
+        o = join(objs, f"{name}_{chunk}")
+        o.data.color_attributes.active_color = o.data.color_attributes.new("bake", "FLOAT_COLOR", "CORNER")
+        bake_vertices(o)
+        out.append(o)
+    if ARTS:  # картинки: свет — по вершинам на белом, рисунок накладывает приложение
+        plain = mat("art_white", 0xffffff)
+        for q in ARTS:
+            q.data.materials.clear()
+            q.data.materials.append(plain)
+        o = join(ARTS, f"ART_{chunk}")
+        o.data.color_attributes.active_color = o.data.color_attributes.new("bake", "FLOAT_COLOR", "CORNER")
+        bake_vertices(o)
+        out.append(o)
+    if SPRIGS.v:
+        f = SPRIGS.build("DECOR", f"FOLIAGE_{chunk}")
+        f.data.color_attributes.active_color = f.data.color_attributes.new("bake", "FLOAT_COLOR", "POINT")
+        bake_vertices(f, True)
+        out.append(f)
+    if BULBS:
+        me = bpy.data.meshes.new(f"LIGHTS_{chunk}")
+        me.from_pydata([tuple(p) for p in BULBS], [], [])
+        o = bpy.data.objects.new(f"LIGHTS_{chunk}", me)
+        COL["LIGHTING"].objects.link(o)
+        out.append(o)
+    if LOOSE:
+        out += split_loose()
+    use_baked()
+    if GLASS:
+        out.append(join(GLASS, f"PANES_{chunk}"))
+    out += SCREENS
+    out += extra
+    out[0]["plan"] = plan["hash"]
+    log("треугольников " + ", ".join(f"{o.name} {sum(len(p.vertices) - 2 for p in o.data.polygons)}" for o in out))
+    export(f"rooms_{chunk}.glb", out)
+    log("ГОТОВО")
