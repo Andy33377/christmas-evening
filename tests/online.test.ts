@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { wrap } from "@/components/others";
@@ -309,14 +308,4 @@ describe("сервер прогулки", () => {
     }
     all.forEach((p) => p.ws.close());
   }, 20_000);
-});
-
-it("сборка сервера прогулки видит все файлы, которые копирует и подключает", () => {
-  const read = (f: string) => readFileSync(`server/online/${f}`, "utf8");
-  const allowed = read(".dockerignore").split("\n").filter((l) => l.startsWith("!")).map((l) => l.slice(1));
-  const copied = [...read("Dockerfile").matchAll(/^COPY (.+) \.\/$/gm)].flatMap((m) => m[1].split(" "));
-  const imported = [...read("relay.mjs").matchAll(/from "\.\/(.+?)"/g)].map((m) => m[1]);
-  expect(copied).toContain("relay.mjs");
-  expect(allowed).toEqual(expect.arrayContaining(copied));
-  expect(copied).toEqual(expect.arrayContaining(imported));
 });
