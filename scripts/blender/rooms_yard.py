@@ -29,7 +29,7 @@ W = Side(type("R", (), dict(x0=FX - 9, x1=FX, z0=Z_FRONT, z1=Z_BACK, y=G, h=9.0,
 
 # ---------- стена церкви ----------
 YARD_Z = [-(8.6 - 4.2 - i * 2.35) for i in range(5)]  # те же окна, что в build_venue.py
-glow, bar = mat("window_warm", 0xffc98a, emit=1.5), mat("window_frame", 0x2a2422)
+glow, bar = mat("window_warm", 0xffb068, emit=0.8), mat("window_frame", 0x2a2422)
 PL = 0.75
 DOOR = (9.3, 10.7)
 W.holes.append((*DOOR, 0.3, 2.72))
@@ -166,7 +166,7 @@ for z in (3.3, 5.5):
 def thuja(x, z, h, r, seed, lights=False):
     """Туя свечкой: чешуйчатые ветки вокруг тёмной сердцевины, снег на верхних."""
     q = random.Random(seed)
-    dark = [mat(f"leaf_{c:x}", c) for c in (0x16271a, 0x1c3220, 0x233b27)]
+    dark = [mat(f"leaf_{c:x}", c) for c in (0x22402a, 0x2c5136, 0x376042)]
     white = mat("leaf_snow", 0xdfe8f0)
     prof = lambda t: r * min(1, 0.55 + t * 3) * (1 - max(0, t - 0.25) / 0.75) ** 0.62
     put(tube("DECOR", "thuja_core", [P(x, G + 0.1 + h * k / 8, z) for k in range(9)], lambda t: max(0.01, prof(t) * 0.86), 9, dark[0]), LEAFY)
@@ -180,7 +180,7 @@ def thuja(x, z, h, r, seed, lights=False):
         out, side = Vector(P(math.cos(a), 0, math.sin(a))), Vector(P(-math.sin(a), 0, math.cos(a)))
         w, ln = q.uniform(0.09, 0.17), q.uniform(0.28, 0.5)
         tip = c + out * 0.09 + Vector((0, 0, ln * 0.6))
-        by.setdefault(white if q.random() < 0.06 + 0.1 * t else q.choice(dark), []).append([c - side * w - out * 0.05, c + out * 0.05 - Vector((0, 0, ln * 0.4)), c + side * w - out * 0.05, tip])
+        by.setdefault(white if q.random() < 0.06 + 0.1 * t else q.choice(dark), []).append([c + side * w - out * 0.05, c + out * 0.05 - Vector((0, 0, ln * 0.4)), c - side * w - out * 0.05, tip])
     for m, quads in by.items():
         v = [p for f in quads for p in f]
         put(add("DECOR", "thuja", v, [tuple(range(i, i + 4)) for i in range(0, len(v), 4)], m), LEAFY)
@@ -276,5 +276,5 @@ for a, b in (((-26, 19.8), (-6, 19.8)),):  # низкая ограда сада
 for k in range(12):
     thuja(-25 + k * 1.9 + g.uniform(-0.5, 0.5), 24 + g.uniform(0, 3), g.uniform(3.4, 5.6), g.uniform(0.9, 1.3), 40 + k)
 
-light("SUN", "dusk", P(-20, 30, -10), 0.35, 0x9db8e8, P(-10, 0, 5), angle=0.6)
-finish("yard", 2048, 1.0, world=(0.03, 0.05, 0.105), rays=0.8)
+light("SUN", "dusk", P(-20, 30, -10), 0.7, 0x9db8e8, P(-10, 0, 5), angle=0.6)
+finish("yard", 2048, 1.35, world=(0.055, 0.085, 0.16), rays=0.8)

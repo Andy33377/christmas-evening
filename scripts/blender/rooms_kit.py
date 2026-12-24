@@ -787,7 +787,7 @@ def pot(x, z, r=0.09, h=0.15, m=None, y=0.0):
 
 
 def leafy(x, y, z, r, h, n=26, long=0.13, wide=0.03, colors=(0x2f5f34, 0x3f7a3c, 0x274f2c), droop=0.4, seed=1, stems=5):
-    """Куст: стебли и узкие листья."""
+    """Куст: стебли и узкие листья. Листья смотрят вверх, на лампы: запекается только лицевая сторона."""
     g = random.Random(seed)
     for s in range(stems):
         a = 2 * math.pi * s / stems + g.uniform(-0.3, 0.3)
@@ -805,7 +805,7 @@ def leafy(x, y, z, r, h, n=26, long=0.13, wide=0.03, colors=(0x2f5f34, 0x3f7a3c,
             c = P(*p)
             m_ = c + d * ln * 0.5 + Vector((0, 0, ln * 0.06))
             e = c + d * ln - Vector((0, 0, ln * droop * 0.5))
-            put(add("DECOR", "leaf_green", [c, m_ - side, e, m_ + side], [(0, 1, 2, 3)], mat(f"leaf_{colors[k % len(colors)]:x}", colors[k % len(colors)])), LEAFY)
+            put(add("DECOR", "leaf_green", [c, m_ + side, e, m_ - side], [(0, 1, 2, 3)], mat(f"leaf_{colors[k % len(colors)]:x}", colors[k % len(colors)])), LEAFY)
 
 
 def socket(side, u, y, n=1, m=C.plastic):
