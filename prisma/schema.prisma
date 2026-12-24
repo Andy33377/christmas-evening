@@ -309,3 +309,35 @@ model DeliveryAttempt {
   createdAt DateTime      @default(now()) @db.Timestamptz(3)
   message   OutboxMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
 }
+
+/// Игрок прогулки: ник и персонаж он выбирает сам перед входом в зал
+model Player {
+  telegramId BigInt        @id
+  nick       String
+  /// Ник в нижнем регистре: одинаковых быть не может
+  nickKey    String        @unique
+  hero       String
+  /// Сумма всех наград из PlayerAward
+  xp         Int           @default(0)
+  /// Организатор закрыл человеку игру и общую прогулку
+  blocked    Boolean       @default(false)
+  createdAt  DateTime      @default(now()) @db.Timestamptz(3)
+  /// Когда изменился опыт: при равном опыте выше тот, кто набрал его раньше
+  xpAt       DateTime      @default(now()) @db.Timestamptz(3)
+  awards     PlayerAward[]
+
+  @@index([xp])
+}
+
+/// За что начислен опыт. Ключ один раз на человека, поэтому дважды награду не получить
+model PlayerAward {
+  id         Int      @id @default(autoincrement())
+  telegramId BigInt
+  key        String
+  xp         Int
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  player     Player   @relation(fields: [telegramId], references: [telegramId], onDelete: Cascade)
+
+  @@unique([telegramId, key])
+  @@index([createdAt])
+}

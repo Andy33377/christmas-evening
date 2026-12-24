@@ -8,7 +8,7 @@ import type { getAdminOverview } from "@/lib/booking/admin";
 import { api, Unauthorized } from "./api";
 
 export type Overview = Awaited<ReturnType<typeof getAdminOverview>> & { role: "VIEWER" | "ADMIN" | "SUPERADMIN" };
-export type SectionId = "overview" | "guests" | "seating" | "friend" | "comms" | "announcements" | "export" | "settings";
+export type SectionId = "overview" | "guests" | "seating" | "friend" | "comms" | "game" | "announcements" | "export" | "settings";
 
 type Ctx = {
   overview: Overview;

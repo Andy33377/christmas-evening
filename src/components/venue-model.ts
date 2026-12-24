@@ -57,6 +57,8 @@ export function glowTexture() {
 
 /** Время для мерцания огоньков, с */
 export const twinkle = { value: 0 };
+/** Праздничные огоньки на ёлках: 0 — тёплые, как всегда, 1 — цветные и бегут по ёлке */
+export const party = { value: 0 };
 
 /** Листья, ткань, балдахин — тонкие поверхности: их видно с обеих сторон. Стены — только изнутри. */
 const THIN = /^(DECOR|TOP|DETAILS|FOLIAGE|CLOTH|SNOW)/;
@@ -146,16 +148,26 @@ if (wn.y < .6) {
   diffuseColor.rgb *= lift * mix(1., s.b, ${f(cavity)}) + gloss;
 }`;
 
+/** Стволы ёлок на сцене: огоньки не дальше метра от них — на ёлке (места — CONFIG["trees"] в build_venue.py) */
+const PARTY = `
+vec3 lamp = (modelMatrix * vec4(position, 1.)).xyz;
+float gala = party * step(min(distance(lamp.xz, vec2(-2.05, -6.25)), min(distance(lamp.xz, vec2(1.85, -6.3)), distance(lamp.xz, vec2(2.95, -6.15)))), 1.);
+tint = mix(vec3(1.), 1.9 * pow(.5 + .5 * cos(6.283 * (vec3(0., .33, .67) + floor(phase * 1.6) * .2 + .05 * time)), vec3(1.6)), gala);
+glow = mix(glow, .25 + .95 * pow(.5 + .5 * sin(time * 3.2 - lamp.y * 5. + phase * .6), 2.), gala);
+`;
+
 /** Заменить материалы экспорта на «цвет как есть»; точки превратить в огоньки. special — фактура для своих предметов. */
 export function flatten(root: THREE.Object3D, tiles: Tiles, special?: (m: THREE.Material, name: string) => boolean): THREE.MeshBasicMaterial[] {
   const made: THREE.MeshBasicMaterial[] = [];
   const points = new THREE.PointsMaterial({ map: glowTexture(), size: 0.085, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffdf9e, toneMapped: false });
   points.onBeforeCompile = (sh) => {
     sh.uniforms.time = twinkle;
+    sh.uniforms.party = party;
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nuniform float time;\nvarying float glow;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nfloat phase = fract(sin(dot(position, vec3(12.99, 78.23, 37.72))) * 43758.5) * 6.283;\nglow = .84 + .16 * sin(time * (1.1 + phase * .35) + phase);");
-    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float glow;").replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.a *= glow;");
+      .replace("#include <common>", "#include <common>\nuniform float time, party;\nvarying float glow;\nvarying vec3 tint;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nfloat phase = fract(sin(dot(position, vec3(12.99, 78.23, 37.72))) * 43758.5) * 6.283;\nglow = .84 + .16 * sin(time * (1.1 + phase * .35) + phase);\n" + PARTY)
+      .replace("gl_PointSize = size;", "gl_PointSize = size * (1. + 1.5 * gala);");
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float glow;\nvarying vec3 tint;").replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= tint;\ndiffuseColor.a *= glow;");
   };
   const stray: THREE.Object3D[] = [];
   root.traverse((o) => {

@@ -1,9 +1,10 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import pg from "pg";
 import { E2E } from "./env";
 import { SEATS, TABLES } from "../src/lib/hall-layout";
 import { signInitData } from "../src/lib/telegram/init-data";
 import { webhookSecret } from "../src/lib/telegram/bot-api";
+import { WALK_START } from "../src/lib/walk";
 import type { APIRequestContext } from "@playwright/test";
 
 type State = "WAITING" | "OPEN" | "CLOSED";
@@ -19,7 +20,7 @@ export async function sql(query: string, params: unknown[] = []) {
 }
 
 export async function resetDb(state: State = "OPEN") {
-  await sql(`TRUNCATE "Booking","User","Admin","AdminInvite","AuditLog","EventSettings","Seat","LoginRequest","Participant","SecretFriendRound","Announcement","MessageTemplate","TithePayment","Purchase" RESTART IDENTITY CASCADE`);
+  await sql(`TRUNCATE "Booking","User","Admin","AdminInvite","AuditLog","EventSettings","Seat","LoginRequest","Participant","SecretFriendRound","Announcement","MessageTemplate","TithePayment","Purchase","Player" RESTART IDENTITY CASCADE`);
   const values = SEATS.map((s, i) => `($${i * 3 + 1},$${i * 3 + 2},$${i * 3 + 3})`).join(",");
   await sql(
     `INSERT INTO "Seat"("id","tableNumber","seatNumber") VALUES ${values}`,
@@ -115,4 +116,43 @@ export async function reserve(page: Page, first = "Андрей", last = "Нов
   await page.getByLabel("Имя").fill(first);
   await page.getByLabel("Фамилия").fill(last);
   await page.getByRole("button", { name: "Подтвердить" }).click();
+}
+
+/** «Войти в зал» → меню: кем идём, ник → «Войти». Ник подставлен из Telegram, менять его не обязательно. */
+export async function enterHall(page: Page, who: "Парень" | "Девушка" | null = "Парень", nick?: string) {
+  await page.getByRole("button", { name: "Войти в зал" }).click();
+  const menu = page.getByRole("dialog", { name: "Вход в зал" });
+  if (who) await menu.getByRole("radio", { name: who }).click();
+  if (nick) await menu.getByLabel("Ваш ник").fill(nick);
+  await menu.getByRole("button", { name: "Войти", exact: true }).click();
+  await menu.waitFor({ state: "detached", timeout: 60_000 }); // без видеокарты зал готовится долго
+}
+
+/** Держать клавиши, пока не появится нужное. */
+export async function holdUntil(page: Page, keys: string[], seen: Locator, timeout = 40_000) {
+  for (const k of keys) await page.keyboard.down(k);
+  await seen.waitFor({ timeout }).finally(async () => {
+    for (const k of keys) await page.keyboard.up(k);
+  });
+}
+
+/** Держать клавиши столько кадров: без видеокарты за секунду их бывает и семь, и два, а шаг человека считается по кадрам. */
+export async function holdFrames(page: Page, keys: string[], frames: number) {
+  for (const k of keys) await page.keyboard.down(k);
+  await page.evaluate((n) => new Promise<void>((done) => {
+    let left = n;
+    requestAnimationFrame(function next() {
+      if (left--) requestAnimationFrame(next);
+      else done();
+    });
+  }), frames);
+  for (const k of keys) await page.keyboard.up(k);
+}
+
+/** Прогулка начнётся в другом месте зала: дойти туда без видеокарты слишком долго. Вызывать до открытия приложения. */
+export async function startAt(page: Page, x: number, z: number) {
+  await page.route("**/_next/static/chunks/*.js", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replaceAll(`{x:${WALK_START.x},z:${WALK_START.z}}`, `{x:${x},z:${z}}`) });
+  });
 }

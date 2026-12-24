@@ -156,10 +156,15 @@ export const turn = (view: { yaw: number; pitch: number }, dx: number, dy: numbe
   pitch: Math.min(limit, Math.max(-limit, view.pitch - dy * TURN)),
 });
 
-const facing = (thing: Spot, reach: number) => (at: Spot, yaw: number): boolean => {
+/** Как далеко вещь и смотрит ли на неё человек: 1 — прямо, 0 — боком */
+export function sight(thing: Spot, at: Spot, yaw: number): { far: number; ahead: number } {
   const [dx, dz] = [thing.x - at.x, thing.z - at.z];
-  const d = Math.hypot(dx, dz);
-  return d < reach && (-dx * Math.sin(yaw) - dz * Math.cos(yaw)) / d > 0.6;
+  const far = Math.hypot(dx, dz);
+  return { far, ahead: (-dx * Math.sin(yaw) - dz * Math.cos(yaw)) / far };
+}
+const facing = (thing: Spot, reach: number) => (at: Spot, yaw: number): boolean => {
+  const { far, ahead } = sight(thing, at, yaw);
+  return far < reach && ahead > 0.6;
 };
 /** Человек стоит у выключателей и смотрит в их сторону */
 export const atSwitches = facing(SWITCHES, 1.7);
@@ -174,12 +179,10 @@ export function chairAhead(at: Spot, yaw: number, vacant: (id: string) => boolea
   let best: Chair | null = null;
   let least = Infinity;
   for (const c of CHAIRS) {
-    const [dx, dz] = [c.x - at.x, c.z - at.z];
-    const d = Math.hypot(dx, dz);
-    const facing = (-dx * Math.sin(yaw) - dz * Math.cos(yaw)) / d;
-    const score = d * (2 - facing);
+    const { far, ahead } = sight(c, at, yaw);
+    const score = far * (2 - ahead);
     // вплотную хватает и стула сбоку, издалека на него надо смотреть
-    if (d > 1.2 || facing < (d < 0.85 ? -0.1 : 0.55) || score >= least || !vacant(c.id)) continue;
+    if (far > 1.2 || ahead < (far < 0.85 ? -0.1 : 0.55) || score >= least || !vacant(c.id)) continue;
     best = c;
     least = score;
   }
