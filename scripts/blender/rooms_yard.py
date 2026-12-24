@@ -477,12 +477,12 @@ footprints([(-33, -31.5), (-18, -31.1), (-2, -31.6), (14, -31.2)], G + 0.006, 0.
 # столбы, фонари, провода
 PX = [(-41.0, True), (-17.4, True), (6.4, True), (29.5, True)]
 for x, on in PX:
-    pole(x, ZK + 0.45, G, 8.2, (0, -1.9), 2300)
+    pole(x, ZK + 0.45, G, 8.2, (0, -1.9), 3300)
 for (xa, _), (xb, _) in zip([(-64, 0)] + PX, PX + [(52, 0)]):
     for y, dz in ((8.02, -0.57), (8.02, 0), (8.02, 0.57), (7.4, -0.42), (7.4, 0.42)):
         cable((xa + 0.05, G + y, ZK + 0.45 + dz), (xb + 0.05, G + y, ZK + 0.45 + dz), 0.55 + 0.1 * dz)
 cable((6.4, G + 7.3, ZK + 0.45), (1.0, 5.6, Z_FRONT - 0.1), 0.5)  # ввод к церкви
-light("POINT", "gate_lamp", P(-12.9, 3.4, -18.6), 60, 0xffcf96, shadow_soft_size=0.25)
+light("POINT", "gate_lamp", P(-12.9, 3.4, -18.6), 95, 0xffcf96, shadow_soft_size=0.25)
 # машины у обочины
 for x, z, c_, kind, yaw in ((-26.5, ZK + 2.05, 0x7d1f22, "sedan", 0.02), (10.6, ZK + 2.1, 0x2d4a66, "hatch", math.pi - 0.03), (-24.4, ZR - 1.95, 0xb9bdc0, "van", math.pi + 0.02), (4.6, ZR - 1.9, 0x3a5540, "sedan", 0.0)):
     with place(x, G, z, yaw):
@@ -539,9 +539,9 @@ def home(x, w, d, h, rise, wall_m, roof_m, wins, door_u=None, frame_m=None, set_
 
 
 
-home(-34.5, 9.0, 7.5, 2.75, 2.3, wall_c, slate, ((-2.6, True, 1.2), (0.6, True, 1.2)), 2.9, seed=2, shutters=mat("shutter_green", 0x3f5f4c))
-home(-19.0, 10.5, 8.0, 3.0, 2.6, wall_a, old_roof, ((-3.4, True, 1.6), (-0.6, False, 1.2), (3.4, True, 1.6)), 1.5, seed=3, garland_=True)
-home(-4.5, 8.5, 7.0, 2.7, 2.2, wall_b, slate, ((-2.4, True, 1.3), (2.6, True, 1.3)), 0.2, seed=4, set_back=4.4, shutters=C.white)
+home(-34.5, 9.0, 7.5, 2.75, 2.3, wall_c, slate, ((-2.6, True, 1.2), (0.6, True, 1.2)), 2.9, seed=2, shutters=mat("shutter_green", 0x3f5f4c), garland_=True)
+home(-19.0, 10.5, 8.0, 3.0, 2.6, wall_a, old_roof, ((-3.4, True, 1.6), (-0.6, True, 1.2), (3.4, True, 1.6)), 1.5, seed=3, garland_=True)
+home(-4.5, 8.5, 7.0, 2.7, 2.2, wall_b, slate, ((-2.4, True, 1.3), (2.6, True, 1.3)), 0.2, seed=4, set_back=4.4, shutters=C.white, garland_=True)
 home(10.5, 11.0, 8.5, 5.4, 2.4, wall_d, old_roof, ((-3.6, True, 1.7), (0.0, True, 1.3), (3.6, False, 1.7)), None, C.dark, seed=5, set_back=5.0)
 for u, on in ((-3.6, True), (0, False), (3.6, True)):  # второй этаж
     with place(10.5 + u, 3.2, ZF - 5.0):
@@ -618,12 +618,9 @@ picket_fence(-60.0, -34.4, Z_GATE, G, planks_c, 1.45, 0.17, face=-1, wavy=0.07, 
 picket_fence(13.7, 40.0, Z_GATE, G, planks_a, 1.4, 0.17, face=-1, m2=planks_c)
 far_home(-42.5, -12.6, 10, 7.5, 2.9, 2.3, wall_c, old_roof, math.pi, (1, 1, 0), G, FAR, 11)
 far_home(27.5, -12.4, 9.5, 7.5, 2.9, 2.3, wall_b, slate, math.pi, (1, 0, 1), G, FAR, 12)
-# второй ряд домов и посадка у горизонта
+# второй ряд домов; дальше город, его рисует приложение (venue-city.ts)
 for x, z, w_, lit, m, r_, sd in ((-46, -47, 9, (1, 0), wall_a, slate, 13), (-27, -49, 10, (0, 1, 1), wall_b, old_roof, 14), (-12.5, -50, 9, (1, 1), wall_c, slate, 15), (2.5, -51, 9.5, (1, 0, 1), wall_a, old_roof, 16), (20, -52, 10, (0, 1), wall_b, slate, 17), (35, -47, 9, (1, 1), wall_c, old_roof, 18)):
     far_home(x, z, w_, 7, 2.9, 2.3, m, r_, 0.0, lit, G, FAR, sd)
-thicket(-66, 46, -61, G, 6.5, 3)
-thicket(-62, -16, -66, G, 6.0, 5, "z")
-thicket(-62, -16, 46, G, 6.0, 6, "z")
 # украшено к празднику: гирлянды через дорогу, снежинки на столбах
 for x, x2, sd in ((-41.0, -41.0, 1), (-17.4, -20.2, 2), (6.4, 6.4, 3)):
     cyl(x2, ZR - 0.5, G, G + 6.3, 0.09, mat("concrete", 0x85837d), 0.065, 8)
@@ -633,7 +630,31 @@ for x, x2, sd in ((-41.0, -41.0, 1), (-17.4, -20.2, 2), (6.4, 6.4, 3)):
     snowflake(x, G + 4.6, ZK - 0.12, 0.42, math.pi / 2)
     pipe([(x, G + 4.6, ZK + 0.35), (x, G + 4.6, ZK - 0.12)], 0.02, C.steel, 5)
 well(17.0, -19.2, G, 0.0)
+# деревья и кусты вдоль улицы
+for x, z, h, sd in ((-24.6, -18.2, 7.2, 61), (-2.6, -18.3, 7.6, 62), (12.4, -18.4, 6.8, 63), (-31.0, -31.3, 7.4, 64), (-13.9, -31.2, 6.6, 65), (9.0, -31.3, 7.8, 66)):
+    bare(x, z, h, sd)
+    solid_at(x, z, 0.4, 0.4)
+    drift(x, z, 0.8, 0.2, G, seed=sd)
+for k, x in enumerate((-29.6, -28.4, 1.2, 2.5, 3.7, 9.6)):
+    bush(x, Z_GATE - 0.95, 0.7 + 0.12 * (k % 3), G, 70 + k)
+    solid_at(x, Z_GATE - 0.95, 0.8, 0.7)
+
+
+def park_lamp(x, z, face=0.0):
+    """Парковый фонарь: тонкий столб, шар в кованом кольце, шапка снега."""
+    cyl(x, z, G, G + 0.5, 0.075, iron, 0.055, 10)
+    cyl(x, z, G + 0.5, G + 2.95, 0.035, iron, 0.03, 8)
+    bulb((x, G + 3.12, z), 0.17, lamp_lit, 2)
+    cyl(x, z, G + 3.24, G + 3.3, 0.2, iron, 0.05, 12)
+    drift(x, z, 0.2, 0.09, G + 3.3, seed=2)
+    solid_at(x, z, 0.2, 0.2)
+    light("POINT", "park_lamp", P(x, G + 2.86, z), 42, 0xffc27a, shadow_soft_size=0.17)
+    WALK["spots"].append({"kind": "lamp", "x": x, "y": G + 3.12, "z": z, "yaw": 0.0})
+
+
+for x, z in ((-29.0, -20.9), (-7.4, -20.6), (13.6, -20.6), (-17.0, 9.6), (-16.9, -4.6)):
+    park_lamp(x, z)
 notice_board(-20.6, Z_GATE - 0.55, G, math.pi)
 
 light("SUN", "dusk", P(-20, 30, -10), 0.7, 0x9db8e8, P(-10, 0, 5), angle=0.6)
-finish("yard", 2048, 1.22, world=(0.105, 0.14, 0.225), rays=0.8, split=lambda p: p.y > 12.7, tints=TINTS)
+finish("yard", 2048, 1.28, world=(0.115, 0.15, 0.235), rays=0.8, split=lambda p: p.y > 12.7, tints=TINTS)

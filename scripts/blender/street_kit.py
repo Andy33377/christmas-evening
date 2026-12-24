@@ -503,7 +503,7 @@ def snowman(x, z, y, yaw=0.0):
     """Снеговик лицом в +z."""
     with place(x, y, z, yaw):
         for h, r in ((0.36, 0.44), (0.98, 0.32), (1.45, 0.215)):
-            sheet_up(16, 10, lambda i, j, h=h, r=r: (r * math.sin(j * math.pi) * math.cos(i * 6.2832) * (1 + 0.02 * wave(i * 9, j * 7)), h + 0.92 * r * math.cos(j * math.pi), r * math.sin(j * math.pi) * math.sin(i * 6.2832)))
+            bulb((0, h, 0), r, lump, 3)
         o = put(tube("DECOR", "carrot", [P(0, 1.45, 0.19), P(0.01, 1.44, 0.42)], lambda t: 0.032 * (1 - t) + 0.004, 7, mat("carrot", 0xd9702a)))
         for a, b in ((-0.08, 1.53), (0.08, 1.53)):
             bulb((a, b, 0.19), 0.022, C.black)
@@ -773,18 +773,3 @@ def far_home(x, z, w, d, h, rise, m, roof_m, yaw=0.0, lit=(1, 0, 1), y=0.0, far=
             with place(-w / 2 + w * (k + 0.5) / len(lit), 1.05, 0):
                 lit_window(1.2, 1.25, bool(on), rows=1)
 
-
-def thicket(x0, x1, z, y, h=5.0, seed=1, along="x"):
-    """Роща у горизонта: два ряда крон в дымке вместо пустого поля. Цвет готовый, свет на них не считается."""
-    q = random.Random(seed)
-    ln = abs(x1 - x0)
-    n = round(ln / 0.4)
-    for m, dz, s in ((mat("thicket_far", 0x8583a0, emit=0.62), 0.0, 1.0), (mat("thicket_near", 0x5f6484, emit=0.5), 2.0, 0.72)):
-        crowns, at = [], 0.0
-        while at < ln:
-            r = q.uniform(1.1, 2.3)
-            crowns.append((at, r, h * s * q.uniform(0.42, 0.8)))
-            at += r * q.uniform(0.75, 1.3)
-        tops = [max([0.3 * h * s] + [c + 1.5 * math.sqrt(max(0.0, r * r - (k * ln / n - a) ** 2)) for a, r, c in crowns]) * q.uniform(0.94, 1.05) for k in range(n + 1)]
-        w = z + (dz if z < 0 else -dz)
-        put(grid("DECOR", "thicket", n, 2, lambda i, j: P(x0 + (x1 - x0) * i, y + tops[round(i * n)] * j, w) if along == "x" else P(w, y + tops[round(i * n)] * j, x0 + (x1 - x0) * i), m))

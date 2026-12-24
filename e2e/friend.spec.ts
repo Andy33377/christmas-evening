@@ -198,6 +198,13 @@ test("по залу можно пройтись и вернуться", async ({
   await page.keyboard.press("Space");
   await expect(page.getByRole("button", { name: "Встать" })).toHaveCount(0, { timeout: 10_000 });
   expect(await sql(`SELECT 1 FROM "Booking"`)).toHaveLength(0);
+  // стул можно взять в руки и поставить
+  const put = page.getByRole("button", { name: "Поставить стул" });
+  await page.getByRole("button", { name: "Взять стул" }).click({ timeout: 10_000 });
+  await expect(put).toBeVisible({ timeout: 10_000 });
+  expect(await crossed(page)).toEqual([]);
+  await put.click();
+  await expect(put).toHaveCount(0, { timeout: 10_000 });
   // круг действий: всё помещается на любом телефоне
   const actions = page.getByRole("button", { name: "Действия", exact: true });
   const wheel = page.getByRole("dialog", { name: "Действия" });

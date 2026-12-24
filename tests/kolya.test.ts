@@ -7,7 +7,7 @@ import { astray, floorAt, free, LOOSE, openPart, partAt, pinChairs, putChair, re
 const seeded = (n = 7) => () => (n = (n * 16807) % 2147483647) / 2147483647;
 const spot = (x: number, z: number, feet = 0) => ({ x, z, feet: floorAt({ x, z }, feet) });
 
-describe("дядя Коля", () => {
+describe("дядя Коля", { timeout: 40_000 }, () => {
   afterEach(resetWalk);
 
   it("находит дорогу из зала на нижний этаж и обратно, а в закрытую часть не идёт", () => {

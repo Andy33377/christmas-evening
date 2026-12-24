@@ -177,7 +177,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
     const pace = createPace(Math.min(window.devicePixelRatio || 1, 2.5));
     let dpr = pace.dpr;
 
-    const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 140);
+    const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 260);
     const controls = new OrbitControls(camera, canvas);
     controls.enableDamping = true;
     controls.dampingFactor = 0.09;

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { PLANS } from "@/lib/rooms";
+import { createCity } from "./venue-city";
 import { glowTexture, twinkle } from "./venue-model";
 
 /**
@@ -26,6 +27,7 @@ void main() {
   vec3 c = mix(vec3(.62, .55, .55), vec3(.2, .29, .45), smoothstep(0., .28, up));
   c = mix(c, vec3(.06, .1, .2), smoothstep(.2, .95, up));
   c += vec3(.5, .24, .08) * exp(-up * 9.) * smoothstep(.1, 1., -d.x);
+  c += vec3(.16, .09, .05) * exp(-up * 8.); // зарево города
   float cloud = sin(d.x * 5. + d.z * 3. + sin(d.z * 7.) * .8) * sin(d.z * 4. - d.x * 2.);
   c += vec3(.05, .05, .06) * smoothstep(.1, .9, cloud) * (1. - up);
   // первые звёзды и одна большая, рождественская, над церковью
@@ -97,7 +99,7 @@ function createLamps(): THREE.Points {
   const at = spots("lamp").flatMap((s) => [s.x, s.y + 0.02, s.z]);
   const lamps = new THREE.Points(
     new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(at, 3)),
-    new THREE.PointsMaterial({ map: glowTexture(), size: 2.6, transparent: true, opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffc27a, toneMapped: false }),
+    new THREE.PointsMaterial({ map: glowTexture(), size: 2.6, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffc27a, toneMapped: false }),
   );
   lamps.renderOrder = 2;
   return lamps;
@@ -178,7 +180,7 @@ const CRUISE = 7.5;
 /** Двор с улицей: группа для сцены и шаг. who — все, кто сейчас стоит на улице: машина их пропускает */
 export function createYardLife(cars: THREE.Mesh[]) {
   const group = new THREE.Group();
-  group.add(createSky(), createLamps(), createSmoke());
+  group.add(createSky(), createCity(), createLamps(), createSmoke());
   const lanes: Lane[] = cars.map((mesh, i) => {
     const root = new THREE.Group();
     const dir = i ? -1 : 1;
