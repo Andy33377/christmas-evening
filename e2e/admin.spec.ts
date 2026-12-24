@@ -201,7 +201,7 @@ test("рассадка: время открытия назначается и о
 
 test("пост в группу уходит только по нажатию администратора", async ({ page }) => {
   await login(page, "Объявления");
-  await expect(page.getByLabel("Сообщение для группы")).toHaveValue(/Рассадку откроем в пятницу, 25 декабря, в 17:00/);
+  await expect(page.getByLabel("Сообщение для группы")).toHaveValue(/Рассадка открыта!/);
   await sql(`UPDATE "EventSettings" SET "groupChatId"=-100777, "groupTitle"='Молодёжь'`);
   await page.reload();
   await openTab(page, "Объявления");

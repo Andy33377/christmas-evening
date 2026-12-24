@@ -18,6 +18,8 @@ model User {
   telegramId BigInt   @unique
   firstName  String
   lastName   String
+  /// Ник без @, как его сообщил Telegram; null — ника нет
+  username   String?
   createdAt  DateTime @default(now()) @db.Timestamptz(3)
   booking    Booking?
 }

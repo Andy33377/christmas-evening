@@ -17,7 +17,7 @@ export async function POST(req: NextRequest) {
   if (membership === "unavailable") return fail(503, "membership_unavailable");
   if (membership === "preview") return fail(403, "preview");
 
-  const result = await bookSeat({ telegramId: user.id, ...parsed.data });
+  const result = await bookSeat({ telegramId: user.id, username: user.username, ...parsed.data });
   if (result.ok) return json(result);
   const status = { not_open: 409, already_booked: 409, taken: 409, reserved: 409, unknown_seat: 404 }[result.error];
   return fail(status, result.error);

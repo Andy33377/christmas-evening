@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openMiniApp, openSeating, openTab, pickSeat, resetDb, sql, tma, viewBoxWidth } from "./helpers";
+import { openMiniApp, openSeating, openTab, pickSeat, reserve, resetDb, sql, tma, viewBoxWidth } from "./helpers";
 
 const ME = 301;
 
@@ -9,9 +9,13 @@ test("бронирование места и сохранение после п�
   await openSeating(page, ME, { first: "Андрей", last: "Новиков" });
   await pickSeat(page, "T06-S02");
   await expect(page.getByText("Стол 6 · Место 2")).toBeVisible();
-  await expect(page.getByLabel("Имя")).toHaveValue("Андрей");
-
-  await page.getByRole("button", { name: "Занять это место" }).click();
+  // сначала «Зарезервировать», потом анкета; пустую отправить нельзя
+  await expect(page.getByLabel("Имя")).toHaveCount(0);
+  await page.getByRole("button", { name: "Зарезервировать" }).click();
+  await expect(page.getByRole("button", { name: "Подтвердить" })).toBeDisabled();
+  await page.getByLabel("Имя").fill("Андрей");
+  await page.getByLabel("Фамилия").fill("Новиков");
+  await page.getByRole("button", { name: "Подтвердить" }).click();
   await expect(page.getByText("Ваше место")).toBeVisible();
   await expect(page.getByText("Стол 6 · Место 2")).toBeVisible();
 
@@ -27,21 +31,25 @@ test("бронирование места и сохранение после п�
 test("пока человек вводил имя, место заняли — понятное сообщение", async ({ page, request }) => {
   await openSeating(page, ME);
   await pickSeat(page, "T03-S05");
-  await expect(page.getByRole("button", { name: "Занять это место" })).toBeVisible();
+  await page.getByRole("button", { name: "Зарезервировать" }).click();
+  await page.getByLabel("Имя").fill("Андрей");
+  await page.getByLabel("Фамилия").fill("Новиков");
 
   const other = await request.post("/api/bookings", { headers: tma(302), data: { seatId: "T03-S05", firstName: "Другой", lastName: "Человек" } });
   expect(other.ok()).toBe(true);
 
-  await page.getByRole("button", { name: "Занять это место" }).click();
+  await page.getByRole("button", { name: "Подтвердить" }).click();
   await expect(page.getByText("Это место уже занято. Пожалуйста, выберите другое.")).toBeVisible();
   await expect(page.getByText("Ваше место")).toHaveCount(0);
 });
 
-test("двойное нажатие «Занять это место» создаёт одну бронь", async ({ page }) => {
+test("двойное нажатие «Подтвердить» создаёт одну бронь", async ({ page }) => {
   await openSeating(page, ME);
   await pickSeat(page, "T04-S04");
-  const button = page.getByRole("button", { name: "Занять это место" });
-  await button.dblclick();
+  await page.getByRole("button", { name: "Зарезервировать" }).dblclick();
+  await page.getByLabel("Имя").fill("Андрей");
+  await page.getByLabel("Фамилия").fill("Новиков");
+  await page.getByRole("button", { name: "Подтвердить" }).dblclick();
   await expect(page.getByText("Ваше место")).toBeVisible();
   expect(await sql(`SELECT count(*)::int AS n FROM "Booking"`)).toEqual([{ n: 1 }]);
 });
@@ -50,13 +58,15 @@ test("одно место на человека: отменил бронь — �
   page.on("dialog", (d) => d.accept());
   await openSeating(page, ME);
   await pickSeat(page, "T04-S04");
-  await page.getByRole("button", { name: "Занять это место" }).click();
+  await reserve(page);
   await expect(page.getByText("Ваше место")).toBeVisible();
-  await page.getByRole("button", { name: "Отменить бронь и выбрать другое место" }).click();
-  await expect(page.getByText("Бронь отменена. Выберите другое место.")).toBeVisible();
+  await page.getByRole("button", { name: "Отказаться и выбрать другое место" }).click();
+  await expect(page.getByText("Вы отказались от места. Выберите другое.")).toBeVisible();
   await expect(page.getByText("Ваше место")).toHaveCount(0);
   await pickSeat(page, "T05-S02");
-  await page.getByRole("button", { name: "Занять это место" }).click();
+  await page.getByRole("button", { name: "Зарезервировать" }).click();
+  await expect(page.getByLabel("Фамилия")).toHaveValue("Новиков"); // второй раз писать не нужно
+  await page.getByRole("button", { name: "Подтвердить" }).click();
   await expect(page.getByText("Ваше место")).toBeVisible();
   await expect(page.getByText("Стол 5 · Место 2")).toBeVisible();
   expect(await sql(`SELECT "seatId" FROM "Booking"`)).toEqual([{ seatId: "T05-S02" }]);
@@ -68,9 +78,9 @@ test("рассадка открывается сама в назначенное
   await openSeating(page, ME);
   await expect(page.getByText(/Бронирование откроется: .*25 декабря, 17:00/)).toBeVisible();
   await pickSeat(page, "T01-S01");
-  await expect(page.getByRole("button", { name: "Занять это место" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Зарезервировать" })).toHaveCount(0);
   await sql(`UPDATE "EventSettings" SET "opensAt"=now()`);
-  await expect(page.getByRole("button", { name: "Занять это место" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("button", { name: "Зарезервировать" })).toBeVisible({ timeout: 10_000 });
 });
 
 test("кнопка под постом в группе открывает сразу «Тайного друга»", async ({ page }) => {
@@ -87,7 +97,7 @@ test("до открытия рассадки выбрать место нель�
   await expect(page.getByText("Бронирование ещё не открыто")).toBeVisible();
   await pickSeat(page, "T01-S01");
   await expect(page.getByText("Занять место можно будет, когда организатор откроет рассадку.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Занять это место" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Зарезервировать" })).toHaveCount(0);
 });
 
 test("после закрытия видна схема и своё место, новых броней нет", async ({ page, request }) => {
@@ -127,19 +137,42 @@ test("восстановление после временной потери с
   await expect(page.getByText("Нет соединения — статусы мест могут быть неактуальны")).toHaveCount(0);
 });
 
-test("нажатие на занятый стул показывает, кто там сидит", async ({ page, request }) => {
-  await request.post("/api/bookings", { headers: tma(306), data: { seatId: "T05-S04", firstName: "Анна", lastName: "Иванова" } });
+test("нажатие на занятый стул показывает, кто его зарезервировал, и открывает переписку", async ({ page, request }) => {
+  await request.post("/api/bookings", { headers: tma(306, "Anna_Test"), data: { seatId: "T05-S04", firstName: "Анна", lastName: "Иванова" } });
   await openSeating(page, ME);
   await pickSeat(page, "T05-S04");
-  await expect(page.getByText("Стол 5 · Место 4 — занято")).toBeVisible();
+  await expect(page.getByText("Стол 5 · Место 4 — уже зарезервировано")).toBeVisible();
 
   // организатор разрешил показывать имена
   await sql(`UPDATE "EventSettings" SET "showNames"=true`);
   await page.reload();
   await openTab(page, "Рассадка");
   await pickSeat(page, "T05-S04");
-  await expect(page.getByText("Стол 5 · Место 4 — Анна Иванова")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Занять это место" })).toHaveCount(0);
+  const card = page.getByRole("region", { name: "Кто занял место" });
+  await expect(card).toContainText("Стол 5 · Место 4 · зарезервировано");
+  await expect(card).toContainText("Анна Иванова");
+  await page.evaluate(() => (window.open = (url) => (((window as unknown as { __url: string }).__url = String(url)), null)));
+  await card.getByRole("button", { name: "Написать в Telegram" }).click();
+  const url = new URL(await page.evaluate(() => (window as unknown as { __url: string }).__url));
+  expect(url.origin + url.pathname).toBe("https://t.me/Anna_Test");
+  expect(url.searchParams.get("text")).toContain("стол 5, место 4");
+  await expect(page.getByRole("button", { name: "Зарезервировать" })).toHaveCount(0);
+});
+
+test("своё место уже есть: видно соседа, карточку можно закрыть; без ника написать нельзя", async ({ page, request }) => {
+  await sql(`UPDATE "EventSettings" SET "showNames"=true`);
+  await request.post("/api/bookings", { headers: tma(306), data: { seatId: "T05-S04", firstName: "Анна", lastName: "Иванова" } });
+  await request.post("/api/bookings", { headers: tma(ME), data: { seatId: "T05-S02", firstName: "Андрей", lastName: "Новиков" } });
+  await openSeating(page, ME);
+  await expect(page.getByText("У вас нет ника в Telegram")).toBeVisible();
+  await pickSeat(page, "T05-S04");
+  const card = page.getByRole("region", { name: "Кто занял место" });
+  await expect(card).toContainText("Анна Иванова");
+  await expect(card).toContainText("написать отсюда нельзя");
+  await expect(card.getByRole("button", { name: "Написать в Telegram" })).toHaveCount(0);
+  await card.getByRole("button", { name: "Закрыть" }).click();
+  await expect(card).toHaveCount(0);
+  await expect(page.getByText("Ваше место")).toBeVisible();
 });
 
 test("на главной есть ссылка на карту", async ({ page }) => {

@@ -5,7 +5,7 @@ import { isKnownSeatId, SEATS, TOTAL_SEATS } from "@/lib/hall-layout";
 const SEAT_IDS = SEATS.map((s) => s.id);
 import { audit, effectiveState, isUniqueViolation, lockSeats, readState, upcoming, type SeatError } from "./common";
 
-export type BookInput = { telegramId: number; firstName: string; lastName: string; seatId: string };
+export type BookInput = { telegramId: number; firstName: string; lastName: string; username?: string; seatId: string };
 export type BookError = SeatError | "not_open" | "already_booked";
 export type BookResult = { ok: true; seatId: string } | { ok: false; error: BookError };
 
@@ -41,7 +41,7 @@ export async function bookSeat(input: BookInput): Promise<BookResult> {
       if (await tx.booking.findUnique({ where: { seatId: input.seatId } })) return { ok: false, error: "taken" };
 
       // имя обновляем только при фактическом бронировании
-      await tx.user.update({ where: { id: user.id }, data: { firstName: input.firstName, lastName: input.lastName } });
+      await tx.user.update({ where: { id: user.id }, data: { firstName: input.firstName, lastName: input.lastName, username: input.username ?? null } });
       await tx.booking.create({ data: { userId: user.id, seatId: input.seatId } });
       return { ok: true, seatId: input.seatId };
     });
@@ -70,14 +70,24 @@ export async function cancelOwnBooking(telegramId: number): Promise<{ ok: true }
   });
 }
 
+/** Человек сменил ник в Telegram — ссылка «Написать» на его месте ведёт на новый. Пишет в базу, только если ник другой. */
+export async function syncUsername(telegramId: number, username?: string) {
+  await prisma.user.updateMany({
+    where: { telegramId: BigInt(telegramId), booking: { isNot: null }, ...(username ? { OR: [{ username: null }, { username: { not: username } }] } : { username: { not: null } }) },
+    data: { username: username ?? null },
+  });
+}
+
 export type PublicSeatStatus = "free" | "taken" | "reserved" | "mine";
 
 export type PublicSeatMap = {
   state: BookingState;
   /** когда рассадка откроется сама; null — время не назначено или уже прошло */
   opensAt: string | null;
-  /** name — только у занятых чужих мест и только для подтверждённых участников канала */
-  seats: { id: string; status: PublicSeatStatus; name?: string }[];
+  /** организатор разрешил гостям видеть, кто где сидит, и писать друг другу */
+  names: boolean;
+  /** name и username — только у занятых чужих мест и только при names */
+  seats: { id: string; status: PublicSeatStatus; name?: string; username?: string }[];
   counts: { total: number; free: number; taken: number; reserved: number };
   myBooking: null | {
     seatId: string;
@@ -85,12 +95,13 @@ export type PublicSeatMap = {
     seatNumber: number;
     firstName: string;
     lastName: string;
+    username: string | null;
     createdAt: string;
   };
 };
 
 /**
- * Карта мест для участника. Имена на занятых местах отдаются, только если смотрит участник канала
+ * Карта мест для участника. Имя и ник на занятом месте отдаются, только если у смотрящего есть доступ к рассадке
  * (withNames) и организатор включил их показ (EventSettings.showNames, по умолчанию выключено). Telegram ID и подписи резервов не отдаются никогда.
  */
 export async function getPublicSeatMap(telegramId: number, { withNames = false } = {}): Promise<PublicSeatMap> {
@@ -101,13 +112,13 @@ export async function getPublicSeatMap(telegramId: number, { withNames = false }
       select: {
         id: true,
         reserved: true,
-        booking: { select: { user: { select: { telegramId: true, firstName: true, lastName: true } } } },
+        booking: { select: { user: { select: { telegramId: true, firstName: true, lastName: true, username: true } } } },
       },
       orderBy: { id: "asc" },
     }),
     prisma.user.findUnique({
       where: { telegramId: BigInt(telegramId) },
-      select: { firstName: true, lastName: true, booking: { include: { seat: true } } },
+      select: { firstName: true, lastName: true, username: true, booking: { include: { seat: true } } },
     }),
   ]);
 
@@ -122,7 +133,8 @@ export async function getPublicSeatMap(telegramId: number, { withNames = false }
     else if (status === "reserved") counts.reserved++;
     else counts.taken++;
     if (status === "taken" && showNames) {
-      return { id: s.id, status, name: `${s.booking!.user.firstName} ${s.booking!.user.lastName}` };
+      const { firstName, lastName, username } = s.booking!.user;
+      return { id: s.id, status, name: `${firstName} ${lastName}`, ...(username && { username }) };
     }
     return { id: s.id, status };
   });
@@ -131,6 +143,7 @@ export async function getPublicSeatMap(telegramId: number, { withNames = false }
   return {
     state,
     opensAt: upcoming(settings),
+    names: showNames,
     seats: result,
     counts,
     myBooking: b
@@ -140,6 +153,7 @@ export async function getPublicSeatMap(telegramId: number, { withNames = false }
           seatNumber: b.seat.seatNumber,
           firstName: me!.firstName,
           lastName: me!.lastName,
+          username: me!.username,
           createdAt: b.createdAt.toISOString(),
         }
       : null,

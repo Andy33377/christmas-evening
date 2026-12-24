@@ -92,9 +92,9 @@ export function payInvoice(link: string): Promise<"paid" | "cancelled" | "failed
   });
 }
 
-/** Профиль в Telegram: внутри Mini App открывается поверх него, в браузере — в новой вкладке. */
-export function openProfile(username: string) {
-  const url = `https://t.me/${username}`;
+/** Переписка в Telegram: внутри Mini App открывается поверх него, в браузере — в новой вкладке. text — черновик, отправляет его сам человек. */
+export function openProfile(username: string, text?: string) {
+  const url = `https://t.me/${username}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
   const wa = getWebApp();
   if (wa?.initData && wa.openTelegramLink) wa.openTelegramLink(url);
   else window.open(url, "_blank", "noopener");

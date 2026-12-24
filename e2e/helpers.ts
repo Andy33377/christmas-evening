@@ -43,7 +43,7 @@ export function initData(
   return new URLSearchParams(params).toString();
 }
 
-export const tma = (userId: number) => ({ Authorization: `tma ${initData(userId)}` });
+export const tma = (userId: number, username = "") => ({ Authorization: `tma ${initData(userId, { username })}` });
 
 /** Вход админа на сайт без UI: создать запрос, подтвердить его в БД, забрать cookie. */
 export async function adminLogin(request: APIRequestContext, telegramId = E2E.adminId) {
@@ -107,4 +107,12 @@ export async function pickSeat(page: Page, seatId: string) {
   await expect.poll(() => viewBoxWidth(page)).toBeLessThan(600);
   await page.waitForTimeout(300); // окончание анимации приближения
   await tapHall(page, seat.x, seat.y);
+}
+
+/** Место уже выбрано: «Зарезервировать», имя с фамилией, «Подтвердить». */
+export async function reserve(page: Page, first = "Андрей", last = "Новиков") {
+  await page.getByRole("button", { name: "Зарезервировать" }).click();
+  await page.getByLabel("Имя").fill(first);
+  await page.getByLabel("Фамилия").fill(last);
+  await page.getByRole("button", { name: "Подтвердить" }).click();
 }

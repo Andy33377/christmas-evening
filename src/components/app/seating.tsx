@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { Eye, Footprints, RotateCcw, UserRound, Users, X } from "lucide-react";
+import { Eye, MessageCircle, RotateCcw, UserRound, Users, X } from "lucide-react";
 import { Legend, SeatMap, type SeatVisual } from "@/components/seat-map";
-import { GlassButton, Notice, PrimaryButton, StateBadge } from "@/components/ui";
+import { GlassButton, Notice, PrimaryButton, SecondaryButton, StateBadge } from "@/components/ui";
 import type { PublicSeatMap } from "@/lib/booking/service";
 import { SEATS } from "@/lib/hall-layout";
-import { confirmAction, haptic, tmaFetch } from "@/lib/telegram/webapp-client";
+import { confirmAction, haptic, openProfile, tmaFetch } from "@/lib/telegram/webapp-client";
 import { formatEventTime, openingLabel } from "@/lib/time";
 import { VENUE } from "@/lib/venue";
 import { heroesFor, type Hero } from "@/lib/walk";
 import { useMusic } from "./music";
 import type { Me } from "./types";
+import { WalkButton } from "./walk-button";
 
 // Three.js не попадает в основной бандл: грузится, только когда открыта рассадка
 const Hall3D = dynamic(() => import("@/components/hall-3d"), { ssr: false, loading: () => <MapLoading /> });
@@ -65,8 +66,11 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
   const music = useMusic();
   const [resetKey, setResetKey] = useState(0);
   const [released, setReleased] = useState<string | null>(null); // место, от которого человек только что отказался
-  const [firstName, setFirstName] = useState(me.firstName);
-  const [lastName, setLastName] = useState(me.lastName);
+  const [asked, setAsked] = useState<string | null>(null); // занятое место, на которое нажали: кто там сидит
+  // Место, для которого открыта анкета. Имя человек пишет сам: в Telegram часто стоит прозвище, а его увидят гости и организатор
+  const [filling, setFilling] = useState<string | null>(null);
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -100,6 +104,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
   const booking = data.myBooking;
   const canBook = data.state === "OPEN" && !booking && !me.preview;
   const seat = activeSeat ? SEATS.find((s) => s.id === activeSeat) : null;
+  const neighbour = data.seats.find((s) => s.id === asked && s.status === "taken" && s.name);
   const shownError = error ?? (lostSeat ? BOOK_ERRORS.taken : null);
 
   const switchMode = (next: Mode) => {
@@ -120,7 +125,8 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
     const geo = SEATS.find((x) => x.id === id)!;
     const where = `Стол ${geo.tableNumber} · Место ${geo.seatNumber}`;
     haptic("tap");
-    if (s?.status === "taken") setInfo(s.name ? `${where} — ${s.name}` : `${where} — занято`);
+    setAsked(s?.status === "taken" && s.name ? id : null);
+    if (s?.status === "taken" && !s.name) setInfo(`${where} — уже зарезервировано`);
     if (s?.status === "reserved") setInfo(`${where} — резерв организатора`);
     if (s?.status === "mine") setInfo(`${where} — ваше место`);
     // До открытия рассадки выбор нужен, чтобы посмотреть вид с места; кнопки бронирования при этом нет
@@ -138,6 +144,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
       if (r.ok) {
         haptic("success");
         setSelected(null);
+        setFilling(null);
         setReleased(null);
         setInfo(null);
       } else {
@@ -155,7 +162,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
   };
 
   const cancel = async () => {
-    if (submitting || !(await confirmAction("Отменить бронь? Место сразу освободится, и его сможет занять другой человек."))) return;
+    if (submitting || !(await confirmAction("Отказаться от места? Оно сразу освободится, и его сможет занять другой человек."))) return;
     setSubmitting(true);
     setError(null);
     setInfo(null);
@@ -163,8 +170,12 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
       const r = await tmaFetch("/api/bookings", { method: "DELETE" });
       if (r.ok) {
         haptic("success");
-        setInfo("Бронь отменена. Выберите другое место.");
+        setInfo("Вы отказались от места. Выберите другое.");
         setReleased(booking?.seatId ?? null);
+        if (booking) {
+          setFirstName(booking.firstName);
+          setLastName(booking.lastName);
+        }
         setResetKey((k) => k + 1); // снова весь зал
       } else setError(BOOK_ERRORS[(await r.json().catch(() => ({}))).error] ?? "Не получилось отменить. Попробуйте ещё раз.");
     } catch {
@@ -279,15 +290,13 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
               </div>
             ) : (
               <>
-              <GlassButton
+              <WalkButton
                 className="pointer-events-auto absolute bottom-3 left-4 group-has-data-[phase=intro]:invisible group-has-data-[phase=loading]:invisible"
                 onClick={() => {
                   haptic("tap");
                   setWalking(true);
                 }}
-              >
-                <Footprints size={17} aria-hidden /> Пройтись
-              </GlassButton>
+              />
               <GlassButton aria-label="Весь зал" className="pointer-events-auto absolute bottom-3 right-4 w-11 px-0! group-has-data-[phase=intro]:invisible group-has-data-[phase=loading]:invisible" onClick={() => setResetKey((k) => k + 1)}>
                 <RotateCcw size={18} aria-hidden />
               </GlassButton>
@@ -310,7 +319,9 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
           {shownError && <Notice tone="error">{shownError}</Notice>}
           {info && !shownError && <Notice tone="info">{info}</Notice>}
 
-          {booking ? (
+          {neighbour ? (
+            <NeighbourCard seat={neighbour} mine={booking} onClose={() => setAsked(null)} />
+          ) : booking ? (
             <section className="rounded-3xl bg-surface px-5 py-3.5">
               <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
@@ -325,9 +336,10 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
               </div>
               {viewButton}
               </div>
+              {data.names && !booking.username && <p className="mt-2 text-[13px] leading-snug text-gold-light">У вас нет ника в Telegram, поэтому гости не смогут вам написать. Его можно добавить в настройках Telegram.</p>}
               {data.state === "OPEN" && (
                 <button type="button" onClick={cancel} disabled={submitting} className="press mt-2 h-10 text-[14px] font-medium text-[#f3b4b4] disabled:opacity-40">
-                  Отменить бронь и выбрать другое место
+                  Отказаться и выбрать другое место
                 </button>
               )}
             </section>
@@ -341,16 +353,29 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
                 {viewButton}
               </div>
               {!canBook && <p className="text-[14px] leading-snug text-soft">{me.preview || data.state === "WAITING" ? data.opensAt && !me.preview ? `Занять место можно будет: ${openingLabel(data.opensAt)}.` : "Занять место можно будет, когда организатор откроет рассадку." : "Бронирование закрыто."}</p>}
-              {canBook && (
+              {canBook && filling !== seat.id && (
+                <>
+                  <PrimaryButton
+                    onClick={() => {
+                      haptic("tap");
+                      setFilling(seat.id);
+                    }}
+                  >
+                    Зарезервировать
+                  </PrimaryButton>
+                  <p className="text-center text-[12px] text-soft">Одно место на человека. От него можно отказаться и выбрать другое</p>
+                </>
+              )}
+              {canBook && filling === seat.id && (
                 <>
                   <div className="grid grid-cols-2 gap-2">
                     <Input label="Имя" value={firstName} onChange={setFirstName} autoComplete="given-name" />
                     <Input label="Фамилия" value={lastName} onChange={setLastName} autoComplete="family-name" />
                   </div>
                   <PrimaryButton type="submit" disabled={submitting || !firstName.trim() || !lastName.trim()}>
-                    {submitting ? "Занимаем…" : "Занять это место"}
+                    {submitting ? "Резервируем…" : "Подтвердить"}
                   </PrimaryButton>
-                  <p className="text-center text-[12px] text-soft">Одно место на человека. Бронь можно отменить и выбрать другое</p>
+                  <p className="text-center text-[12px] text-soft">{data.names ? "Имя и ссылку на ваш Telegram увидят другие гости" : "Напишите настоящие имя и фамилию"}</p>
                 </>
               )}
             </form>
@@ -369,6 +394,41 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
         </div>
       )}
     </div>
+  );
+}
+
+/** Кто занял место и кнопка «Написать»: гости сами договариваются, если хотят поменяться */
+function NeighbourCard({ seat, mine, onClose }: { seat: PublicSeatMap["seats"][number]; mine: PublicSeatMap["myBooking"]; onClose: () => void }) {
+  const { tableNumber, seatNumber } = SEATS.find((s) => s.id === seat.id)!;
+  const draft = `Здравствуйте! Вы заняли на Рождественском вечере стол ${tableNumber}, место ${seatNumber}. ${mine ? `У меня стол ${mine.tableNumber}, место ${mine.seatNumber}. ` : ""}Можем договориться о смене места?`;
+  return (
+    <section aria-label="Кто занял место" className="rise rounded-3xl bg-surface p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[13px] text-soft">
+            Стол {tableNumber} · Место {seatNumber} · зарезервировано
+          </p>
+          <p className="text-[18px] font-semibold wrap-anywhere">{seat.name}</p>
+          {seat.username && <p className="truncate text-[13px] text-soft">@{seat.username}</p>}
+        </div>
+        <button type="button" aria-label="Закрыть" onClick={onClose} className="press -mr-1 -mt-1 grid h-10 w-10 shrink-0 place-items-center rounded-full bg-ivory/10 text-soft">
+          <X size={18} aria-hidden />
+        </button>
+      </div>
+      {seat.username ? (
+        <SecondaryButton
+          className="mt-3 w-full"
+          onClick={() => {
+            haptic("tap");
+            openProfile(seat.username!, draft);
+          }}
+        >
+          <MessageCircle size={18} aria-hidden /> Написать в Telegram
+        </SecondaryButton>
+      ) : (
+        <p className="mt-2 text-[14px] leading-snug text-soft">У этого гостя нет ника в Telegram, поэтому написать отсюда нельзя. Спросите организатора.</p>
+      )}
+    </section>
   );
 }
 
