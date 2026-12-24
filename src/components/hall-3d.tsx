@@ -1228,7 +1228,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
           onInput={input}
         />
       )}
-      {walking && together && opened !== "chat" && <ChatFeed lines={lines} />}
+      {walking && together && watching === null && opened !== "chat" && <ChatFeed lines={lines} />}
       {walking && together && opened === "chat" && (
         <ChatPanel
           lines={lines}

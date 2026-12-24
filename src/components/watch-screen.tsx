@@ -26,9 +26,9 @@ export function WatchScreen({ view, onView, onClose }: { view: number; onView: (
     return () => window.removeEventListener("keydown", on, true);
   });
   return (
-    <div role="dialog" aria-label="Камеры" className="absolute inset-0 z-20 select-none">
+    <div data-window role="dialog" aria-label="Камеры" className="absolute inset-0 z-20 select-none">
       <div aria-hidden className="cctv pointer-events-none absolute inset-0" />
-      <div className="pointer-events-none absolute inset-x-[calc(var(--safe-left)+20px)] top-[calc(var(--safe-top)+72px)] flex items-start justify-between gap-3 text-ivory [text-shadow:0_1px_3px_#000]">
+      <div className="pointer-events-none absolute inset-x-[calc(var(--safe-left)+20px)] top-[calc(var(--safe-top)+18px)] flex items-start justify-between gap-3 text-ivory [text-shadow:0_1px_3px_#000]">
         <p aria-live="polite" className="text-[17px] font-semibold leading-tight">
           {VIEWS[view].name}
           <span className="block text-[13px] font-normal text-ivory/75">

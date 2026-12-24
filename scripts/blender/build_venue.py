@@ -22,7 +22,7 @@ from mathutils import Matrix, Vector, geometry
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kit import *  # noqa: E402,F403
 
-WHITE[:] = 1.0, 1.06, 1.24  # отсвет пола желтит потолок и стены, на фотографиях зала они почти нейтральные
+WHITE[:] = 0.98, 1.075, 1.21  # отсвет пола желтит потолок и стены, на фотографиях зала они почти нейтральные
 
 OUT = os.path.join(ROOT, "assets", "venue")
 NO_PICTURES = "--model" in sys.argv  # только модель, без картинок
