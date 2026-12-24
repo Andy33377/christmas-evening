@@ -2,13 +2,14 @@ import { afterEach, describe, expect, it } from "vitest";
 import { SEATS, TABLES } from "@/lib/hall-layout";
 import { CORRIDOR, NURSERY, LAMPS, SWITCHES, TITHE, toWorld } from "@/lib/venue";
 import { LINKS, PARTS, PLACES } from "@/lib/rooms";
-import { astray, atSwitches, atTithe, ceilingAt, chairAhead, clearance, DESK, doorAhead, doorOpen, DOORS, escape, floorAt, free, inSight, isOpen, LOOSE, looseChair, move, openPart, partAt, pinChairs, resetWalk, roomAt, setDoor, sitting, switchAhead, turn, WALK, WALK_START, type Spot } from "@/lib/walk";
+import { astray, atSwitches, atTithe, ceilingAt, chairAhead, clearance, DESK, doorAhead, doorOpen, DOORS, dropChair, escape, floorAt, free, heldChair, holdChair, inSight, isOpen, LIFT, LOOSE, looseChair, move, openPart, partAt, pinChairs, resetWalk, roomAt, setDoor, sitting, switchAhead, takeChair, turn, WALK, WALK_START, type Spot } from "@/lib/walk";
 
 const STEP = 0.1;
 type Place = Spot & { feet: number };
 /** Все точки, куда можно дойти от начала прогулки, со всеми лестницами */
 function reachable(step = STEP): Place[] {
-  const key = (p: Place) => `${Math.round(p.x / step)}:${Math.round(p.z / step)}:${Math.round(p.feet)}`;
+  // считаем от начала: иначе половинки шага округляются то туда, то сюда, и клетки теряются
+  const key = (p: Place) => `${Math.round((p.x - WALK_START.x) / step)}:${Math.round((p.z - WALK_START.z) / step)}:${Math.round(p.feet)}`;
   const start = { ...WALK_START, feet: 0 };
   const seen = new Map([[key(start), start]]);
   const queue = [start];
@@ -26,8 +27,12 @@ function reachable(step = STEP): Place[] {
   return [...seen.values()];
 }
 const openAll = () => PARTS.forEach(openPart);
+/** Вся церковь с открытыми дверями: обход долгий, поэтому один на все проверки */
+let whole: Place[] | null = null;
+const everywhere = () => (whole ??= reachable(0.08));
 
-describe("прогулка по залу", () => {
+// обход всей церкви с улицей занимает несколько секунд
+describe("прогулка по залу", { timeout: 40_000 }, () => {
   afterEach(resetWalk);
   it("в комнату матери и ребёнка можно зайти через открытую дверь, но не сквозь стену", () => {
     const steps = (from: Spot, dx: number, dz: number, count: number) => Array.from({ length: count }).reduce<Spot>((at) => move(at, dx, dz, 0), from);
@@ -55,6 +60,67 @@ describe("прогулка по залу", () => {
     expect(turn(from, -100, 0, 1.45).yaw).toBeGreaterThan(0);
     expect(turn(from, 0, 100, 1.45).pitch).toBeLessThan(0);
     expect(turn(from, 0, -9999, 1.45).pitch).toBe(1.45);
+  });
+
+  it("стул берут в руки, несут сквозь ряды и ставят на свободное место", () => {
+    const c = LOOSE.find((q) => q.kind === "hall")!;
+    expect(takeChair(c)).toBe(true);
+    expect(heldChair()).toBe(c);
+    expect(takeChair(LOOSE[1])).toBe(false);
+    holdChair(WALK_START, 0, 0);
+    expect(c.y).toBeCloseTo(LIFT);
+    expect(c.z).toBeLessThan(WALK_START.z);
+    // стул в руках не мешает идти и не считается брошенным
+    expect(move(WALK_START, 0, -0.05, 0).z).toBeCloseTo(WALK_START.z - 0.05);
+    expect(astray(c)).toBe(false);
+    expect(chairAhead(WALK_START, 0, () => true, 0)?.loose).not.toBe(c);
+    expect(dropChair(WALK_START, 0, 0)).toBe(true);
+    expect(heldChair()).toBeNull();
+    expect(c.y).toBe(0);
+    expect(astray(c)).toBe(true);
+    expect(free({ x: c.x, z: c.z })).toBe(false);
+    expect(free(WALK_START)).toBe(true);
+  });
+
+  it("занятый стул не взять, а в стол его не поставить", () => {
+    const c = LOOSE.find((q) => q.kind === "hall")!;
+    pinChairs((id) => id === c.id);
+    expect(takeChair(c)).toBe(false);
+    pinChairs(() => false);
+    const at = toWorld(TABLES[0].x, TABLES[0].y);
+    takeChair(c);
+    dropChair({ x: at.x, z: at.z + 0.9 }, 0, 0);
+    if (!heldChair()) expect(Math.hypot(c.x - at.x, c.z - at.z)).toBeGreaterThan(0.45);
+    resetWalk();
+    expect(heldChair()).toBeNull();
+    expect(astray(c)).toBe(false);
+  });
+
+  it("стулья есть в каждой комнате с мебелью, и каждый можно унести и поставить", () => {
+    openAll();
+    for (const c of LOOSE.filter((q) => q.kind !== "hall")) {
+      const from = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => ({ x: c.x + Math.sin(k * 0.785) * 0.8, z: c.z + Math.cos(k * 0.785) * 0.8, yaw: k * 0.785 })).find((p) => free(p, c.y));
+      if (!from) continue;
+      expect(takeChair(c), c.id).toBe(true);
+      holdChair(from, from.yaw, c.y);
+      expect(dropChair(from, from.yaw, c.y), c.id).toBe(true);
+      resetWalk();
+      openAll();
+    }
+  });
+
+  it("каждая дверь открывается, закрывается и хлопает", () => {
+    openAll();
+    expect(DOORS.length).toBeGreaterThan(20);
+    for (const key of new Set(DOORS.map((d) => d.key))) {
+      setDoor(key, true);
+      expect(doorOpen(key), key).toBe(true);
+      setDoor(key, false, true);
+      expect(doorOpen(key), key).toBe(false);
+      expect(DOORS.find((d) => d.key === key)!.slam).toBe(true);
+    }
+    resetWalk();
+    expect(DOORS.some((d) => d.slam)).toBe(false);
   });
 
   it("к выключателям можно подойти, издалека и спиной они не работают", () => {
@@ -163,12 +229,12 @@ describe("прогулка по залу", () => {
   it("с открытыми дверями можно дойти до каждой комнаты и вернуться", () => {
     openAll();
     for (const d of DOORS) setDoor(d.key, true);
-    const all = reachable(0.08);
+    const all = everywhere();
     for (const r of PLACES) {
       const here = all.filter((p) => p.x > r.x0 && p.x < r.x1 && p.z > r.z0 && p.z < r.z1 && Math.abs(p.feet - r.y) < 0.75);
       expect(here.length, `${r.part}: ${r.name}`).toBeGreaterThan(5);
     }
-    expect(Math.min(...all.map((p) => p.feet)), "внизу").toBeLessThan(-3);
+    expect(all.some((p) => p.feet < -3), "внизу").toBe(true);
     // у компьютера можно сесть, и к нему подходят
     expect(Math.min(...all.filter((p) => Math.abs(p.feet - DESK.y) < 0.1).map((p) => Math.hypot(p.x - DESK.x, p.z - DESK.z)))).toBeLessThan(1);
   });
@@ -176,7 +242,7 @@ describe("прогулка по залу", () => {
   it("закрытая дверь не пускает, открытая пускает; каждую можно открыть с обеих сторон", () => {
     openAll();
     for (const d of DOORS) setDoor(d.key, true);
-    const all = reachable(0.08);
+    const all = everywhere();
     for (const key of new Set(DOORS.map((d) => d.key))) {
       const leaf = DOORS.find((d) => d.key === key)!;
       for (const open of [true, false]) {
@@ -198,12 +264,12 @@ describe("прогулка по залу", () => {
   it("к каждому выключателю можно подойти, и он гасит настоящую комнату", () => {
     openAll();
     for (const d of DOORS) setDoor(d.key, true);
-    const all = reachable(0.08);
+    const all = everywhere();
     const found = new Map(all.flatMap((p) => [0, 1, 2, 3, 4, 5, 6, 7].map((k) => switchAhead(p, (k * Math.PI) / 4, p.feet))).filter((s) => !!s).map((s) => [s.id, s]));
     const names = new Set(PLACES.map((r) => r.name));
     const lit = new Set([...found.values()].flatMap((s) => s.rooms));
     for (const name of lit) expect(names.has(name), name).toBe(true);
-    for (const name of names) if (!/Лестница|Двор/.test(name)) expect(lit.has(name), `свет: ${name}`).toBe(true);
+    for (const name of names) if (!/Лестница|Двор|Улица/.test(name)) expect(lit.has(name), `свет: ${name}`).toBe(true);
   });
 
   it("стул можно толкнуть, но не сквозь стену и не вместе с сидящим", () => {

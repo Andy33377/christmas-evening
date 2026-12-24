@@ -2,14 +2,17 @@ import { BROOM, astray, DOORS, doorOpen, floorAt, free, isOpen, LOOSE, partAt, p
 import { PLACES } from "./rooms";
 
 /**
- * Дядя Коля: ходит по церкви с метлой, подметает, поднимает и расставляет сдвинутые стулья. Дорогу ищет сам, по всем этажам,
- * двери открывает и закрывает за собой. Живёт на телефоне у каждого свой, сервер о нём не знает.
+ * Жители церкви. Дядя Коля ходит с метлой, подметает, поднимает и расставляет сдвинутые стулья. Бартоля в кожаной куртке
+ * гуляет, встречает людей во дворе и здоровается за руку. Дорогу ищут сами, по всем этажам, двери открывают и закрывают
+ * за собой. Живут на телефоне у каждого свои, сервер о них не знает.
  */
 export type Kolya = {
   at: Spot; feet: number; yaw: number; way: number; pace: number;
   /** 0…1: метёт, наклонился к стулу, несёт стул */
   sweep: number; bend: number; carry: number;
   says: { text: string; at: number } | null;
+  /** здоровается за руку: сколько секунд уже, −1 — нет */
+  shake: number;
 };
 type Place = Spot & { feet: number };
 type Me = Place & { yaw: number };
@@ -26,6 +29,22 @@ const WORDS = {
   sweep: ["К празднику всё должно блестеть.", "Чистота — дело хорошее.", "Хороший будет вечер…"],
   excuse: ["Разрешите, я пройду.", "Осторожно, метла!"],
   spot: ["Чуть в сторонку, стул поставлю."],
+  salam: ["Салам, дорогой!", "Крепкая рука, хорошо!", "Мир тебе! Рад видеть."],
+};
+type Words = typeof WORDS;
+/** Кто это: с метлой ли он, выходит ли на улицу и что говорит */
+export type Who = { broom: boolean; outside: boolean; words: Words };
+export const KOLYA: Who = { broom: true, outside: false, words: WORDS };
+export const BARTOLYA: Who = {
+  broom: false,
+  outside: true,
+  words: {
+    ...WORDS,
+    hello: ["О, какие люди! Салам!", "С Рождеством! Заходи, не мёрзни.", "Салам! Давай пять."],
+    sweep: ["Снег какой, а? Красота.", "Кожанка греет, не переживай.", "Вот это вечер будет!", "Хорошо тут у нас."],
+    excuse: ["Дай пройду, братан.", "Осторожно, я иду."],
+    salam: ["Салам, братан!", "Вот это по-братски!", "Салам! Обнял, приподнял."],
+  },
 };
 
 /** Очередь по возрастанию стоимости */
@@ -128,8 +147,8 @@ const near = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - 
 const back = (c: { x: number; z: number; yaw: number }, d: number): Spot => ({ x: c.x + Math.sin(c.yaw) * d, z: c.z + Math.cos(c.yaw) * d });
 
 /** start — где он стоит вначале; random — свой в тестах */
-export function createKolya(start: Place, random: () => number = Math.random) {
-  const me: Kolya = { at: { x: start.x, z: start.z }, feet: start.feet, yaw: 0, way: 0, pace: 0, sweep: 0, bend: 0, carry: 0, says: null };
+export function createKolya(start: Place, random: () => number = Math.random, who: Who = KOLYA) {
+  const me: Kolya = { at: { x: start.x, z: start.z }, feet: start.feet, yaw: 0, way: 0, pace: 0, sweep: 0, bend: 0, carry: 0, says: null, shake: -1 };
   let clock = 0;
   let job: Job | null = null;
   let search: ReturnType<typeof findWay> | null = null;
@@ -146,10 +165,10 @@ export function createKolya(start: Place, random: () => number = Math.random) {
   let swept = { x: 0, z: 0 };
 
   const pick = <T>(list: T[]) => list[Math.min(list.length - 1, Math.floor(random() * list.length))];
-  const say = (what: keyof typeof WORDS, gap = 6) => {
+  const say = (what: keyof Words, gap = 6) => {
     if (clock - said < gap) return;
     said = clock;
-    me.says = { text: pick(WORDS[what]), at: clock };
+    me.says = { text: pick(who.words[what]), at: clock };
   };
   const here = (): Place => ({ ...me.at, feet: me.feet });
   /** свободное место рядом с точкой: сначала желаемое, потом вокруг */
@@ -168,6 +187,7 @@ export function createKolya(start: Place, random: () => number = Math.random) {
     search = next && findWay(here(), next.to);
   };
   const chairJob = (): Job | null => {
+    if (!who.broom) return null;
     const mine = partAt(me.at, me.feet);
     let [best, least] = [null as Loose | null, Infinity];
     for (const c of LOOSE) {
@@ -185,11 +205,12 @@ export function createKolya(start: Place, random: () => number = Math.random) {
   };
   const sweepJob = (): Job | null => {
     const mine = partAt(me.at, me.feet);
-    const rooms = PLACES.filter((r) => isOpen(r.part) && r.part !== "yard" && !/Лестница/.test(r.name));
+    const rooms = PLACES.filter((r) => isOpen(r.part) && (who.outside || r.part !== "yard") && !/Лестница/.test(r.name));
     for (let i = 0; i < 30; i++) {
       // чаще остаётся там же, но понемногу обходит всю церковь
       const stay = random() < 0.55;
-      const room = stay || !rooms.length ? null : pick(rooms);
+      const yard = who.outside && random() < 0.4 ? rooms.filter((r) => r.part === "yard") : [];
+      const room = stay || !rooms.length ? null : pick(yard.length ? yard : rooms);
       const p = room ? { x: room.x0 + random() * (room.x1 - room.x0), z: room.z0 + random() * (room.z1 - room.z0) } : { x: me.at.x + (random() - 0.5) * 9, z: me.at.z + (random() - 0.5) * 9 };
       const feet = room ? floorAt(p, room.y + 0.05) : floorAt(p, me.feet);
       if (Math.abs(feet - (room ? room.y : me.feet)) > 0.45 || !free(p, feet, { doors: false }) || (stay && partAt(p, feet) !== mine)) continue;
@@ -244,7 +265,7 @@ export function createKolya(start: Place, random: () => number = Math.random) {
   /** Стул, который он держит, — перед ним */
   const hold = (c: Loose) => {
     const p = { x: me.at.x - Math.sin(me.yaw) * 0.52, z: me.at.z - Math.cos(me.yaw) * 0.52 };
-    putChair(c, { ...p, yaw: me.yaw, tip: 0 });
+    putChair(c, { ...p, yaw: me.yaw, tip: 0, y: me.feet });
   };
 
   const work = (dt: number, you: Me | null) => {
@@ -266,6 +287,16 @@ export function createKolya(start: Place, random: () => number = Math.random) {
     }
     if (!walk(dt, you)) {
       if (job.kind === "bring") hold(job.chair);
+      return;
+    }
+    if (job.kind === "sweep" && !who.broom) {
+      // просто стоит: оглядывается, рядом с человеком заговаривает
+      job.left -= dt;
+      if (aim === null || random() < dt * 0.35) aim = you && inTheWay(you, me.at, 4) ? Math.atan2(me.at.x - you.x, me.at.z - you.z) : me.yaw + (random() - 0.5) * 2.4;
+      turnTo(aim, dt * 0.4);
+      me.pace *= Math.exp(-dt * 9);
+      if (you && inTheWay(you, me.at, 4) && random() < dt * 0.08) say("sweep", 12);
+      if (job.left <= 0) job = null;
       return;
     }
     if (job.kind === "sweep") {
@@ -325,6 +356,15 @@ export function createKolya(start: Place, random: () => number = Math.random) {
 
   return {
     me,
+    /** Ему протянули руку. false — сейчас они заняты: он несёт стул */
+    salam(): boolean {
+      if (me.carry || me.shake >= 0) return false;
+      me.shake = 0;
+      greeted = clock;
+      said = -Infinity;
+      say("salam", 0);
+      return true;
+    },
     /** dt — секунд с прошлого раза, you — человек, который гуляет */
     step(dt: number, you: Me | null) {
       clock += dt;
@@ -339,7 +379,7 @@ export function createKolya(start: Place, random: () => number = Math.random) {
 
       // рядом намусорили — заметил
       const left = LOOSE.reduce((n, c) => n + (isOpen(c.part) && Math.hypot(c.x - me.at.x, c.z - me.at.z) < 7 && Math.abs(c.y - me.feet) < 1 && astray(c) ? 1 : 0), 0);
-      if (left > mess && !me.carry && clock - grumbled > 12) {
+      if (who.broom && left > mess && !me.carry && clock - grumbled > 12) {
         grumbled = clock;
         say("mess", 3);
       }
@@ -355,7 +395,16 @@ export function createKolya(start: Place, random: () => number = Math.random) {
         pause = 2.6;
         say("hello", 0);
       }
-      if (pause > 0) {
+      if (me.shake >= 0) {
+        me.shake += dt;
+        me.pace *= Math.exp(-dt * 12);
+        me.sweep = Math.max(0, me.sweep - dt * 4);
+        if (you) turnTo(Math.atan2(me.at.x - you.x, me.at.z - you.z), dt * 1.4);
+        if (me.shake > 3.4) {
+          me.shake = -1;
+          said = clock; // сразу после рукопожатия не ворчит, что загородили дорогу
+        }
+      } else if (pause > 0) {
         pause -= dt;
         me.pace *= Math.exp(-dt * 9);
         if (facing !== null && clock - greeted < 3) turnTo(facing, dt);
@@ -370,5 +419,7 @@ export function createKolya(start: Place, random: () => number = Math.random) {
     },
   };
 }
+/** Бартоля ждёт людей во дворе у входа; пока двора нет — в зале у двери */
+export const bartolyaStart = (): Place => (isOpen("yard") ? { x: -11.6, z: 6.4, feet: floorAt({ x: -11.6, z: 6.4 }, -0.3) } : { x: 5.2, z: 6.2, feet: 0 });
 /** Где он появляется: у своей метлы внизу, а пока нижний этаж не загружен — в дальнем углу зала */
 export const kolyaStart = (): Place => (isOpen("cellar") && BROOM ? { x: BROOM.x, z: BROOM.z, feet: BROOM.y } : { x: 6.6, z: 5.6, feet: 0 });

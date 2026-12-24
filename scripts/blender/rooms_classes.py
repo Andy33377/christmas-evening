@@ -51,27 +51,51 @@ for q in WALK["zones"]:
         q["y1"] = F0
 
 
-def flat_brown(side, u, w=0.82, h=2.02):
+def flat_brown(side, u, id_, w=0.82, h=2.02, seed=1, turn_=168, flip=False, size=(1.15, 1.05, 2.25)):
     frame(side, u - w / 2, u + w / 2, h, brown_door, 0.045, 0.02)
-    with side.on(u):
-        bx(w, h, 0.03, 0, h / 2 + 0.005, 0.018, brown_door, 0.003, cut=0.7)
-        disc(w / 2 - 0.08, 1.0, 0.033, 0.03, 0.05, C.yellow, 14)
-        disc(w / 2 - 0.08, 0.98, 0.033, 0.04, 0.006, C.yellow, 14)
-        solid(w, 0.1, 0, 0)
-    locked(side, u)
+
+    def leaf_(w_, h_, s):
+        bx(w_, h_, 0.036, w_ / 2, h_ / 2 + 0.005, 0, brown_door, 0.003, cut=0.7)
+        for f_ in (-1, 1):
+            disc(w_ - 0.08, 1.0, f_ * 0.018, 0.03, f_ * 0.05, C.yellow, 14)
+            disc(w_ - 0.08, 0.98, f_ * 0.018, 0.04, f_ * 0.006, C.yellow, 14)
+    closet(side, u, leaf_, id_, store(seed), w - 0.02, h - 0.02, size, wall=white, floor=lamin, ceil_=ceil, turn_=turn_, flip=flip, q=0.022)
 
 
-flat_brown(O.W, 6.6)
-flat_brown(O.W, 4.3)
+def eight(w, h, s):
+    panel_door(w, h, door_wood, mat("wood_door_in", 0x55250f), rows=((0.05, 0.3, 2), (0.32, 0.38, 1), (0.4, 0.53, 1), (0.56, 0.93, 2)))
+    with place(w / 2, 0, s * 0.036, 0 if s > 0 else math.pi):
+        words("8", 0.1, C.yellow, 0, 1.94, 0.002)
+        for k in range(5):
+            with place(-0.12 + 0.05 * k, 1.66 + 0.03 * math.sin(k * 2), 0.002 + 0.001 * k, 0.0):
+                art("butterfly", 0.12, turn=k * 1.1)
+
+
+def study(r, k):
+    """За дверью «8» — маленькая комната для занятий: стол, стулья, доска."""
+    with r.at(2.95, 6.3):
+        table(1.2, 0.7, C.beech, C.grey)
+        for x, y, w, a in ((-0.3, 0.766, 0.2, 0.2), (0.25, 0.766, 0.2, -0.3)):
+            bx(w, 0.02, 0.27, x, y, 0.05, mat("copybook", 0x5c7f9a), 0.003, yaw=a, cut=0)
+    for x, z, a in ((2.65, 5.68, 0.0), (3.25, 5.68, 0.15), (2.95, 6.95, math.pi)):
+        with place(x, F0, z, a):
+            seat("study", lambda: chair(mat("seat_blue", 0x35587e), C.grey, w=0.42))
+    with r.E.on(6.35, 1.45):
+        whiteboard(1.4, 0.9)
+        with place(0, 0, 0.0245):
+            art("grapes", 0.7)
+    with r.N.on(3.5):
+        for y in shelves(0.9, 1.7, 0.3, 4, C.oak)[:-1]:
+            books(-0.4, 0.4, y + 0.004, 0.06, 0.19, 0.24)
+    with r.S.on(3.2):
+        radiator(0.9, 0.5)
+    panel(r, 2.95, 6.3, 34, 0.6)
+
+
+flat_brown(O.W, 6.6, "store_a", seed=2)
+flat_brown(O.W, 4.3, "store_b", seed=7)
 frame(O.E, 6.0, 6.85, 2.05, door_wood)
-with O.E.on(6.42):
-    with place(-0.42, 0, 0.03):
-        panel_door(0.84, 2.04, door_wood, mat("wood_door_in", 0x55250f), rows=((0.05, 0.3, 2), (0.32, 0.38, 1), (0.4, 0.53, 1), (0.56, 0.93, 2)))
-    words("8", 0.1, C.yellow, 0, 1.94, 0.062)
-    for k in range(5):
-        with place(-0.12 + 0.05 * k, 1.66 + 0.03 * math.sin(k * 2), 0.062 + 0.001 * k, 0.0):
-            art("butterfly", 0.12, turn=k * 1.1)
-locked(O.E, 6.42)
+closet(O.E, 6.42, eight, "eight", study, 0.84, 2.04, (2.3, 2.6, 2.3), wall=white, floor=lamin, ceil_=ceil, turn_=166, q=0.024, shift=-0.05)
 for z in (3.4, 2.2, 1.0):
     with O.E.on(z, 1.68):
         canvas("ornament", 0.3, 0.86)
@@ -196,7 +220,7 @@ opening(LB.W, *AD, 2.08, -0.7, white, sand, A.E)
 T = Room("Класс 10–11 лет", -0.55, 6.3, -12.4, -6.4, F1, 2.75, ("classes",))
 TD = (0.0, 0.88)
 opening(LB.N, *TD, 2.08, -6.4, white, sand, T.S)
-flat_brown(LB.E, -4.75, 0.8, 1.98)
+flat_brown(LB.E, -4.75, "store_c", 0.8, 1.98, 4, 100)
 lamp(LB, 0.85, -4.8, 24, 0.15)
 switch(LB.N, 1.2, "Площадка у классов")
 dark = 0x4a332a
@@ -286,11 +310,8 @@ with A.N.on(-3.15, 1.8):
     with place(0, 0.008, 0.079):
         screen("class89", 0.71, 0.41)
 pipe([A.N.xyz(-3.05, 1.55, 0.02), A.N.xyz(-3.05, 0.7, 0.02)], 0.006, C.white, 4)
-with A.N.on(-1.9):
-    with place(-0.42, 0, 0.03):
-        steel_door(0.84, 2.04, dark)
 frame(A.N, -2.33, -1.47, 2.06, mat(f"steel_{dark:x}", dark), 0.07)
-locked(A.N, -1.9)
+closet(A.N, -1.9, lambda w, h, s: steel_door(w, h, dark), "store_d", store(11), 0.84, 2.04, (1.4, 1.1, 2.3), wall=white, floor=sand, ceil_=ceil, flip=True)
 with A.E.on(-7.2, 1.55):
     with place(0, 0, 0.005):
         art("grapes", 1.35)
@@ -313,12 +334,12 @@ with A.S.on(-0.95, 1.6):  # крючки
     pipe([(-0.3, 0, 0.03), (0.3, 0, 0.03)], 0.006, C.chrome, 4)
     for k in range(9):
         pipe([(-0.28 + k * 0.07, 0, 0.03), (-0.28 + k * 0.07, -0.05, 0.05), (-0.28 + k * 0.07, -0.02, 0.08)], 0.004, C.chrome, 4)
-for i, x in enumerate((-5.2, -3.75, -2.3)):
+for i, x in enumerate((-5.3, -4.07, -2.84)):  # справа проход к кладовке
     for j, z in enumerate((-7.0, -6.1)):
         with place(x, F1, z, math.pi):
             school_desk(1.2, 0.5, C.oak)
             upturned_pair(school_chair)
-with place(-1.35, F1, -7.55, -math.pi / 2 + math.pi):  # стол учителя
+with place(-1.1, F1, -6.95, -math.pi / 2 + math.pi):  # стол учителя
     bx(1.25, 0.03, 0.62, 0, 0.75, 0, C.beech, 0.004)
     bx(0.03, 0.73, 0.56, -0.55, 0.37, 0, C.beech)
     bx(0.36, 0.73, 0.5, 0.4, 0.37, -0.03, C.beech, 0.003)
@@ -334,7 +355,7 @@ for x, z, a in ((-4.9, -4.75, 0), (-3.2, -4.85, 0.06)):
             upturned(school_chair, 0.75)
 with place(-2.05, F1, -4.35, math.pi):
     stack(5, lambda: chair(seat_grey, C.black, w=0.46), 0.09)
-for x, z, a in ((-4.35, -4.22, math.pi + 0.1), (-1.7, -6.9, 1.7)):
+for x, z, a in ((-4.35, -4.22, math.pi + 0.1), (-4.9, -5.46, 0.3)):
     with place(x, F1, z, a):
         seat("school", school_chair)
 
@@ -359,12 +380,15 @@ with T.N.on(3.2, 1.45):  # полка с поделками
 with T.W.on(-9.1, 1.6):
     canvas("journey", 1.75, 1.05, 0.02, C.white)
 frame(T.W, -11.5, -10.65, 2.06, mat(f"steel_{dark:x}", dark), 0.07)
-with T.W.on(-11.07):
-    with place(-0.42, 0, 0.03):
-        steel_door(0.84, 2.04, dark)
-    with place(0, 1.6, 0.07):
+
+
+def papered(w, h, s):
+    steel_door(w, h, dark)
+    with place(w / 2, 1.6, s * 0.045, 0 if s > 0 else math.pi):
         art("paper", 0.16)
-locked(T.W, -11.07)
+
+
+closet(T.W, -11.07, papered, "store_e", store(13), 0.84, 2.04, (1.3, 1.1, 2.3), wall=white, floor=sand, ceil_=ceil)
 for k in range(3):
     with T.W.on(-8.3 - k * 0.72, 0, 0.36):
         seat("spindle", spindle_chair)
@@ -420,7 +444,7 @@ with place(5.35, F1, -11.35, 0):  # тёмный стол учителя
     bx(0.4, 0.72, 0.6, -0.48, 0.37, 0, mat("dark_wood", 0x3a1a12), 0.004)
     bx(0.4, 0.72, 0.6, 0.48, 0.37, 0, mat("dark_wood", 0x3a1a12), 0.004)
     solid(1.4, 0.66)
-for x, z, a in ((5.3, -7.6, 2.4), (3.6, -11.9, 0.2), (0.1, -10.0, 1.2)):
+for x, z, a in ((5.3, -7.6, 2.4), (3.6, -11.9, 0.2), (1.3, -11.88, 0.4)):
     with place(x, F1, z, a):
         seat("spindle", spindle_chair)
 

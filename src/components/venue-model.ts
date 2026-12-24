@@ -150,12 +150,15 @@ if (wn.y < .6) {
 /** Заменить материалы экспорта на «цвет как есть»; точки превратить в огоньки. special — фактура для своих предметов. */
 export function flatten(root: THREE.Object3D, tiles: Tiles, special?: (m: THREE.Material, name: string) => boolean): THREE.MeshBasicMaterial[] {
   const made: THREE.MeshBasicMaterial[] = [];
-  const points = new THREE.PointsMaterial({ map: glowTexture(), size: 0.085, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffdf9e, toneMapped: false });
+  const outdoors = root.getObjectByName("LIGHTS_yard");
+  // на улице огни видно издалека: они крупнее и не мельче нескольких точек экрана
+  const points = new THREE.PointsMaterial({ map: glowTexture(), size: outdoors ? 0.21 : 0.085, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffdf9e, toneMapped: false });
   points.onBeforeCompile = (sh) => {
     sh.uniforms.time = twinkle;
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nuniform float time;\nvarying float glow;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nfloat phase = fract(sin(dot(position, vec3(12.99, 78.23, 37.72))) * 43758.5) * 6.283;\nglow = .84 + .16 * sin(time * (1.1 + phase * .35) + phase);");
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nfloat phase = fract(sin(dot(position, vec3(12.99, 78.23, 37.72))) * 43758.5) * 6.283;\nglow = .84 + .16 * sin(time * (1.1 + phase * .35) + phase);")
+      .replace("#include <worldpos_vertex>", outdoors ? "gl_PointSize = max(gl_PointSize, 5.);\n#include <worldpos_vertex>" : "#include <worldpos_vertex>");
     sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float glow;").replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.a *= glow;");
   };
   const stray: THREE.Object3D[] = [];
@@ -266,8 +269,8 @@ export async function loadVenue(): Promise<VenueModel | null> {
   const settingFar = sample(root, "setting_far", 0.7);
   const glass = sample(root, "glass", 1.2);
   const lectern = root.getObjectByName("GLASS_LECTERN");
-  const fit = createFittings("hall", root, tiles, dimmable);
   flatten(root, tiles);
+  const fit = createFittings("hall", root, tiles, dimmable);
   // картинкам нужен общий лист, он приходит с остальными помещениями (dressHall)
   for (const o of root.children) if (o.name.startsWith("ART")) o.visible = false;
   lectern?.traverse((o) => {

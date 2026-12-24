@@ -70,7 +70,6 @@ export async function loadCorridor(tiles: Tiles): Promise<Corridor | null> {
   root.updateMatrixWorld(true);
   if (root.getObjectByName("STONE_HALLWAY")?.userData.corridor !== corridorHash()) return null;
   for (const t of [marble, brick]) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  const fit = createFittings("corridor", root, tiles, (m) => roomLit(m, "corridor"));
   const made = flatten(root, tiles, (m, name) => {
     if (/STONE/.test(name)) detail(m, "stone", marble, STONE);
     else if (/BRICK/.test(name)) detail(m, "brick", brick, reliefBody([1.8, 1.8], 1.1, 0.75, 0.1));
@@ -81,6 +80,7 @@ export async function loadCorridor(tiles: Tiles): Promise<Corridor | null> {
     return true;
   });
   for (const m of made) roomLit(m, "corridor");
+  const fit = createFittings("corridor", root, tiles, (m) => roomLit(m, "corridor"));
 
   const { w, h, z } = CORRIDOR.mirror;
   const mirror = new Reflector(new THREE.PlaneGeometry(w, h), { textureWidth: 640, textureHeight: Math.round((640 * h) / w), multisample: 4, color: 0x7c7f7e });

@@ -1,17 +1,17 @@
 import * as THREE from "three";
-import { LOOSE, DOORS, type Loose } from "@/lib/walk";
+import { DOORS, knocks, LOOSE, type Loose } from "@/lib/walk";
 import { PLANS, type Part } from "@/lib/rooms";
 import { chairMatrix } from "./loose-chair";
 import { roomLit } from "./room-light";
 import { detail, flatten, load, loadTile, reliefBody, type Tiles } from "./venue-model";
 
 /**
- * Остальные помещения церкви (scripts/blender/rooms_*.py): столовая, братская, классы, молодёжный зал, двор.
+ * Остальные помещения церкви (scripts/blender/rooms_*.py): столовая, братская, классы, молодёжный зал, двор с улицей.
  * Свет запечён, швы плитки, доски и рельеф стен дорисовываются здесь. Двери и стулья — отдельные предметы:
  * их двигает lib/walk.ts, а здесь они только показываются.
  */
 export type Extra = { marble: THREE.Texture; brick: THREE.Texture; art: THREE.Texture };
-export type PartModel = { part: Part; root: THREE.Object3D; fit: Fittings; screen: THREE.Mesh | null };
+export type PartModel = { part: Part; root: THREE.Object3D; fit: Fittings; screen: THREE.Mesh | null; cars: THREE.Mesh[] };
 
 const f = (n: number) => n.toFixed(3);
 
@@ -56,6 +56,54 @@ float n1 = texture2D(tile, wp.xz / .21).b - .5, n2 = texture2D(tile, wp.zx / .06
 diffuseColor.rgb *= 1. + n1 * .22 + n2 * .2 + n3 * .3;
 diffuseColor.rgb += vec3(.85, .92, 1.) * smoothstep(.3, .42, n1 + n2 * .6) * .22 * step(.35, diffuseColor.g);`;
 
+/** Фонари улицы и светильник над входом блестят на льду и мокрой плитке. n — наклон неровностей, wet — где мокро */
+const SHINES = [...PLANS.yard.spots.filter((s) => s.kind === "lamp"), { x: -9.4, y: 2.3, z: 10 }].map((s) => `vec3(${f(s.x)}, ${f(s.y)}, ${f(s.z)})`);
+const glints = (n: string, wet: string, sharp: number, k: number) => `
+{
+  vec3 gr = reflect(normalize(wp - cameraPosition), normalize(vec3(${n}.x, 1., ${n}.y)));
+  float shine = 0.;
+${SHINES.map((s) => `  { vec3 l = ${s} - wp; float d2 = dot(l, l); shine += pow(max(dot(gr, l * inversesqrt(d2)), 0.), ${f(sharp)}) / (1. + d2 * .006); }`).join("\n")}
+  diffuseColor.rgb += vec3(1., .72, .42) * shine * ${f(k)} * ${wet};
+}`;
+const ROAD_Z = -25.975;
+/** Зимняя дорога: укатанный снег, две пары колей до асфальта, наледь в них блестит под фонарями */
+const ROAD = `
+float a1 = texture2D(tile, wp.xz / 1.9).b - .5, a2 = texture2D(tile, wp.zx / .43).b - .5, a3 = texture2D(tile, wp.xz / vec2(9.7, 3.1)).b - .5, a4 = texture2D(tile, wp.xz / .13).b - .5;
+float off = wp.z - ${f(ROAD_Z)} + a3 * .5 + sin(wp.x * .11) * .12;
+float track = abs(abs(abs(off) - 1.55) - .74);
+float rut = 1. - smoothstep(.1, .33, track + a1 * .22 + a2 * .12);
+float slush = 1. - smoothstep(.2, .62, track + a1 * .3);
+float tread = .5 + .5 * sin(wp.x * 42. + a2 * 3.);
+vec3 snowy = diffuseColor.rgb * (1. + a1 * .28 + a2 * .3 + a4 * .22);
+snowy *= mix(vec3(1.), vec3(.68, .66, .65) * (1. - .12 * tread), slush);
+diffuseColor.rgb = mix(snowy, diffuseColor.rgb * vec3(.2, .215, .25) * (1. + a4 * .7), rut);
+${glints("(vec2(a1, a2) * .16 + a4 * .1)", "(.12 + rut * .9 + slush * .3)", 90, 0.85)}`;
+/** Утоптанный снег тротуара: вмятины от ног и тропа посередине */
+const TROD = `
+float a1 = texture2D(tile, wp.xz / 2.7).b - .5, a2 = texture2D(tile, wp.xz / .47).b - .5, a3 = texture2D(tile, wp.xz / .47 + vec2(.045, .03)).b - .5, a4 = texture2D(tile, wp.zx / .12).b - .5;
+float path = 1. - smoothstep(.5, 1.5, abs(wp.z + (wp.z < -28. ? 31.3 : 19.7) + a1 * .8));
+diffuseColor.rgb *= (1. + a1 * .2 + (a2 - a3) * 1.5 + a4 * .16) * mix(vec3(1.), vec3(.8, .81, .84) * (1. + a2 * .5), path);
+diffuseColor.rgb += vec3(.85, .92, 1.) * smoothstep(.3, .42, a4 + a2 * .6) * .16;`;
+/** Мостовая под снегом: он держится в швах и лежит пятнами, а протоптанные камни влажно блестят */
+const PAVE = `
+float b1 = texture2D(tile, wp.xz / 3.7).b - .5, b2 = texture2D(tile, wp.zx / .61).b - .5, b3 = texture2D(tile, wp.xz / .17).b - .5;
+diffuseColor.rgb *= .94 + b3 * .5 + b2 * .25;`;
+const paved = () => `${PAVE}
+${tiled(0.21, 0.17, 0.011, 0.42, { shift: 0.5, tone: 0.3, gloss: 0 })}
+float lies = smoothstep(-.02, .3, b1 * 1.5 + b2 * .45 + b3 * .1 - .02) * .85;
+lies = max(lies, (1. - body) * near * .8 * smoothstep(-.3, .05, b1 + b2 * .5));
+${glints("(vec2(b2, b3) * .2)", "(1. - lies) * body", 46, 0.34)}
+diffuseColor.rgb = mix(diffuseColor.rgb, min(diffuseColor.rgb * vec3(2.6, 3.2, 4.1), vec3(.93, .95, 1.)) * (1. + b3 * .3), lies * smoothstep(.55, .75, wn.y));`;
+
+/** Снег на хвое: лежит шапками на верхней стороне лап, у концов веток его меньше. Снизу ветка тёмная */
+const FROST = `
+vec3 fn = normalize(cross(dFdx(wp), dFdy(wp)));
+float above = smoothstep(.0, .22, dot(normalize(cameraPosition - wp), fn * sign(fn.y + 1e-5)));
+float cap = texture2D(tile, wp.xz / 1.7 + wp.y * .37).b + (texture2D(tile, wp.zx / .31).b - .5) * .4;
+diffuseColor.rgb *= vec3(.4, .52, .56); // в сумерках хвоя холоднее и темнее, чем в зале
+float held = smoothstep(.52, .66, cap) * smoothstep(.25, .6, abs(fn.y)) * above;
+diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(dot(vColor.rgb, vec3(.34, .5, .16))), vColor.rgb, .45) * vec3(.9, .96, 1.06) * 1.1, held * .92);`;
+
 /** Имена предметов начинаются с фактуры: PAINT_ground, TILE30_ground… (KIND в rooms_kit.py) */
 function finish(m: THREE.MeshBasicMaterial, name: string, t: Tiles, x: Extra): boolean {
   const kind = /\b([A-Z0-9]+)_/.exec(name)?.[1];
@@ -69,12 +117,18 @@ function finish(m: THREE.MeshBasicMaterial, name: string, t: Tiles, x: Extra): b
   else if (kind === "METRO") detail(m, "r-metro", t.weave, tiled(0.2, 0.1, 0.004, 0.55, { shift: 0.5, gloss: 0.3 }));
   else if (kind === "MARBLE") detail(m, "r-marble", x.marble, veins(2.4, 1.6) + tiled(0.6, 0.6, 0.003, 0.6, { tone: 0.04, gloss: 0.4 }));
   else if (kind === "VEINED") detail(m, "r-veined", x.marble, veins(1.6, 2.6) + tiled(0.6, 0.6, 0.004, 0.6, { tone: 0.05, gloss: 0.3 }));
-  else if (kind === "PAVE") detail(m, "r-pave", x.brick, `diffuseColor.rgb *= .75 + .28 * texture2D(tile, flatUv / .9).b;` + tiled(0.2, 0.1, 0.008, 0.5, { shift: 0.5, tone: 0.24, gloss: 0 }));
+  else if (kind === "PAVE") detail(m, "r-pave", t.weave, paved());
+  else if (kind === "ROAD") detail(m, "r-road", t.weave, ROAD);
+  else if (kind === "TROD") detail(m, "r-trod", t.weave, TROD);
   else if (kind === "BRICK") detail(m, "r-brick", x.brick, reliefBody([1.8, 1.8], 1.1, 0.75, 0.06));
   else if (kind === "LAMINATE") detail(m, "r-laminate", t.grain, planks(0.19, 1.28, 1.7));
   else if (kind === "BOARDS") detail(m, "r-boards", t.grain, planks(0.12, 3.2, 1.9));
   else if (kind === "CARPET") detail(m, "r-carpet", t.weave, "diffuseColor.rgb *= 1. + (texture2D(tile, flatUv / .7).b - .5) * .9;");
-  else if (kind === "SNOW") detail(m, "r-snow", t.weave, SNOW);
+  else if (kind === "FOLIAGE" && name.includes("yard")) {
+    m.map = t.sprig;
+    m.alphaTest = 0.4;
+    detail(m, "r-frost", t.weave, FROST);
+  } else if (kind === "SNOW") detail(m, "r-snow", t.weave, SNOW);
   else if (kind === "WOOD") detail(m, "r-wood", t.grain, GRAIN);
   else if (kind === "ART") {
     m.map = x.art;
@@ -154,7 +208,7 @@ export function createFittings(part: Part, root: THREE.Object3D, tiles: Tiles, l
     mesh.material = lamp(m);
     return mesh;
   };
-  const leaves: { door: (typeof DOORS)[number]; pivot: THREE.Group }[] = [];
+  const leaves: { door: (typeof DOORS)[number]; pivot: THREE.Group; /** скорость, когда хлопают, рад/с */ v: number; /** уже стукнула о косяк */ rang: boolean }[] = [];
   const hits: Fittings["hits"] = [];
   for (const door of DOORS.filter((d) => d.part === part)) {
     const node = root.getObjectByName(`DOOR_${door.id}`);
@@ -165,7 +219,13 @@ export function createFittings(part: Part, root: THREE.Object3D, tiles: Tiles, l
     pivot.rotation.y = door.open ? door.ajar : door.shut;
     pivot.add(mesh);
     root.add(pivot);
-    leaves.push({ door, pivot });
+    // плакаты на двери в модели висят на своих местах — дальше они ходят вместе со створкой
+    const hung = root.getObjectByName(`ART_door_${door.id}`);
+    if (hung) {
+      pivot.updateMatrixWorld(true);
+      pivot.attach(hung);
+    }
+    leaves.push({ door, pivot, v: 0, rang: false });
     hits.push({ key: door.key, mesh });
   }
 
@@ -201,14 +261,35 @@ export function createFittings(part: Part, root: THREE.Object3D, tiles: Tiles, l
     hits,
     step(ms, chairs) {
       let moving = false;
-      for (const { door, pivot } of leaves) {
+      for (const l of leaves) {
+        const { door, pivot } = l;
         const to = door.open ? door.ajar : door.shut;
         const left = to - pivot.rotation.y;
         if (!left) continue;
+        const knock = (kind: "slam" | "latch") => !door.open && ms < 1000 && knocks.push({ ...door.at, y: door.y + 1, kind });
+        if (door.slam) {
+          // толкнули с размаху: створка разгоняется до самого косяка и чуть отскакивает
+          l.v += Math.sign(left) * 34 * (ms / 1000);
+          const next = pivot.rotation.y + (l.v * ms) / 1000;
+          if (Math.sign(to - next) === Math.sign(left) && Math.abs(to - next) > 0.004) pivot.rotation.y = next;
+          else {
+            pivot.rotation.y = to - Math.sign(left) * 0.045;
+            Object.assign(l, { v: 0, rang: true });
+            door.slam = false;
+            knock("slam");
+          }
+          moving = true;
+          continue;
+        }
+        l.v = 0;
         // створка трогается сразу и мягко доходит до упора
         const next = pivot.rotation.y + left * (1 - Math.exp(-ms / 130));
         pivot.rotation.y = Math.abs(to - next) < 0.004 ? to : next;
-        moving ||= pivot.rotation.y !== to;
+        if (pivot.rotation.y !== to) moving = true;
+        else {
+          if (!l.rang) knock("latch");
+          l.rang = false;
+        }
       }
       for (const c of chairs) {
         const s = sets.get(c);
@@ -220,8 +301,8 @@ export function createFittings(part: Part, root: THREE.Object3D, tiles: Tiles, l
         const s = sets.get(c)!;
         s.lean = c.tip ? Math.min(1, s.lean + (ms / 330) * (0.35 + s.lean * 1.6)) : 0;
         put(c);
-        if (s.lean === (c.tip ? 1 : 0)) falling.delete(c);
-        else moving = true;
+        if (s.lean !== (c.tip ? 1 : 0)) moving = true;
+        else if (falling.delete(c) && c.tip && ms < 1000) knocks.push({ x: c.x, z: c.z, y: c.y, kind: "chair" });
       }
       return moving;
     },
@@ -236,10 +317,20 @@ export async function loadPart(part: Exclude<Part, "hall" | "corridor">, tiles: 
   root.traverse((o) => void (hash ||= o.userData.plan ?? ""));
   if (hash !== PLANS[part].hash) return null;
   const screen = root.getObjectByName("SCREEN_pc") as THREE.Mesh | undefined;
-  const fit = createFittings(part, root, tiles, (m) => roomLit(m, part));
+  // машины, которые ездят по улице, стоят в модели на одном месте; двигает их venue-yard.ts
+  const cars = ["CAR_a", "CAR_b"].flatMap((name) => {
+    const o = root.getObjectByName(name);
+    const mesh = o && meters(o);
+    o?.removeFromParent();
+    if (!mesh) return [];
+    mesh.material = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false });
+    return [mesh];
+  });
   for (const m of flatten(root, tiles, (m, name) => finish(m as THREE.MeshBasicMaterial, name, tiles, x) || !/FOLIAGE/.test(name))) roomLit(m, part);
   for (const o of [...root.children]) if (o.name.startsWith("PANES")) o.traverse((c) => c instanceof THREE.Mesh && (c.material = pane()));
-  return { part, root, fit, screen: screen ?? null };
+  // после flatten: материалы створок и стульев свои, общий разбор их не трогает
+  const fit = createFittings(part, root, tiles, (m) => roomLit(m, part));
+  return { part, root, fit, screen: screen ?? null, cars };
 }
 
 /** Картинки и камень в главном зале: их фактуры приходят вместе с остальными помещениями */

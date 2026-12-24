@@ -18,7 +18,7 @@ type WebApp = {
   showConfirm?: (message: string, cb: (ok: boolean) => void) => void;
   HapticFeedback?: { 
     notificationOccurred: (t: "success" | "error" | "warning") => void;
-    impactOccurred?: (s: "light" | "medium" | "soft") => void;
+    impactOccurred?: (s: "light" | "medium" | "heavy" | "soft") => void;
     selectionChanged?: () => void;
   };
 };
@@ -109,10 +109,11 @@ export async function tmaFetch(path: string, init: RequestInit = {}) {
 }
 
 /** Короткий тактильный отклик; старые клиенты Telegram просто его не поддерживают. */
-export function haptic(kind: "tap" | "select" | "success" | "error") {
+export function haptic(kind: "tap" | "heavy" | "select" | "success" | "error") {
   try {
     const h = getWebApp()?.HapticFeedback;
     if (kind === "tap") h?.impactOccurred?.("light");
+    else if (kind === "heavy") h?.impactOccurred?.("heavy");
     else if (kind === "select") h?.selectionChanged?.();
     else h?.notificationOccurred(kind);
   } catch {}

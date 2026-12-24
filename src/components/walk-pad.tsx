@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Armchair, ArrowBigUp, ChevronsDown, ChevronsUp, DoorClosed, DoorOpen, Grip, HandCoins, HandsFolded, Lightbulb, LightbulbOff, MessageCircle, MonitorPlay, PersonStanding, Smartphone, type LucideIcon } from "lucide-react";
+import { Armchair, ArrowBigUp, ChevronsDown, ChevronsUp, DoorClosed, DoorOpen, Grab, Grip, HandCoins, HandsFolded, Lightbulb, LightbulbOff, MessageCircle, MonitorPlay, PersonStanding, Smartphone, Zap, type LucideIcon } from "lucide-react";
 import { haptic } from "@/lib/telegram/webapp-client";
 
 /**
@@ -9,12 +9,12 @@ import { haptic } from "@/lib/telegram/webapp-client";
  * копится до ближайшего кадра: поворот головы (px вправо и вниз), приближение камеры (во сколько раз), прыжок, сесть
  * или встать, начать или закончить молитву (стоя или на коленях), предложить обняться или согласиться, сказать фразу (её номер) или своё сообщение, нажатая кнопка света, звёзды положены в ящик и нажатие на экран (доли экрана, 0…1): им можно щёлкнуть выключателем.
  */
-export type WalkInput = { side: number; ahead: number; run: boolean; low: boolean; lookX: number; lookY: number; zoom: number; jump: boolean; act: boolean; pray: boolean; kneel: boolean; hug: boolean; yes: number | null; lamp: number | null; door: boolean; say: number | string | null; gave: boolean; tap: { x: number; y: number } | null };
-export const stillInput = (): WalkInput => ({ side: 0, ahead: 0, run: false, low: false, lookX: 0, lookY: 0, zoom: 1, jump: false, act: false, pray: false, kneel: false, hug: false, yes: null, lamp: null, door: false, say: null, gave: false, tap: null });
-/** Что предложить у стула: сесть, встать, поднять упавший или ничего */
-export type ChairAct = "sit" | "stand" | "lift" | null;
-/** Дверь перед человеком: что с ней можно сделать; locked — заперта */
-export type DoorAct = "open" | "close" | "locked" | null;
+export type WalkInput = { side: number; ahead: number; run: boolean; low: boolean; lookX: number; lookY: number; zoom: number; jump: boolean; act: boolean; pray: boolean; kneel: boolean; hug: boolean; yes: number | null; lamp: number | null; door: boolean; /** захлопнуть дверь с размаху */ slam: boolean; /** взять стул в руки или поставить */ take: boolean; say: number | string | null; gave: boolean; tap: { x: number; y: number } | null };
+export const stillInput = (): WalkInput => ({ side: 0, ahead: 0, run: false, low: false, lookX: 0, lookY: 0, zoom: 1, jump: false, act: false, pray: false, kneel: false, hug: false, yes: null, lamp: null, door: false, slam: false, take: false, say: null, gave: false, tap: null });
+/** Что предложить у стула: сесть (и взять его в руки, если он не прибит), встать, поднять упавший, поставить или ничего */
+export type ChairAct = "sit" | "bench" | "stand" | "lift" | "put" | null;
+/** Дверь перед человеком: что с ней можно сделать */
+export type DoorAct = "open" | "close" | null;
 
 /** Клавиши выключателя, у которого стоит человек: что гасят и горит ли; null — выключатели далеко */
 export type LampState = { name: string; on: boolean }[] | null;
@@ -85,6 +85,11 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
     send({ pray: true });
   };
   const swing = () => send({ door: true });
+  const slam = () => door === "close" && send({ slam: true });
+  const take = () => {
+    haptic("tap");
+    send({ take: true });
+  };
   const lamp = (i: number) => {
     haptic("tap");
     send({ lamp: i });
@@ -100,9 +105,9 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
   const watch = () => openWindow(onWatch);
   const actions = () => openWindow(onActions);
   const interact = () => (desk ? watch() : tithe && !chair ? give() : act());
-  const keys = useRef({ jump, act: interact, pray, chat, actions, crouch: () => crouch(!low) });
+  const keys = useRef({ jump, act: interact, pray, chat, actions, slam, take, crouch: () => crouch(!low) });
   useEffect(() => {
-    keys.current = { jump, act: interact, pray, chat, actions, crouch: () => crouch(!low) };
+    keys.current = { jump, act: interact, pray, chat, actions, slam, take, crouch: () => crouch(!low) };
   });
 
   useEffect(() => {
@@ -126,7 +131,7 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
       if (e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return;
       const digit = Number(/^Digit([1-3])$/.exec(e.code)?.[1]);
       if (digit) return e.repeat ? undefined : changed.current((i) => Object.assign(i, { lamp: digit - 1 }));
-      const once = { Space: "jump", KeyE: "act", KeyF: "pray", KeyT: "chat", KeyQ: "actions", KeyC: "crouch" }[e.code] as keyof typeof keys.current | undefined;
+      const once = { Space: "jump", KeyE: "act", KeyF: "pray", KeyT: "chat", KeyQ: "actions", KeyR: "slam", KeyG: "take", KeyC: "crouch" }[e.code] as keyof typeof keys.current | undefined;
       if (!once && !(e.code in KEYS) && !e.code.startsWith("Shift")) return;
       if (!e.code.startsWith("Shift")) e.preventDefault();
       if (e.repeat) return;
@@ -248,9 +253,23 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
       )}
       {/* кнопки стоят два на два: столбиком они не помещаются, когда телефон набок */}
       <div className={`pointer-events-none absolute bottom-[calc(var(--safe-bottom)+22px)] short:bottom-[calc(var(--safe-bottom)+8px)] right-[calc(var(--safe-right)+16px)] flex flex-col items-end gap-3 *:pointer-events-auto ${quiet}`}>
-        {door && chair !== "stand" && <PadButton label={door === "close" ? "Закрыть дверь" : "Открыть дверь"} text={door === "close" ? "Закрыть" : "Открыть"} Icon={door === "close" ? DoorClosed : DoorOpen} onPress={swing} className="fade h-12 px-5" />}
+        {door && chair !== "stand" && chair !== "put" && (
+          <div className="flex gap-2">
+            {door === "close" && <PadButton label="Хлопнуть дверью" text="Хлопнуть" Icon={Zap} onPress={slam} className="fade h-12 px-4" />}
+            <PadButton label={door === "close" ? "Закрыть дверь" : "Открыть дверь"} text={door === "close" ? "Закрыть" : "Открыть"} Icon={door === "close" ? DoorClosed : DoorOpen} onPress={swing} className="fade h-12 px-5" />
+          </div>
+        )}
         {desk && <PadButton label="Смотреть камеры" text="Камеры" Icon={MonitorPlay} onPress={watch} className="fade h-12 px-5" />}
-        {chair && <PadButton label={{ sit: "Сесть на стул", stand: "Встать", lift: "Поднять стул" }[chair]} text={{ sit: "Сесть", stand: "Встать", lift: "Поднять" }[chair]} Icon={chair === "stand" ? PersonStanding : Armchair} onPress={act} className="fade h-12 px-5" />}
+        {chair && (
+          <div className="flex gap-2">
+            {(chair === "sit" || chair === "lift") && <PadButton label="Взять стул" text="Взять" Icon={Grab} onPress={take} className="fade h-12 px-4" />}
+            {chair === "put" ? (
+              <PadButton label="Поставить стул" text="Поставить" Icon={Armchair} onPress={take} className="fade h-12 px-5" />
+            ) : (
+              <PadButton label={chair === "stand" ? "Встать" : chair === "lift" ? "Поднять стул" : "Сесть на стул"} text={chair === "stand" ? "Встать" : chair === "lift" ? "Поднять" : "Сесть"} Icon={chair === "stand" ? PersonStanding : Armchair} onPress={act} className="fade h-12 px-5" />
+            )}
+          </div>
+        )}
         {tithe && !chair && <PadButton label="Положить десятину" text="Десятина" Icon={HandCoins} onPress={give} className="fade h-12 px-5" />}
         {praying && <PadButton label="Закончить молитву" text="Аминь" Icon={HandsFolded} onPress={pray} className="fade h-12 px-5" />}
         <div className="grid grid-cols-2 place-items-center gap-3">
@@ -277,7 +296,7 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
           ) : (
             <>
               <span className="pointer-fine:hidden">Слева идти, справа смотреть. Джойстик до упора вперёд — бег</span>
-              <span className="hidden pointer-fine:inline">Щёлкните, чтобы смотреть мышью. WASD — идти, Shift — бег, пробел — прыжок, C — пригнуться, E — сесть, открыть дверь или щёлкнуть выключателем, F — помолиться, Q — действия, T — чат</span>
+              <span className="hidden pointer-fine:inline">Щёлкните, чтобы смотреть мышью. WASD — идти, Shift — бег, пробел — прыжок, C — пригнуться, E — сесть, открыть дверь или щёлкнуть выключателем, R — хлопнуть дверью, G — взять или поставить стул, F — помолиться, Q — действия, T — чат</span>
             </>
           )}
         </p>

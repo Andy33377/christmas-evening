@@ -1,17 +1,22 @@
 import * as THREE from "three";
-import { createKolya, kolyaStart } from "@/lib/kolya";
+import { BARTOLYA, bartolyaStart, createKolya, KOLYA, kolyaStart } from "@/lib/kolya";
 import { floorAt } from "@/lib/walk";
 import { createHeading, under } from "./gait";
 import { glue, solid } from "./gear";
 import { footShadow, type HallScene } from "./hall-scene";
-import { caption, discard } from "./others";
+import { shakeAt } from "./hug";
+import { caption, discard, shakePoints } from "./others";
 import { loadKit, type Figure } from "./people";
 import { roomTinted } from "./room-light";
 
-/** Дядя Коля на прогулке: фигура с метлой, имя и слова над головой. Куда идти и что делать, решает lib/kolya.ts */
+/** Дядя Коля с метлой и Бартоля в кожанке: фигура, имя и слова над головой. Куда идти и что делать, решает lib/kolya.ts */
 export type Janitor = {
   /** dt — с; you — человек, который гуляет. true — он на виду и движется, нужен следующий кадр */
   step(dt: number, now: number, you: { x: number; z: number; feet: number; yaw: number } | null, camera: THREE.PerspectiveCamera): boolean;
+  /** где он стоит и свободна ли у него рука */
+  where(): { x: number; z: number; feet: number } | null;
+  /** ему протянули руку; false — он занят */
+  salam(): boolean;
   /** начать прогулку заново */
   reset(): void;
   dispose(): void;
@@ -38,15 +43,20 @@ const REST = [new THREE.Vector3(0.3, 0.72, 0.5), new THREE.Vector3(0.24, 0.86, -
 const BACK = [new THREE.Vector3(-0.24, 0.42, 0.2), new THREE.Vector3(0.26, 1.62, 0.21)]; // за спиной, пока руки заняты стулом
 const UP = new THREE.Vector3(0, 1, 0);
 
-export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D) => Promise<unknown>): Promise<Janitor> {
-  const kit = await loadKit("k");
+const WHO = { k: { name: "Дядя Коля", who: KOLYA, start: kolyaStart }, j: { name: "Бартоля", who: BARTOLYA, start: bartolyaStart } };
+const LEFT = [new THREE.Vector3(-0.36, 0.01, -0.16), new THREE.Vector3(-0.31, 1.33, -0.12)]; // опёрся на метлу левой, правую подал
+
+export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D) => Promise<unknown>, id: keyof typeof WHO): Promise<Janitor> {
+  const self = WHO[id];
+  const kit = await loadKit(id);
   const tool = broom();
+  tool.visible = self.who.broom;
   await prepare(new THREE.Group().add(kit.sample, tool));
   const figure: Figure = kit.make();
   const group = new THREE.Group();
   const spot = footShadow();
   const foot = new THREE.Mesh(spot.geometry, spot.material);
-  const name = caption("Дядя Коля", false);
+  const name = caption(self.name, false);
   figure.root.add(tool);
   group.add(figure.root, foot, name);
   group.visible = false;
@@ -67,7 +77,7 @@ export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D
   };
   return {
     step(dt, now, you, camera) {
-      kolya ??= createKolya(kolyaStart());
+      kolya ??= createKolya(self.start(), Math.random, self.who);
       // после паузы (свёрнутое приложение, долгий кадр) навёрстывает не больше секунды
       for (let left = Math.min(dt, 1); left > 0; left -= 0.05) kolya.step(Math.min(left, 0.05), you);
       const { me } = kolya;
@@ -91,11 +101,16 @@ export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D
       const arc = Math.sin(t);
       const lift = Math.max(0, -Math.cos(t)) * 0.05;
       const { sweep, bend, carry } = me;
+      const meet = me.shake >= 0 && you ? shakeAt(me.shake * 1000) : null;
+      const points = meet?.k && you ? shakePoints({ ...me.at, feet: me.feet }, me.yaw, you, meet.y) : null;
+      const given = meet ? THREE.MathUtils.smoothstep(me.shake, 0, 0.45) * (1 - THREE.MathUtils.smoothstep(me.shake, 2.9, 3.35)) : 0;
       const busy = Math.max(bend, carry);
       low.set(arc * 0.32, 0.01 + lift, -0.62 + Math.abs(arc) * 0.08);
       high.set(-0.1 + arc * 0.06, 1.24, -0.2);
       low.lerpVectors(REST[0], low, sweep).lerp(BACK[0], busy);
       high.lerpVectors(REST[1], high, sweep).lerp(BACK[1], busy);
+      low.lerp(LEFT[0], given);
+      high.lerp(LEFT[1], given);
       dir.subVectors(high, low).normalize();
       tool.position.copy(low);
       tool.quaternion.setFromUnitVectors(UP, dir);
@@ -103,10 +118,10 @@ export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D
       hands.L.copy(low).addScaledVector(dir, 1.08);
       hands.R.lerp(chairHand.set(0.2, 0.78, -0.45), busy);
       hands.L.lerp(chairHand.set(-0.2, 0.78, -0.45), busy);
-      hands.k.R = 1;
-      hands.k.L = Math.max(sweep, busy);
+      hands.k.R = 1 - given;
+      hands.k.L = Math.max(sweep, busy, given);
       const turnedDir = headed(me.at.x, me.at.z, me.yaw);
-      figure.pose(me.way, me.pace, now, { sit: 0, low: sweep * 0.18 + bend * 0.45, air: 0, hold: 0, pray: 0, wave: 0, dir: turnedDir, ground: far < 9 ? under(floorAt, me.at, me.yaw, me.feet) : undefined, grasp: hands });
+      figure.pose(me.way, me.pace, now, { sit: 0, low: sweep * 0.18 + bend * 0.45, air: 0, hold: 0, pray: 0, wave: 0, dir: turnedDir, ground: far < 9 ? under(floorAt, me.at, me.yaw, me.feet) : undefined, grasp: self.who.broom ? hands : undefined, shake: meet && points ? { ...meet, ...points, k: meet.k * points.near, pat: self.who.broom ? 0 : meet.pat * points.near } : undefined });
 
       const text = Math.min(1, far / 3);
       for (const s of [name, speech]) s?.scale.set(s.userData.w * text, s.userData.h * text, 1);
@@ -116,6 +131,8 @@ export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D
       if (speech) speech.position.y = top + 0.085 * text;
       return true;
     },
+    where: () => (kolya && group.visible ? { ...kolya.me.at, feet: kolya.me.feet } : null),
+    salam: () => !!kolya?.salam(),
     reset() {
       kolya = null;
       headed = createHeading();

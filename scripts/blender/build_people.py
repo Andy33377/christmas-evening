@@ -33,8 +33,10 @@ PEOPLE = {
     "d": dict(sex="female", tall=0.55, skin="young_caucasian_female2", tone=(236, 192, 168), hair="toigo_curled_under_bob", color=(96, 66, 46), outfit="male_casualsuit02", knit="fir", skirt=(60, 56, 60), shoes="shoes03", brow="010", face={"head/head-oval": 0.4, "chin/chin-width-decr": 0.5, "nose/nose-scale-horiz-decr": 0.5, "nose/nose-scale-vert-decr": 0.3}, eyes="brownlight", look=26, hands="clasp", walk=True, apart=True),
     "e": dict(sex="male", tall=0.52, skin="young_caucasian_male", tone=(226, 180, 152), hair="short02", color=(38, 31, 28), outfit="male_casualsuit05", shoes="shoes01", brow="004", face={"head/head-oval": 0.3, "nose/nose-scale-horiz-decr": 0.2}, eyes="darkbrown", look=10, hands="one", beard=0.85, walk=True, apart=True),
     "f": dict(sex="female", tall=0.56, skin="young_caucasian_female", tone=(240, 200, 178), hair="ponytail01", color=(134, 98, 66), outfit="male_casualsuit02", knit="blue", skirt=(44, 54, 78), shoes="shoes03", brow="011", face={"head/head-oval": 0.6, "chin/chin-width-decr": 0.4, "nose/nose-point-up": 0.4, "nose/nose-scale-horiz-decr": 0.5}, eyes="blue", look=-12, hands="knees", walk=True, apart=True),
-    # дядя Коля, который прибирает в церкви: пожилой, с усами, в рабочем комбинезоне. Собирательный, как и все; за столами не сидит
-    "k": dict(sex="male", old=0.62, tall=0.42, skin="middleage_caucasian_male", tone=(232, 190, 166), hair="short04", color=(150, 146, 140), outfit="male_worksuit01", shoes="shoes01", brow="008", face={"head/head-round": 0.35, "head/head-fat-incr": 0.35, "nose/nose-scale-horiz-incr": 0.25, "head/head-age-decr": 0.15}, eyes="grey", look=0, hands="one", beard=0.22, tache=0.92, walk=True, apart=True, seated=False),
+    # дядя Коля, который прибирает в церкви: лысый, с щетиной, в рабочем комбинезоне. Собирательный, как и все; за столами не сидит
+    "k": dict(sex="male", old=0.5, tall=0.46, skin="middleage_caucasian_male", tone=(228, 182, 156), hair=None, shaved=0.13, color=(72, 60, 52), outfit="male_worksuit01", shoes="shoes01", brow="008", face={"head/head-round": 0.2, "head/head-fat-incr": 0.2, "nose/nose-scale-horiz-incr": 0.2, "head/head-age-decr": 0.25, "chin/chin-width-incr": 0.3}, eyes="grey", look=0, hands="one", beard=0.34, tache=0.34, walk=True, apart=True, seated=False),
+    # Бартоля: чёрная кожаная куртка, джинсы. Лицо тоже собирательное
+    "j": dict(sex="male", tall=0.56, skin="young_caucasian_male2", tone=(222, 176, 148), hair="short02", color=(34, 27, 24), outfit="male_casualsuit02", leather=(30, 29, 31), shirt=(206, 202, 194), trousers=(40, 48, 66), boots=(34, 30, 30), shoes="shoes01", brow="004", face={"head/head-oval": 0.4, "chin/chin-width-incr": 0.25, "nose/nose-scale-horiz-decr": 0.15}, eyes="brown", look=0, hands="one", beard=0.42, walk=True, apart=True, seated=False),
 }
 # одежда скромная: у девушек свитер и юбка почти до пола, у парней рубашка или свитер и брюки; коротких и открытых вещей нет
 # у всех чуть полнее щёки и крупнее глаза: у заготовок впалые лица
@@ -403,16 +405,55 @@ def knit(atlas, part, tv, flat, index, v, yarn):
     top = upper(dict(part, uv=flat), tv, index, v)
     arm = [np.array([b.startswith(("upperarm", "lowerarm", "wrist", "finger", "metacarpal")) and b.endswith(s) for b in ORDER]) for s in (".L", ".R")]
     sleeve = [skin[:, m].sum(1)[tv].mean(1) > 0.5 for m in arm]
-    img = np.asarray(atlas).astype(np.float32).copy()
-    done = np.zeros(img.shape[:2], bool)
     ST, RW = 0.115, 0.095  # петля: ширина и высота, дм
     base, one, two = (np.array(c, float) for c in YARN[yarn])
     lines = np.zeros((len(BAND), 52), int)  # 52 делится на ширину всех мотивов: 1, 2, 4, 13
     for i, q in enumerate(BAND):
         lines[i] = [".xo".index(q[c % len(q)]) for c in range(52)]
     hem = pos[np.unique(tv[top])][:, 1].min()
+
+    def stitch(c, t, side):
+        if side is None:
+            mid = at("spine03")
+            ang = np.arctan2(c[:, 0], c[:, 2] - mid[2] + 0.1)
+            col = ang / (2 * math.pi) * 78 + 6.5
+            row = (at("upperarm01.L")[1] - 0.35 - c[:, 1]) / RW
+            rib = c[:, 1] < hem + 0.55
+        else:
+            along, ang, long = round_arm(at, side, c)
+            col = ang / (2 * math.pi) * 39
+            row = (along - 0.35) / RW
+            rib = along > long - 0.5
+        ri, ci = np.floor(row).astype(int), np.floor(col).astype(int)
+        code = np.where((ri >= 0) & (ri < len(BAND)), lines[np.clip(ri, 0, len(BAND) - 1), ci % 52], 0)
+        code = np.where((ri >= len(BAND) + 3) & (ri % 5 == 0) & ((ci + (ri // 5 % 2) * 3) % 6 == 0), 1, code)
+        code = np.where(rib, 0, code)
+        rgb = np.stack([base, one, two])[code]
+        fx, fy = col - ci, row - ri
+        light = 0.86 + 0.18 * np.sin(math.pi * fx) * (0.75 + 0.25 * np.cos(2 * math.pi * (fy - np.abs(fx - 0.5))))  # «косичка» петли
+        light = np.where(rib, 0.74 + 0.3 * np.abs(np.sin(math.pi * col / 2)), light)
+        return rgb * light[:, None]
+
+    brush(atlas, pos, tv, flat, index, np.flatnonzero(top), sleeve, stitch)
+
+
+def round_arm(at, side, c):
+    """Где точка рукава: сколько от плеча вниз, угол вокруг руки и длина руки"""
+    s = "LR"[side]
+    A, B = at(f"upperarm01.{s}"), at(f"wrist.{s}")
+    d = (B - A) / np.linalg.norm(B - A)
+    e = np.cross(d, (0, 0, 1.0))
+    e /= np.linalg.norm(e)
+    m = c - A
+    return m @ d, np.arctan2(m @ e, m @ np.cross(d, e)), np.linalg.norm(B - A)
+
+
+def brush(atlas, pos, tv, flat, index, chosen, sleeve, colour):
+    """Раскрасить верх одежды по месту на теле. colour(точки, треугольник, рукав) → цвета"""
+    img = np.asarray(atlas).astype(np.float32).copy()
+    done = np.zeros(img.shape[:2], bool)
     x, y, w, h = TILE["outfit"]
-    for t in np.flatnonzero(top):
+    for t in chosen:
         q = flat[index[t]] * ATLAS
         lo, hi = np.floor(q.min(0)).astype(int) - 1, np.ceil(q.max(0)).astype(int) + 2
         lo, hi = np.maximum(lo, (x, y)), np.minimum(hi, (x + w, y + h))
@@ -431,35 +472,8 @@ def knit(atlas, part, tv, flat, index, v, yarn):
             continue
         P = pos[tv[t]]
         c = P[0] + u[hit][:, None] * (P[1] - P[0]) + k[hit][:, None] * (P[2] - P[0])
-        side = next((s for s in (0, 1) if sleeve[s][t]), None)
-        if side is None:
-            mid = at("spine03")
-            ang = np.arctan2(c[:, 0], c[:, 2] - mid[2] + 0.1)
-            col = ang / (2 * math.pi) * 78 + 6.5
-            row = (at("upperarm01.L")[1] - 0.35 - c[:, 1]) / RW
-            rib = c[:, 1] < hem + 0.55
-        else:
-            s = "LR"[side]
-            A, B = at(f"upperarm01.{s}"), at(f"wrist.{s}")
-            d = (B - A) / np.linalg.norm(B - A)
-            e = np.cross(d, (0, 0, 1.0))
-            e /= np.linalg.norm(e)
-            f = np.cross(d, e)
-            m = c - A
-            ang = np.arctan2(m @ e, m @ f)
-            col = ang / (2 * math.pi) * 39
-            row = (m @ d - 0.35) / RW
-            rib = m @ d > np.linalg.norm(B - A) - 0.5
-        ri, ci = np.floor(row).astype(int), np.floor(col).astype(int)
-        code = np.where((ri >= 0) & (ri < len(BAND)), lines[np.clip(ri, 0, len(BAND) - 1), ci % 52], 0)
-        code = np.where((ri >= len(BAND) + 3) & (ri % 5 == 0) & ((ci + (ri // 5 % 2) * 3) % 6 == 0), 1, code)
-        code = np.where(rib, 0, code)
-        rgb = np.stack([base, one, two])[code]
-        fx, fy = col - ci, row - ri
-        light = 0.86 + 0.18 * np.sin(math.pi * fx) * (0.75 + 0.25 * np.cos(2 * math.pi * (fy - np.abs(fx - 0.5))))  # «косичка» петли
-        light = np.where(rib, 0.74 + 0.3 * np.abs(np.sin(math.pi * col / 2)), light)
         px, py = xx[hit], yy[hit]
-        img[py, px, :3] = rgb * light[:, None]
+        img[py, px, :3] = colour(c, t, next((s for s in (0, 1) if sleeve[s][t]), None))
         done[py, px] = True
     for _ in range(4):  # запас вокруг кусков, чтобы на швах не было каймы
         for ax, d in ((0, 1), (0, -1), (1, 1), (1, -1)):
@@ -468,6 +482,79 @@ def knit(atlas, part, tv, flat, index, v, yarn):
             img[near] = np.roll(img, d, ax)[near]
             done |= near
     atlas.paste(Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)))
+
+
+def leather(atlas, part, tv, flat, index, v, p):
+    """Кожаная куртка поверх кроя свитера: отвороты, косая молния, карманы, погоны, строчка. Блики — от складок и формы тела"""
+    J = BASE.meta["joints"]
+    at = lambda b: v[J[f"{b}____head"]].mean(0)
+    pos, skin = part["pos"], part["skin"]
+    top = upper(dict(part, uv=flat), tv, index, v)
+    arm = [np.array([b.startswith(("upperarm", "lowerarm", "wrist", "finger", "metacarpal")) and b.endswith(s) for b in ORDER]) for s in (".L", ".R")]
+    sleeve = [skin[:, m].sum(1)[tv].mean(1) > 0.5 for m in arm]
+    # сглаженные нормали: блеск идёт по форме, а не гранями
+    nrm = np.zeros_like(pos)
+    q = pos[tv]
+    np.add.at(nrm, tv, np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0])[:, None])
+    nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-9)
+    hide, shirt = np.array(p["leather"], float), np.array(p["shirt"], float)
+    steel, dark = np.array((176, 178, 184), float), np.array((12, 12, 13), float)
+    hem = pos[np.unique(tv[top])][:, 1].min()
+    neck, chest = at("neck01"), at("upperarm01.L")[1]
+    rng = np.random.default_rng(4)
+    waves = [(rng.normal(0, 1, 3) * f, rng.uniform(0, 6.28), g) for f, g in ((3.2, 1.0), (5.5, 0.8), (9.0, 0.55), (17.0, 0.35), (31.0, 0.22), (52.0, 0.16))]
+    line = lambda d, wide: np.clip(1.5 - np.abs(d) / wide, 0, 1)[:, None]
+
+    def colour(c, t, side):
+        crease = sum(g * np.sin(c @ f + ph + 1.4 * np.sin(c @ f[[1, 2, 0]] * 0.6)) for f, ph, g in waves) / 3
+        n = nrm[tv[t]].mean(0)
+        sheen = max(0.0, float(n @ np.array([0.35, 0.72, 0.6]))) ** 5
+        light = 1.0 + 0.42 * crease + 1.5 * sheen * np.clip(0.75 + crease, 0.2, 1.6) + 2.2 * np.clip(crease - 0.42, 0, 1)
+        rgb = hide * light[:, None]
+        put = lambda k, tint: rgb * (1 - k) + tint * k
+        X, Y = c[:, 0], c[:, 1]
+        if side is None:
+            front = float(n[2]) > 0.05
+            if front:
+                open_ = chest - 1.35  # докуда расстёгнута
+                gap = np.clip((Y - open_) / 1.9, 0, 1) * 0.62
+                zip_ = 0.16 - np.clip((open_ - Y) / 3.2, 0, 1) * 0.34  # молния уходит наискось
+                inside = np.clip((gap - np.abs(X - 0.1 * (Y < open_))) / 0.03, 0, 1)[:, None] * (Y > open_)[:, None]
+                rib = 0.93 + 0.07 * np.sin(X * 60)
+                rgb = put(inside, shirt * rib[:, None] * (0.72 + 0.28 * np.clip((gap - np.abs(X)) / 0.3, 0, 1))[:, None])
+                lapel = gap + 0.12 + 0.5 * np.clip((Y - open_) / 1.4, 0, 1) * np.clip((chest + 0.55 - Y) / 0.5, 0, 1)
+                on = (Y > open_) & (np.abs(X) > gap)
+                rgb = put(line(np.abs(X) - lapel, 0.028) * on[:, None], dark)
+                rgb = put(line(np.abs(X) - lapel + 0.05, 0.02) * on[:, None] * 0.35, steel * 0.5)
+                rgb = put(line(np.abs(X) - gap, 0.022) * (Y > open_)[:, None], steel * (0.75 + 0.25 * np.sign(np.sin(Y * 130)))[:, None])
+                low = (Y <= open_)[:, None]
+                rgb = put(line(X - zip_, 0.075) * low, dark)
+                rgb = put(line(X - zip_, 0.026) * low, steel * (0.72 + 0.28 * np.sign(np.sin(Y * 130)))[:, None])
+                for s in (-1, 1):  # косые карманы на молниях
+                    d = (Y - (hem + 1.35)) - s * (X - s * 0.95) * 0.9
+                    near = (np.abs(X - s * 0.98) < 0.36)[:, None]
+                    rgb = put(line(d, 0.06) * near, dark)
+                    rgb = put(line(d, 0.022) * near, steel * (0.75 + 0.25 * np.sign(np.sin(X * 120)))[:, None])
+            else:
+                rgb = put(line(Y - (chest - 0.55), 0.022), dark)  # кокетка на спине
+                rgb = put(line(X, 0.018) * (Y < chest - 0.55)[:, None] * 0.7, dark)
+            band = Y < hem + 0.42
+            rgb = np.where(band[:, None], rgb * 0.82, rgb)
+            rgb = put(line(Y - hem - 0.42, 0.024), dark)
+            rgb = put(line(np.abs(X) - 1.02, 0.016) * (Y > hem + 0.42)[:, None] * (0.7 if front else 0.4), dark)
+            collar = Y > neck[1] - 0.35
+            rgb = put(line(Y - neck[1] + 0.35, 0.03) * (np.abs(X) > 0.5)[:, None], dark) if front else np.where(collar[:, None], rgb * 1.12, rgb)
+        else:
+            along, ang, long = round_arm(at, side, c)
+            rgb = put(line(along - 0.12, 0.024), dark)  # шов плеча
+            rgb = put(line(along - long + 0.32, 0.022), dark)
+            ridge = np.clip(1 - np.abs(along - long * 0.52) / 0.42, 0, 1) * (0.5 + 0.5 * np.sin(along * 24 + 0.8 * np.sin(ang)))  # складки на локте
+            rgb = rgb * (1 + 0.55 * ridge * np.clip(crease + 0.7, 0, 1))[:, None]
+            cuff = (along > long - 1.0) & (along < long - 0.02)
+            rgb = put(line(ang - 1.9, 0.06) * cuff[:, None], steel * 0.8)
+        return rgb
+
+    brush(atlas, pos, tv, flat, index, np.flatnonzero(top), sleeve, colour)
 
 
 def spots(flat, index, pos, box):
@@ -576,6 +663,10 @@ def complexion(atlas, name, flat, index, tv, pos, v, p, under):
     side = side * ease((Y - mouth[1]) / 0.2)  # шея под стрижкой чистая
     k = (side * ease((place[..., 3] - 0.62) / 0.36) * np.clip(0.9 + 0.2 * noise, 0, 1))[..., None]
     skin = skin * (1 - k) + root * 0.8 * k
+    if p.get("shaved"):  # бритая голова: по бокам и сзади тень от волосков, макушка чистая
+        k = ease((Y - eye[1] + 0.25) / 0.6) * np.maximum(ease((X - 0.45) / 0.4), 1 - front) * ease((eye[1] + 1.35 - Y) / 0.8)
+        k = (k * p["shaved"] * np.clip(0.9 + 0.3 * noise, 0, 1.2))[..., None]
+        skin = skin * (1 - k) + root * k
     img[y : y + h, x : x + w, :3] = np.where(have[..., None], skin, tone)
     done = have.copy()
     for _ in range(3):  # запас вокруг кусков
@@ -590,7 +681,7 @@ def character(p):
     v = shaped(p)
     hidden = np.zeros(NV, bool)
     parts = {}
-    for key, path in (("outfit", f"outfit_{p['outfit']}"), ("shoes", f"shoes_{p['shoes']}"), ("hair", f"hair_{p['hair']}"), ("brow", f"eyebrows_eyebrow{p['brow']}"), ("lash", "eyelashes_eyelashes01"), ("eyes", "eyes_low-poly")):
+    for key, path in (("outfit", f"outfit_{p['outfit']}"), ("shoes", f"shoes_{p['shoes']}"), *([("hair", f"hair_{p['hair']}")] if p["hair"] else []), ("brow", f"eyebrows_eyebrow{p['brow']}"), ("lash", "eyelashes_eyelashes01"), ("eyes", "eyes_low-poly")):
         parts[key] = proxy(path, v, hidden)
     TILE["outfit"] = (0, 0, 960, 704 if p.get("skirt") else 1024)
     if p.get("skirt"):  # от джинсов ничего не остаётся
@@ -611,16 +702,15 @@ def character(p):
     for key, q in (("face", top & near_face), ("hands", ~(top & near_face))):
         parts[key] = dict(pos=v, skin=WEIGHTS, fv=fv[q], fu=fu[q], uv=uv)
     # кожа под волосами чуть утоплена: после упрощения сетки она не проступит пятнами
-    face, hair = parts["face"], parts["hair"]
-    htri, _ = triangles(hair)
-    cover = BVHTree.FromPolygons(hair["pos"].tolist(), htri.tolist())
+    face, hair = parts["face"], parts.get("hair")
+    cover = hair and BVHTree.FromPolygons(hair["pos"].tolist(), triangles(hair)[0].tolist())
     ftri, _ = triangles(face)
     nrm = np.zeros_like(v)
     q = v[ftri]
     np.add.at(nrm, ftri, np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0])[:, None])
     nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-9)
     sunk, under = v.copy(), np.zeros(NV)
-    for i in np.unique(ftri):
+    for i in np.unique(ftri) if cover else ():
         if cover.ray_cast(Vector(v[i] - nrm[i] * 0.02), Vector(nrm[i]), 0.6)[0] is not None and cover.find_nearest(Vector(v[i]))[3] < 0.17:
             sunk[i] -= nrm[i] * 0.05
             under[i] = 1
@@ -656,11 +746,13 @@ def character(p):
             res.append((key, q["pos"], q["skin"], tv, np.stack([(x + 4 + k[:, 0] * (w - 8)) / ATLAS[0], (y + 4 + k[:, 1] * (h - 8)) / ATLAS[1]], 1), index.reshape(-1, 3)))
             continue
         path = pics.get(key) or (f"eyebrows_eyebrow{p['brow']}.png" if key == "brow" else q["meta"]["material"]["diffuse"])
-        flat = tile(atlas, key, q["uv"][used], path, dict(hair=p["color"], brow=tuple(c * (0.95 if p["sex"] == "female" else 0.8) for c in p["color"]), lash=(30, 22, 18), outfit=dict(plain=p["trousers"]) if p.get("trousers") else p.get("dye")).get(key), focus if key == "face" else None)
+        flat = tile(atlas, key, q["uv"][used], path, dict(hair=p["color"], brow=tuple(c * (0.95 if p["sex"] == "female" else 0.8) for c in p["color"]), lash=(30, 22, 18), shoes=p.get("boots") and dict(plain=p["boots"]), outfit=dict(plain=p["trousers"]) if p.get("trousers") else p.get("dye")).get(key), focus if key == "face" else None)
         if key in ("face", "hands"):
             complexion(atlas, key, flat, index.reshape(-1, 3), tv, q["pos"], v, p, under)
         if key == "outfit" and p.get("knit"):
             knit(atlas, q, tv, flat, index.reshape(-1, 3), v, p["knit"])
+        if key == "outfit" and p.get("leather"):
+            leather(atlas, q, tv, flat, index.reshape(-1, 3), v, p)
         res.append((key, q["pos"], q["skin"], tv, flat, index.reshape(-1, 3)))
     return v, res, atlas
 

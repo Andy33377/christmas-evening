@@ -9,8 +9,10 @@ import kit
 
 STACK = [Matrix.Identity(4)]
 SURF, SMALL, WOODS, GLASS, LEAFY, BULBS = [], [], [], [], [], []
+LUMPS, FAR = [], []  # снег сугробов — ему приложение рисует искры; FAR — поверхности со своей картинкой света (улица)
 WALK = {"zones": [], "floors": [], "blocks": [], "rooms": [], "doors": [], "switches": [], "chairs": [], "spots": []}
 LOOSE, SCREENS, ARTS = [], [], []  # створки и стулья двигаются в приложении, экраны оно рисует само
+HUNG = {}  # картинки на створках: приложение вешает их на саму дверь
 KIND = {}  # материал поверхности → фактура, которую дорисует приложение
 rng = random.Random(2612)
 
@@ -47,7 +49,7 @@ class place:
 def put(o, to=None):
     o.matrix_world = STACK[-1] @ o.matrix_world
     name = o.data.materials[0].name
-    (to if to is not None else WOODS if name in wood_kinds else SMALL).append(o)
+    (to if to is not None else LUMPS if name == "snow_lump" else WOODS if name in wood_kinds else SMALL).append(o)
     return o
 
 
@@ -244,10 +246,10 @@ def frame(side, u0, u1, h, m, w=0.06, d=0.03, y0=0.0):
 # ---------- то, что двигается ----------
 def lift(build):
     """Построить предмет отдельно от остальных: возвращает его детали и препятствия."""
-    a, b, n = len(SMALL), len(WOODS), len(WALK["blocks"])
+    a, b, c, n = len(SMALL), len(WOODS), len(LUMPS), len(WALK["blocks"])
     build()
-    objs, blocks = SMALL[a:] + WOODS[b:], WALK["blocks"][n:]
-    del SMALL[a:], WOODS[b:], WALK["blocks"][n:]
+    objs, blocks = SMALL[a:] + WOODS[b:] + LUMPS[c:], WALK["blocks"][n:]
+    del SMALL[a:], WOODS[b:], LUMPS[c:], WALK["blocks"][n:]
     return objs, blocks
 
 
@@ -266,16 +268,140 @@ def door(name, hinge, latch, h, swing_, build, y=0.0, opened=True, pair=None):
     dx, dz = latch[0] - hinge[0], latch[1] - hinge[1]
     w, shut = math.hypot(dx, dz) - 0.012, math.atan2(-dz, dx)
     ajar = shut + math.radians(swing_)
+    n = len(ARTS)
     with place(hinge[0], y, hinge[1], ajar if opened else shut):
         objs, _ = lift(lambda: build(w, h))
         LOOSE.append((f"DOOR_{name}", STACK[-1].copy(), objs))
+    if ARTS[n:]:
+        HUNG[name] = ARTS[n:]
+        del ARTS[n:]
     WALK["doors"].append({"id": name, "x": hinge[0], "y": y, "z": hinge[1], "w": w, "h": h, "shut": shut, "open": ajar, "on": int(opened), **({"pair": pair} if pair else {})})
 
 
-def locked(side, u, y=0.0):
-    """Запертая дверь: на неё можно нажать, но она не откроется."""
-    x, yy, z = side.xyz(u, y, 0)
-    WALK["spots"].append({"kind": "locked", "x": x, "y": yy, "z": z, "yaw": side.yaw})
+def closet(side, u, build, name, inside, w=0.82, h=2.04, size=(1.2, 1.1, 2.3), shift=0.0, y=0.0, turn_=100, flip=False, wall=None, floor=None, ceil_=None, bands=None, gap=0.14, q=0.0, sky=False):
+    """Дверь и маленькая комната за ней: чулан, туалет, щитовая. Что там на самом деле, мы не видели — это заготовка, а не план здания.
+    size — ширина вдоль стены, глубина, высота; shift — сдвиг комнаты вдоль стены; flip — петли с другой стороны.
+    build(ширина, высота, s) строит створку, s — с какой стороны от неё исходная комната: +1 — лицом в +z.
+    inside(комната, ключ дальней стены) обставляет. Свет общий с комнатой, из которой ведёт дверь. sky — без потолка, там двор."""
+    r, (ox, oz), k = side.room, OUT[side.key], side.key
+    u0, u1 = u - w / 2, u + w / 2
+    near = side.line + (ox + oz) * gap
+    far = near + (ox + oz) * size[1]
+    a, b = u + shift - size[0] / 2, u + shift + size[0] / 2
+    lo, hi = sorted((near, far))
+    box_ = (a, b, lo, hi) if k in "NS" else (lo, hi, a, b)
+    seen = next((q_["sees"] for q_ in WALK["rooms"] if q_["name"] == r.name), [])
+    c = Room(r.name, *box_, r.y + y, size[2], seen)
+    opening(side, u0, u1, y + h + 0.02, near, wall, floor, getattr(c, {"N": "S", "S": "N", "W": "E", "E": "W"}[k]), y0=y)
+    if y:
+        l0, l1 = sorted((side.line, near))
+        gate_ = (u0, u1, l0, l1) if k in "NS" else (l0, l1, u0, u1)
+        step(*gate_, r.y + y)
+        zone(*(v + d * (0.5 if (i < 2) == (k in "WE") else 0) for i, (v, d) in enumerate(zip(gate_, (-1, 1, -1, 1)))), r.y, h + y, r.y + y)
+    c.finish(floor, None if sky else ceil_, bands or [(size[2], wall)])
+    p, l_ = side.xyz(u1 - 0.008 if flip else u0 + 0.008, y, q), side.xyz(u0 + 0.008 if flip else u1 - 0.008, y, q)
+    dx, dz = l_[0] - p[0], l_[2] - p[2]
+    way = 1 if dx * oz + dz * -ox > 0 else -1  # створка открывается туда, где человек стоял
+    face = 1 if side.yaw == 0 and dx > 0 or side.yaw == math.pi and dx < 0 or side.key == "W" and dz < 0 or side.key == "E" and dz > 0 else -1
+    door(name, (p[0], p[2]), (l_[0], l_[2]), h, way * turn_, lambda w_, h_: build(w_, h_, face), y=r.y + y, opened=False)
+    inside(c, k)
+    return c
+
+
+def store(seed=1, m=None, stuff=(0xb68a5a, 0x5c7f9a, 0xd9d6cc, 0x7b4a35, 0x6b8f5a)):
+    """Чулан: стеллаж с коробками у дальней стены, ведро и швабра."""
+    def inside(r, k):
+        g = random.Random(seed)
+        s = getattr(r, k)
+        a, b = s.span
+        w = b - a - 0.16
+        with s.on((a + b) / 2):
+            ys = shelves(w, min(1.9, r.h - 0.3), 0.34, 4, m or C.greyoak)
+            for y in ys[:-1]:
+                x = -w / 2 + 0.05
+                while x < w / 2 - 0.2:
+                    bw, bh = g.uniform(0.16, 0.34), g.uniform(0.14, 0.3)
+                    if x + bw > w / 2 - 0.04:
+                        break
+                    if g.random() < 0.82:
+                        boxes(x + bw / 2, 0.18, [(bw, bh, 0.26, g.choice(stuff), 0)], y + 0.004)
+                    x += bw + g.uniform(0.02, 0.07)
+        side_ = getattr(r, "E" if k in "NS" else "S")
+        q = side_.span[0] if (OUT[k][0] + OUT[k][1]) > 0 else side_.span[1]
+        t = q + (0.3 if (OUT[k][0] + OUT[k][1]) > 0 else -0.3)
+        with side_.on(t):
+            cyl(0, 0.16, 0.0, 0.24, 0.1, C.blue, 0.13, 12)
+            pipe([(0.02, 0.05, 0.16), (0.03, 1.35, 0.04)], 0.011, C.oak, 5)
+            bx(0.26, 0.05, 0.1, 0.02, 0.27, 0.16, mat("mop", 0x8d97b0), 0.02, cut=0)
+        lamp(r, (r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, 9, 0.09)
+    return inside
+
+
+def tech(r, k):
+    """Щитовая: электрический щит, трубы под потолком, вентили."""
+    s = getattr(r, k)
+    a, b = s.span
+    g_ = mat("shield_grey", 0xb9bdbd)
+    with s.on(a + 0.55, 1.05):
+        bx(0.6, 0.85, 0.18, 0, 0.35, 0.095, g_, 0.008, cut=0)
+        bx(0.54, 0.79, 0.012, 0, 0.35, 0.19, mat("shield_door", 0xc6caca), 0.004, cut=0)
+        bx(0.02, 0.09, 0.02, 0.22, 0.35, 0.2, C.black, cut=0)
+        flat([(-0.09, 0.44, 0.198), (0.09, 0.44, 0.198), (0.0, 0.6, 0.198)], C.yellow, (0, 0.5, 2))
+        bx(0.012, 0.07, 0.002, 0, 0.51, 0.2, C.black, cut=0)
+    for i, c in enumerate((0xb9b4a8, 0x8a2f28, 0x35587e)):
+        y = 1.95 - i * 0.13
+        pipe([s.xyz(a + 0.02, y, 0.07 + i * 0.02), s.xyz(b - 0.3 - i * 0.14, y, 0.07 + i * 0.02), s.xyz(b - 0.3 - i * 0.14, 0.02, 0.07 + i * 0.02)], 0.028, mat(f"pipe_{c:x}", c), 7)
+        v = s.xyz(b - 0.3 - i * 0.14, 0.95 + i * 0.16, 0.13 + i * 0.02)
+        bulb(v, 0.045, C.red)
+    lamp(r, (r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, 10, 0.1)
+
+
+def toilet(r, k):
+    """Туалет: унитаз у дальней стены, раковина с зеркалом сбоку."""
+    s = getattr(r, k)
+    a, b = s.span
+    w = mat("ceramic", 0xf6f7f5)
+    with s.on((a + b) / 2):
+        bx(0.38, 0.36, 0.17, 0, 0.6, 0.1, w, 0.03, cut=0)
+        disc_y(0, 0.785, 0.1, 0.02, 0.012, C.chrome, 10)
+        put(tube("DECOR", "bowl", [P(0, 0.0, 0.34), P(0, 0.16, 0.34), P(0, 0.3, 0.38), P(0, 0.4, 0.4)], lambda t: 0.12 + 0.075 * t * t, 18, w))
+        bx(0.2, 0.36, 0.2, 0, 0.18, 0.2, w, 0.03, cut=0)
+        put(tube("DECOR", "seat", [P(0, 0.4, 0.4), P(0, 0.43, 0.4)], 0.205, 20, C.plastic))
+        put(tube("DECOR", "hole", [P(0, 0.431, 0.42), P(0, 0.433, 0.42)], 0.125, 18, mat("bowl_in", 0xd3dcde)))
+        solid(0.42, 0.62, 0, 0.31)
+    with s.on(b - 0.16, 0.72):
+        disc(0, 0, 0.03, 0.055, 0.1, C.paper, 14)
+    side_ = getattr(r, "E" if k in "NS" else "N")
+    m_ = sum(side_.span) / 2 - (OUT[k][0] + OUT[k][1]) * 0.28
+    with side_.on(m_):
+        bx(0.42, 0.13, 0.3, 0, 0.82, 0.16, w, 0.05, cut=0)
+        bx(0.32, 0.01, 0.2, 0, 0.886, 0.17, mat("bowl_in", 0xd3dcde), 0.004, cut=0)
+        cyl(0, 0.1, 0.0, 0.76, 0.06, w, 0.05, 12)
+        pipe([(0, 0.88, 0.05), (0, 1.02, 0.06), (0, 1.03, 0.16)], 0.011, C.chrome, 6)
+        bx(0.42, 0.56, 0.012, 0, 1.5, 0.008, mat("mirror_base", 0x8c9496), cut=0)
+        solid(0.42, 0.32, 0, 0.16)
+    lamp(r, (r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, 14, 0.11)
+
+
+def coats(r, k):
+    """Гардероб: штанга с куртками, полка с шапками."""
+    s = getattr(r, k)
+    a, b = s.span
+    pipe([s.xyz(a + 0.02, 1.62, 0.28), s.xyz(b - 0.02, 1.62, 0.28)], 0.014, C.steel, 6)
+    s.slab(a + 0.02, b - 0.02, 1.76, 1.785, 0, 0.36, C.oak)
+    g = random.Random(5)
+    n = int((b - a - 0.2) / 0.135)
+    for i in range(n):
+        c = g.choice((0x2b3444, 0x4a3328, 0x5d2b2b, 0x39463a, 0x6f6a62, 0x1f2024))
+        ln = g.uniform(0.72, 1.0)
+        with s.on(a + 0.16 + i * 0.135, 1.56, 0.28):
+            with place(0, 0, 0, math.pi / 2 + g.uniform(-0.12, 0.12)):
+                bx(0.42, ln, 0.095, 0, -ln / 2, 0, mat(f"coat_{c:x}", c), 0.04, cut=0.4)
+                bx(0.2, 0.07, 0.08, 0, 0.01, 0, mat(f"coat_{c:x}", c), 0.03, cut=0)
+    for i, c in enumerate((0xb3342c, 0xd9d6cc, 0x2f4238)):
+        with s.on(a + 0.3 + i * 0.36, 1.79, 0.18):
+            put(grid("DECOR", "hat", 12, 5, lambda i_, j: P(0.11 * math.cos(j * 1.57) * math.cos(i_ * 6.2832), 0.14 * math.sin(j * 1.57), 0.11 * math.cos(j * 1.57) * math.sin(i_ * 6.2832)), mat(f"hat_{c:x}", c)))
+    lamp(r, (r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, 12, 0.1)
 
 
 def switch(side, u, *rooms, y=1.02, m=None):
@@ -308,6 +434,16 @@ def art_mesh(name):
     o.data.color_attributes.active_color = o.data.color_attributes.new("bake", "FLOAT_COLOR", "CORNER")
     bake_vertices(o)
     return o
+
+
+def hung():
+    """Картинки на дверях, каждая дверь отдельно: ART_door_<дверь>"""
+    out = []
+    for name, objs in HUNG.items():
+        ARTS[:] = objs
+        out.append(art_mesh(f"ART_door_{name}"))
+    ARTS.clear()
+    return out
 
 
 def split_loose():
@@ -945,8 +1081,9 @@ def write_plan(chunk):
     return plan
 
 
-def finish(chunk, tex=2048, exposure=1.0, world=(0.006, 0.007, 0.008), rays=0.6, extra=()):
-    """Запечь, разложить по фактурам и выгрузить. Рядом сохранить план для прогулки."""
+def finish(chunk, tex=2048, exposure=1.0, world=(0.006, 0.007, 0.008), rays=0.6, extra=(), split=None, tints=()):
+    """Запечь, разложить по фактурам и выгрузить. Рядом сохранить план для прогулки.
+    split(точка) — True для предметов, которые выгружаются отдельной сеткой: то, что за спиной, телефон не рисует."""
     kit.EXPOSURE = exposure
     for q in ROOMS:
         if q.look:
@@ -956,7 +1093,7 @@ def finish(chunk, tex=2048, exposure=1.0, world=(0.006, 0.007, 0.008), rays=0.6,
     scene.world.node_tree.nodes["Background"].inputs[0].default_value = (*world, 1)
     bpy.context.view_layer.update()
     if "--check" in sys.argv:
-        clashes(SURF + SMALL + WOODS + [o for _, _, objs in LOOSE for o in objs])
+        clashes(SURF + FAR + SMALL + LUMPS + WOODS + [o for _, _, objs in LOOSE for o in objs])
     plan = write_plan(chunk)
     log(f"{chunk}: поверхностей {len(SURF)}, мелочей {len(SMALL)}, дерева {len(WOODS)}, препятствий {len(WALK['blocks'])}, дверей {len(WALK['doors'])}, стульев {len(WALK['chairs'])}")
     if "--check" in sys.argv:
@@ -965,30 +1102,37 @@ def finish(chunk, tex=2048, exposure=1.0, world=(0.006, 0.007, 0.008), rays=0.6,
         shots(chunk)
         sys.exit()
     out = []
-    kinds = {}
-    for o in SURF:
-        kinds.setdefault(KIND.get(o.data.materials[0].name, "PAINT"), set()).add(o.data.materials[0].name)
-    S = join(SURF, "SURF")
-    unwrap(S, 0.0015)
-    bake_texture(S, tex // (3 if QUICK else 1), rays=rays)
-    image_m = final.pop("SURF")
-    slots = [m.name for m in S.data.materials]
-    for kind, names in sorted(kinds.items()):
-        me = S.data.copy()
-        bm = bmesh.new()
-        bm.from_mesh(me)
-        bmesh.ops.delete(bm, geom=[f for f in bm.faces if slots[f.material_index] not in names], context="FACES")
-        bm.to_mesh(me)
-        bm.free()
-        o = bpy.data.objects.new(f"{kind}_{chunk}", me)
-        scene.collection.objects.link(o)
-        me.materials.clear()
-        me.materials.append(image_m)
-        me.polygons.foreach_set("material_index", [0] * len(me.polygons))
-        out.append(o)
-    S.hide_render = False
-    parts = [(SMALL, "DECOR", False), (WOODS, "WOOD", False), (LEAFY, "DETAILS", False)]
-    for objs, name, _ in parts:
+    shells = []
+    for surfaces, tag, size in ((SURF, "", tex), (FAR, "_far", tex)):
+        if not surfaces:
+            continue
+        kinds = {}
+        for o in surfaces:
+            kinds.setdefault(KIND.get(o.data.materials[0].name, "PAINT"), set()).add(o.data.materials[0].name)
+        S = join(surfaces, "SURF" + tag)
+        unwrap(S, 0.0015)
+        bake_texture(S, size // (3 if QUICK else 1), rays=rays)
+        image_m = final.pop(S.name)
+        shells.append((S, kinds, image_m, tag))
+    for S, kinds, image_m, tag in shells:
+        slots = [m.name for m in S.data.materials]
+        for kind, names in sorted(kinds.items()):
+            me = S.data.copy()
+            bm = bmesh.new()
+            bm.from_mesh(me)
+            bmesh.ops.delete(bm, geom=[f for f in bm.faces if slots[f.material_index] not in names], context="FACES")
+            bm.to_mesh(me)
+            bm.free()
+            o = bpy.data.objects.new(f"{kind}_{chunk}{tag}", me)
+            scene.collection.objects.link(o)
+            me.materials.clear()
+            me.materials.append(image_m)
+            me.polygons.foreach_set("material_index", [0] * len(me.polygons))
+            out.append(o)
+        S.hide_render = False
+    bpy.context.view_layer.update()
+    apart = lambda objs: [([o for o in objs if not split or not split(o.matrix_world @ (sum((Vector(c) for c in o.bound_box), Vector()) / 8))], ""), ([o for o in objs if split and split(o.matrix_world @ (sum((Vector(c) for c in o.bound_box), Vector()) / 8))], "_far")]
+    for objs, name in [(q, name + tag) for objs, name in ((SMALL, "DECOR"), (LUMPS, "SNOW_lumps"), (WOODS, "WOOD"), (LEAFY, "DETAILS")) for q, tag in apart(objs)]:
         if not objs:
             continue
         for q in objs:  # развёртки мелочам не нужны
@@ -1000,10 +1144,17 @@ def finish(chunk, tex=2048, exposure=1.0, world=(0.006, 0.007, 0.008), rays=0.6,
         out.append(o)
     if ARTS:
         out.append(art_mesh(f"ART_{chunk}"))
+    out += hung()
     if SPRIGS.v:
         f = SPRIGS.build("DECOR", f"FOLIAGE_{chunk}")
         f.data.color_attributes.active_color = f.data.color_attributes.new("bake", "FLOAT_COLOR", "POINT")
         bake_vertices(f, True)
+        if tints:  # у каждой ветки свой оттенок
+            col = np.empty(len(f.data.vertices) * 4, np.float32)
+            f.data.color_attributes["bake"].data.foreach_get("color", col)
+            col = col.reshape(-1, 4)
+            col[: len(tints), :3] *= np.array(tints, np.float32)[:, None]
+            f.data.color_attributes["bake"].data.foreach_set("color", col.ravel())
         out.append(f)
     if BULBS:
         me = bpy.data.meshes.new(f"LIGHTS_{chunk}")

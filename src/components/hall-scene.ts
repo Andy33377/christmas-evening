@@ -5,7 +5,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { HALL, PILLARS, ROOMS, SEATS, SIZES, STAGE, TABLES } from "@/lib/hall-layout";
 import { chairYaw, NURSERY, toWorld, VENUE, settingPose } from "@/lib/venue";
 import { LINKS, PLACES, type Part } from "@/lib/rooms";
-import { doorOpen, inSight, looseChair, LOOSE, shifted, type Loose } from "@/lib/walk";
+import { doorOpen, inSight, knocks, looseChair, LOOSE, shifted, type Loose } from "@/lib/walk";
 import { createLevel, Field, type Level } from "./field";
 import type { Avatar, Guest } from "./people";
 import type { SeatVisual } from "./seat-map";
@@ -18,7 +18,7 @@ import { chairMatrix } from "./loose-chair";
 import { createReflections } from "./room-gloss";
 import { roomLights } from "./room-light";
 import { dressHall, type Extra, type Fittings, type PartModel } from "./venue-rooms";
-import { createYardSky } from "./venue-yard";
+import { createYardLife } from "./venue-yard";
 
 /**
  * Сцена зала. Стулья, номера столов и области нажатия строятся из hall-layout.ts, поэтому 3D всегда совпадает
@@ -599,6 +599,9 @@ export function createHallScene(): HallScene {
   const parts = new Map<Part, { root: THREE.Object3D; fit: Fittings }>();
   let models: VenueModel | null = null;
   let screen: THREE.Mesh | null = null;
+  let street: ReturnType<typeof createYardLife> | null = null;
+  /** где сейчас человек: машины на улице его пропускают */
+  const afoot = new THREE.Vector3(0, 0, 0);
   let isInside = false;
   /** где была камера, когда она была в какой-нибудь комнате: в толще стены комнаты нет */
   const places = new Map<object, Part>();
@@ -611,6 +614,7 @@ export function createHallScene(): HallScene {
   /** Рисуем только то помещение, где стоит камера, и те, что видны из него в открытые двери */
   const showParts = (camera: THREE.PerspectiveCamera, body?: { x: number; y: number; z: number } | null) => {
     const open = new Set<Part>();
+    afoot.copy(body ?? camera.position);
     if (!isInside) open.add("hall");
     else {
       const queue = [camera.position, ...(body ? [body] : [])].map((eye, i) => ({ part: placeOf(i ? parts : camera, eye), eye, far: 0 }));
@@ -700,9 +704,9 @@ export function createHallScene(): HallScene {
         scene.children.forEach((o, i) => (o.visible = shown[i]));
       };
     },
-    usePart({ part, root, fit, screen: pc }) {
+    usePart({ part, root, fit, screen: pc, cars }) {
       root.visible = false;
-      if (part === "yard") root.add(createYardSky());
+      if (part === "yard") root.add((street = createYardLife(cars)).group);
       parts.set(part, { root, fit });
       screen = pc ?? screen;
       scene.add(root);
@@ -724,6 +728,7 @@ export function createHallScene(): HallScene {
     stepRooms(ms) {
       let moving = roomLights.step(ms);
       if (moving) gloss.refresh();
+      if (parts.get("yard")?.root.visible) street?.step(ms, [afoot]);
       swinging = false;
       for (const { fit } of parts.values()) if (fit.step(ms, shifted)) moving = swinging = true;
       // стулья зала рисуются все вместе с остальными, поэтому двигаются отдельно
@@ -738,6 +743,7 @@ export function createHallScene(): HallScene {
         if (lean) leans.set(c, lean);
         else leans.delete(c);
         moving ||= lean !== was;
+        if (lean === 1 && was < 1 && ms < 1000) knocks.push({ x: c.x, z: c.z, y: c.y, kind: "chair" });
       }
       return moving;
     },

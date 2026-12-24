@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { createKolya, findWay } from "@/lib/kolya";
+import { BARTOLYA, bartolyaStart, createKolya, findWay } from "@/lib/kolya";
 import { PARTS } from "@/lib/rooms";
 import { astray, floorAt, free, LOOSE, openPart, partAt, pinChairs, putChair, resetWalk } from "@/lib/walk";
 
@@ -58,5 +58,38 @@ describe("дядя Коля", () => {
     }
     expect(been.size).toBeGreaterThan(3);
     expect(worst).toBeLessThan(20 * 20);
+  });
+
+  it("на «Салам» останавливается, поворачивается к человеку и отвечает", () => {
+    const k = createKolya(spot(1.6, 1.8), seeded());
+    const you = { x: 1.6, z: 2.6, feet: 0, yaw: 0 };
+    expect(k.salam()).toBe(true);
+    expect(k.salam()).toBe(false);
+    for (let i = 0; i < 45; i++) k.step(1 / 30, you);
+    expect(k.me.pace).toBeLessThan(0.05);
+    expect(Math.cos(k.me.yaw - Math.atan2(k.me.at.x - you.x, k.me.at.z - you.z))).toBeGreaterThan(0.98);
+    expect(k.me.says?.text).toBeTruthy();
+    for (let i = 0; i < 90; i++) k.step(1 / 30, you);
+    expect(k.me.shake).toBe(-1);
+  });
+
+  it("Бартоля гуляет, бывает во дворе и стульев не трогает", () => {
+    PARTS.forEach(openPart);
+    const a = LOOSE.filter((c) => c.part === "hall")[3];
+    putChair(a, { x: a.x + Math.sin(a.yaw) * 0.3, z: a.z + Math.cos(a.yaw) * 0.3 });
+    const k = createKolya(bartolyaStart(), seeded(5), BARTOLYA);
+    const been = new Set<string>();
+    let gone = 0;
+    for (let i = 0; i < 6 * 60 * 20; i++) {
+      const was = k.me.at;
+      k.step(1 / 20, null);
+      gone += Math.hypot(k.me.at.x - was.x, k.me.at.z - was.z);
+      expect(k.me.sweep).toBe(0);
+      if (i % 20 === 0) been.add(partAt(k.me.at, k.me.feet));
+    }
+    expect(gone).toBeGreaterThan(40);
+    expect(been.has("yard")).toBe(true);
+    expect(been.size).toBeGreaterThan(1);
+    expect(astray(a)).toBe(true);
   });
 });

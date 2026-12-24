@@ -14,7 +14,7 @@ import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from "meshoptimizer
 /** имя предмета → имя облегчённой копии и сколько в ней оставить треугольников */
 const LODS: [RegExp, (name: string) => string, number][] = [
   [/^chair$/, () => "chair_far", 260],
-  [/^walk_[a-fk]$/, (n) => `${n}_far`, 5200],
+  [/^walk_[a-fjk]$/, (n) => `${n}_far`, 5200],
   [/^sit_[a-f]_far$/, (n) => n.replace("_far", "_low"), 900],
 ];
 

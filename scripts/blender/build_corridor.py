@@ -59,7 +59,7 @@ right = Wall(lambda u, y, q=0.0: P(X1 - q, y, Z0 + u), True)  # кирпична
 near = Wall(lambda u, y, q=0.0: P(u, y, Z0 + q), False)  # стена зала
 far = Wall(lambda u, y, q=0.0: P(u, y, Z1 - q), False)  # стена с аркой
 LEN = Z1 - Z0
-WOOD_DOOR, WHITE_DOOR, SIDE_DOOR = (C["entry"]["from"], C["entry"]["to"]), (3.62, 4.52), (C["side"]["from"], C["side"]["to"])
+WOOD_DOOR, WHITE_DOOR, SIDE_DOOR = (C["entry"]["from"], C["entry"]["to"]), (3.7, 4.54), (C["side"]["from"], C["side"]["to"])
 DH, SUR = 2.12, 0.2  # высота дверей, ширина кирпичного обрамления
 SOFFIT, WAIN, B = 0.16, 0.98, 0.018  # карниз, низ стены, толщина кирпича
 da, db = DOOR["x"] - DOOR["w"] / 2, DOOR["x"] + DOOR["w"] / 2
@@ -67,7 +67,7 @@ aa, ab = DOOR["x"] - ARCH["w"] / 2, DOOR["x"] + ARCH["w"] / 2
 ar = ARCH["w"] / 2
 spring = ARCH["h"] - ar
 
-plain.append(holed_wall("WALLS", "paint_left", left.at, (0, LEN, 0, H), [(*WOOD_DOOR, 0, DH)], paint, mid))
+plain.append(holed_wall("WALLS", "paint_left", left.at, (0, LEN, 0, H), [(*WOOD_DOOR, 0, DH), (*WHITE_DOOR, 0, 2.1)], paint, mid))
 brick.append(holed_wall("WALLS", "brick_right", right.at, (0, LEN, 0, H), [(*SIDE_DOOR, 0, DH)], brick_m, mid))
 plain.append(holed_wall("WALLS", "paint_near", near.at, (X0, X1, 0, H), [(da, db, 0, DOOR["h"])], paint, mid))
 plain.append(flat_to("ROOF", "ceiling", [P(X0, H, Z0), P(X1, H, Z0), P(X1, H, Z1), P(X0, H, Z1)], ceil_m, mid))
@@ -107,10 +107,11 @@ o = add("WALLS", "arch_reveal", [P(x, y, z) for x, y in rim for z in (Z1, Z2)], 
 if o.data.polygons[0].normal.x < 0:
     o.data.flip_normals()
 plain.append(o)
-# площадка за аркой: белая плитка с тёмным швом
-for pts in ([(LOBBY["x0"], 0, Z2), (LOBBY["x0"], 0, Z3), (LOBBY["x0"], LH, Z3), (LOBBY["x0"], LH, Z2)], [(LOBBY["x1"], 0, Z2), (LOBBY["x1"], 0, Z3), (LOBBY["x1"], LH, Z3), (LOBBY["x1"], LH, Z2)],
-            [(LOBBY["x0"], 0, Z3), (LOBBY["x1"], 0, Z3), (LOBBY["x1"], LH, Z3), (LOBBY["x0"], LH, Z3)]):
-    tiles.append(flat_to("WALLS", "metro", [P(*q) for q in pts], metro, lm))
+# площадка за аркой: белая плитка с тёмным швом, в двух стенах двери туалетов
+WC, WZ = DOOR["x"] - 0.32, Z2 + 1.12  # середины дверей: x у дальней, z у боковой
+WCW, WCH = 0.4, 2.06
+for at_, u0, u1, holes in ((lambda u, y: P(LOBBY["x0"], y, u), Z2, Z3, []), (lambda u, y: P(LOBBY["x1"], y, u), Z2, Z3, [(WZ - WCW, WZ + WCW, 0, WCH)]), (lambda u, y: P(u, y, Z3), LOBBY["x0"], LOBBY["x1"], [(WC - WCW, WC + WCW, 0, WCH)])):
+    tiles.append(holed_wall("WALLS", "metro", at_, (u0, u1, 0, LH), holes, metro, lm))
 plain.append(flat_to("ROOF", "lobby_ceiling", [P(LOBBY["x0"], LH, Z2), P(LOBBY["x1"], LH, Z2), P(LOBBY["x1"], LH, Z3), P(LOBBY["x0"], LH, Z3)], ceil_m, lm))
 # толща стены в дверях зала
 dm = P(DOOR["x"], 1, (D2 + Z0) / 2)
@@ -187,16 +188,6 @@ wooden(shut_entry, X0, 1, *WOOD_DOOR, True)
 wooden(shut_side, X1, -1, *SIDE_DOOR, False)
 for a, b, y0, y1 in ((SIDE_DOOR[0] - 0.05, SIDE_DOOR[0], 0, DH + 0.05), (SIDE_DOOR[1], SIDE_DOOR[1] + 0.05, 0, DH + 0.05), (SIDE_DOOR[0], SIDE_DOOR[1], DH, DH + 0.05)):
     right.slab(small, "jamb", a, b, y0, y1, 0, 0.035, door_wood, 0.004)
-# белая пластиковая дверь: четыре стекла
-a, b = WHITE_DOOR
-for u0, u1, y0, y1 in ((a, a + 0.1, 0, DH), (b - 0.1, b, 0, DH), (a + 0.1, b - 0.1, DH - 0.1, DH), (a + 0.1, b - 0.1, 0, 0.12), (a + 0.1, b - 0.1, 0.98, 1.1)):
-    left.slab(small, "white_frame", u0, u1, y0, y1, 0, 0.055, plastic, 0.005)
-for y0, y1 in ((0.12, 0.98), (1.1, DH - 0.1)):  # стекло ровно по проёму: свет запекается в углах, под рамой он был бы чёрным
-    for u0, u1 in ((a + 0.1, (a + b) / 2 - 0.03), ((a + b) / 2 + 0.03, b - 0.1)):
-        left.slab(small, "white_glass", u0, u1, y0, y1, 0.004, 0.022, dark_glass)
-    left.slab(small, "white_bar", (a + b) / 2 - 0.03, (a + b) / 2 + 0.03, y0, y1, 0.002, 0.045, plastic, 0.004)
-left.slab(small, "white_handle", a + 0.03, a + 0.17, 1.02, 1.045, 0.08, 0.1, steel, 0.005)
-left.slab(small, "white_plate", a + 0.035, a + 0.065, 0.94, 1.12, 0.055, 0.064, steel, 0.003)
 for u in (3.17, 3.29):  # розетки
     left.slab(small, "socket", u - 0.041, u + 0.041, 0.8, 0.882, B, B + 0.012, plastic, 0.004)
 for u in (3.3, 4.85):  # вентиляция под карнизом
@@ -204,33 +195,7 @@ for u in (3.3, 4.85):  # вентиляция под карнизом
     for k in range(6):
         left.slab(small, "vent_slot", u - 0.055, u + 0.055, 2.625 + k * 0.034, 2.633 + k * 0.034, 0.012, 0.014, mat("vent_dark", 0x9a988f))
 
-# --- площадка: дверь с человечком, радиатор, осколок зеркала ---
-dx = DOOR["x"] - 0.32
-ln = lambda nm, x, y, w, h_, q, m, bev=0.004: small.append(box("WALLS", nm, w, h_, 0.03, x, y, Z3 - q, m, bev))
-ln("wc_frame", dx, 1.06, 0.96, 2.12, 0.016, plastic)
-ln("wc_leaf", dx, 1.03, 0.8, 2.0, 0.034, mat("wc_leaf", 0xe9ebe8))
-for y, h_ in ((0.42, 0.6), (1.08, 0.56), (1.7, 0.5)):
-    ln("wc_panel", dx, y, 0.62, h_, 0.042, plastic, 0.01)
-ln("wc_handle", dx + 0.33, 1.02, 0.12, 0.02, 0.09, steel)
-icon = mat("icon", 0x33363b)
-small.append(tube("WALLS", "icon", [P(dx, 1.83, Z3 - 0.058), P(dx, 1.83, Z3 - 0.061)], 0.022, 14, icon))
-for x_, y_, w_, h_ in ((0, 1.745, 0.07, 0.1), (-0.046, 1.735, 0.014, 0.1), (0.046, 1.735, 0.014, 0.1), (-0.017, 1.645, 0.026, 0.1), (0.017, 1.645, 0.026, 0.1)):
-    small.append(box("WALLS", "icon", w_, h_, 0.003, dx + x_, y_, Z3 - 0.0595, icon))
-# женская дверь — такая же, на боковой стене площадки; на ней фигурка в платье
-wz = Z2 + 1.12
-side = Wall(lambda u, y, q=0.0: P(LOBBY["x1"] - q, y, u), True)
-ws = lambda nm, u, y, w, h_, q, m, bev=0.004: side.slab(small, nm, u - w / 2, u + w / 2, y - h_ / 2, y + h_ / 2, q - 0.015, q + 0.015, m, bev)
-ws("wc_frame", wz, 1.06, 0.96, 2.12, 0.016, plastic)
-ws("wc_leaf", wz, 1.03, 0.8, 2.0, 0.034, mat("wc_leaf", 0xe9ebe8))
-for y, h_ in ((0.42, 0.6), (1.08, 0.56), (1.7, 0.5)):
-    ws("wc_panel", wz, y, 0.62, h_, 0.042, plastic, 0.01)
-ws("wc_handle", wz - 0.33, 1.02, 0.12, 0.02, 0.09, steel)
-on_door = lambda u, y: P(LOBBY["x1"] - 0.0605, y, wz + u)
-small.append(tube("WALLS", "icon", [P(LOBBY["x1"] - 0.058, 1.835, wz), P(LOBBY["x1"] - 0.061, 1.835, wz)], 0.022, 14, icon))
-small.append(flat_to("WALLS", "icon", [on_door(*q) for q in ((-0.024, 1.8), (0.024, 1.8), (0.066, 1.675), (-0.066, 1.675))], icon, lm))
-for k in (-1, 1):  # руки в стороны от платья и ноги из-под подола
-    small.append(flat_to("WALLS", "icon", [on_door(k * u, y) for u, y in ((0.032, 1.798), (0.046, 1.798), (0.074, 1.705), (0.06, 1.7))], icon, lm))
-    small.append(flat_to("WALLS", "icon", [on_door(k * u, y) for u, y in ((0.008, 1.674), (0.03, 1.674), (0.03, 1.595), (0.008, 1.595))], icon, lm))
+# --- площадка: радиатор, осколок зеркала ---
 shard = [(-3.75, 0.4), (-3.98, 0.42), (-4.1, 0.95), (-4.02, 1.5), (-4.06, 1.92), (-3.82, 1.95), (-3.72, 1.3)]
 small.append(flat_to("WALLS", "shard", [P(x, y, Z3 - 0.012) for x, y in shard], mat("shard", 0xb9c2c6), lm))
 for k in range(8):
@@ -316,9 +281,39 @@ small.append(tube("WALLS", "camera_dot", [P(X1 - 0.16, H, Z1 - 0.16), P(X1 - 0.1
 
 # --- выключатели ---
 hallway, toilets = R.Room("Коридор", X0, X1, Z0, Z1, 0, H, ("corridor", "hall", "ground", "entry"), walk=False), R.Room("Площадка у туалета", LOBBY["x0"], LOBBY["x1"], Z2, Z3, 0, 2.85, ("corridor",), walk=False)
-R.locked(hallway.W, Z0 + sum(WHITE_DOOR) / 2)
-R.locked(toilets.S, dx)
-R.locked(toilets.E, Z2 + 1.12)
+icon = mat("icon", 0x33363b)
+
+
+def wc_leaf(dress):
+    """Белая филёнчатая дверь с фигуркой: на дальней стене площадки человечек, на боковой — фигурка в платье."""
+    def build(w, h, s):
+        R.panel_door(w, h, mat("wc_leaf", 0xe9ebe8), plastic, rows=((0.06, 0.36, 1), (0.4, 0.66, 1), (0.7, 0.95, 1)), handle=steel)
+        with R.place(w / 2, 0, s * 0.036, 0 if s > 0 else math.pi):
+            R.disc(0, 1.83 if not dress else 1.835, 0, 0.022, 0.003, icon, 14)
+            if not dress:
+                for x_, y_, w_, h_ in ((0, 1.745, 0.07, 0.1), (-0.046, 1.735, 0.014, 0.1), (0.046, 1.735, 0.014, 0.1), (-0.017, 1.645, 0.026, 0.1), (0.017, 1.645, 0.026, 0.1)):
+                    R.bx(w_, h_, 0.003, x_, y_, 0.0015, icon, cut=0)
+                return
+            flat_ = lambda *pts: R.flat([(u, y, 0.002) for u, y in pts], icon, (0, 1.7, 2))
+            flat_((-0.024, 1.8), (0.024, 1.8), (0.066, 1.675), (-0.066, 1.675))
+            for k in (-1, 1):  # руки в стороны от платья и ноги из-под подола
+                flat_((k * 0.032, 1.798), (k * 0.046, 1.798), (k * 0.074, 1.705), (k * 0.06, 1.7))
+                flat_((k * 0.008, 1.674), (k * 0.03, 1.674), (k * 0.03, 1.595), (k * 0.008, 1.595))
+    return build
+
+
+wc_wall, wc_floor, closet_wall = R.surf("wc_metro", 0xf0f1ef, "METRO"), mat("wc_floor", 0xcfcdc8), R.surf("closet_white", 0xf4f3ef, "PAINT")
+R.closet(hallway.W, Z0 + sum(WHITE_DOOR) / 2, lambda w, h, s: R.pvc_door(w, h, glass=dark_glass, split=0.48), "coats", R.coats, WHITE_DOOR[1] - WHITE_DOOR[0], 2.08, (1.5, 1.25, 2.5), shift=0.33, wall=closet_wall, floor=wc_floor, ceil_=closet_wall, turn_=100, flip=True)
+R.closet(toilets.S, WC, wc_leaf(False), "wc_a", R.toilet, WCW * 2, WCH - 0.02, (1.25, 1.5, 2.5), wall=wc_wall, floor=wc_floor, ceil_=closet_wall, turn_=94, flip=False)
+R.closet(toilets.E, WZ, wc_leaf(True), "wc_b", R.toilet, WCW * 2, WCH - 0.02, (1.25, 1.5, 2.5), wall=wc_wall, floor=wc_floor, ceil_=closet_wall, turn_=94, flip=True)
+for s_, u in ((toilets.S, WC), (toilets.E, WZ)):
+    R.frame(s_, u - WCW, u + WCW, WCH, plastic, 0.075, 0.03)
+R.frame(hallway.W, Z0 + WHITE_DOOR[0], Z0 + WHITE_DOOR[1], 2.1, plastic, 0.04, 0.05)
+for q in R.ROOMS:
+    if q.look:
+        q.build(*q.look[0], **q.look[1])
+for o in R.SURF:
+    (tiles if o.data.materials[0] == wc_wall else plain).append(o)
 R.switch(hallway.N, db + 0.32, "Коридор")
 R.switch(hallway.S, ab + 0.36, "Коридор", "Площадка у туалета")
 R.switch(hallway.W, Z0 + WOOD_DOOR[1] + 0.28, "Коридор")
@@ -369,7 +364,7 @@ for t in (0.2, 0.5, 0.8):
 scene.world = bpy.data.worlds.new("w")
 scene.world.use_nodes = True
 scene.world.node_tree.nodes["Background"].inputs[0].default_value = (0.004, 0.005, 0.005, 1)
-small += R.SMALL
+small += R.SMALL + R.LUMPS + R.WOODS
 clashes(plain + brick + tiles + small + shut_entry + shut_side)
 PLAN = R.write_plan("corridor")
 if "--check" in sys.argv:
@@ -393,7 +388,7 @@ COL["LIGHTING"].objects.link(LAMPS)
 bake_texture(FLOOR, BIG // 4, True)  # только свет, рисунок камня добавит приложение
 for o in (PLAIN, BRICK, METRO):
     unwrap(o, 0.003)
-    bake_texture(o, {BRICK: BIG * 5 // 8, PLAIN: BIG // 2, METRO: BIG // 4}[o])
+    bake_texture(o, {BRICK: BIG * 5 // 8, PLAIN: BIG // 2, METRO: BIG * 3 // 8}[o])
 for o, only in ((SMALL, False), (WOODS, False), *((o, False) for o in SHUT), (FOL, True)):
     o.data.color_attributes.active_color = o.data.color_attributes.new("bake", "FLOAT_COLOR", "POINT" if only else "CORNER")
     bake_vertices(o, only)

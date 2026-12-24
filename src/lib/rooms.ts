@@ -28,7 +28,7 @@ export type Plan = {
   doors: PlanDoor[];
   switches: PlanSwitch[];
   chairs: PlanChair[];
-  /** locked — запертая дверь, seat — место на лавке или диване, pc — компьютер, broom — где стоит метла */
+  /** lamp — фонарь на улице, smoke — труба с дымом, seat — место на лавке или диване, pc — компьютер, broom — где стоит метла */
   spots: { kind: string; x: number; y: number; z: number; yaw: number }[];
   hash: string;
 };

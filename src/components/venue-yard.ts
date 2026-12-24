@@ -1,11 +1,15 @@
 import * as THREE from "three";
-import { twinkle } from "./venue-model";
+import { PLANS } from "@/lib/rooms";
+import { glowTexture, twinkle } from "./venue-model";
 
-/** Небо и снегопад над двором. Показываются вместе с ним; снег падает вокруг камеры, поэтому хлопьев нужно немного */
+/**
+ * Живое на улице: небо, снегопад, дым из труб, свет фонарей и редкие машины. Показывается вместе с двором.
+ * Снег падает вокруг камеры, поэтому хлопьев нужно немного.
+ */
 const FLAKES = 900;
 const BOX = [16, 9, 16];
 
-export function createYardSky(): THREE.Group {
+function createSky(): THREE.Group {
   const group = new THREE.Group();
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(85, 32, 16),
@@ -24,6 +28,20 @@ void main() {
   c += vec3(.5, .24, .08) * exp(-up * 9.) * smoothstep(.1, 1., -d.x);
   float cloud = sin(d.x * 5. + d.z * 3. + sin(d.z * 7.) * .8) * sin(d.z * 4. - d.x * 2.);
   c += vec3(.05, .05, .06) * smoothstep(.1, .9, cloud) * (1. - up);
+  // первые звёзды и одна большая, рождественская, над церковью
+  vec2 sp = vec2(atan(d.z, d.x) * 26., d.y * 34.);
+  vec2 id = floor(sp), at = fract(sp) - .5;
+  float h = fract(sin(dot(id, vec2(12.99, 78.23))) * 43758.5);
+  at += vec2(fract(h * 71.) - .5, fract(h * 137.) - .5) * .7;
+  c += vec3(.75, .82, 1.) * step(.86, h) * smoothstep(.09, .0, length(at)) * smoothstep(.16, .5, up) * (.4 + .6 * fract(h * 311.));
+  vec3 star = normalize(vec3(.42, .52, .74));
+  vec3 e1 = normalize(cross(star, vec3(0., 1., 0.))), e2 = cross(e1, star);
+  vec2 q = vec2(dot(d, e1), dot(d, e2));
+  if (dot(d, star) > 0.) {
+    float r = length(q);
+    c += vec3(1., .95, .82) * (smoothstep(.007, .002, r) + .5 * exp(-r * 70.)
+      + .8 * exp(-abs(q.x) * 900.) * exp(-abs(q.y) * 26.) + .8 * exp(-abs(q.y) * 900.) * exp(-abs(q.x) * 40.));
+  }
   gl_FragColor = vec4(c, 1.);
   #include <colorspace_fragment>
 }`,
@@ -53,7 +71,8 @@ void main() {
   p = mod(p - cameraPosition + box * .5, box) - box * .5 + cameraPosition;
   vec4 m = viewMatrix * vec4(p, 1.);
   // под крышу снег не залетает
-  a = step(p.x, -9.05) * step(-.3, p.y) * smoothstep(.3, 1.2, -m.z) * (1. - smoothstep(6., 9., -m.z)) * (.55 + k * .4);
+  bool roofed = p.x > -9.05 && p.z > -8.5 || p.x > -3.3 && p.x < 8.1 && p.z > -12.9;
+  a = (roofed ? 0. : 1.) * step(-.3, p.y) * smoothstep(.3, 1.2, -m.z) * (1. - smoothstep(6., 9., -m.z)) * (.55 + k * .4);
   gl_PointSize = clamp((14. + k * 14.) / max(-m.z, .1), 1.5, 16.);
   gl_Position = projectionMatrix * m;
 }`,
@@ -69,4 +88,141 @@ void main() {
   snow.renderOrder = 3;
   group.add(sky, snow);
   return group;
+}
+
+const spots = (kind: string) => PLANS.yard.spots.filter((s) => s.kind === kind);
+
+/** Ореолы фонарей */
+function createLamps(): THREE.Points {
+  const at = spots("lamp").flatMap((s) => [s.x, s.y + 0.02, s.z]);
+  const lamps = new THREE.Points(
+    new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(at, 3)),
+    new THREE.PointsMaterial({ map: glowTexture(), size: 2.6, transparent: true, opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffc27a, toneMapped: false }),
+  );
+  lamps.renderOrder = 2;
+  return lamps;
+}
+
+const PUFFS = 14;
+/** Дым из труб: клубы поднимаются, расходятся и тают */
+function createSmoke(): THREE.Points {
+  const at: number[] = [];
+  const age: number[] = [];
+  for (const s of spots("smoke"))
+    for (let i = 0; i < PUFFS; i++) {
+      at.push(s.x, s.y, s.z);
+      age.push(i / PUFFS + ((s.x * 0.37) % 1));
+    }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(at, 3));
+  g.setAttribute("age", new THREE.Float32BufferAttribute(age, 1));
+  const smoke = new THREE.Points(
+    g,
+    new THREE.ShaderMaterial({
+      uniforms: { time: twinkle, map: { value: glowTexture() } },
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+      vertexShader: `uniform float time; attribute float age; varying float a;
+void main() {
+  float t = fract(age + time * .055);
+  vec3 p = position;
+  p.y += t * 5.2 - t * t * 1.2;
+  p.x += t * t * 3.4 + sin(age * 40. + time * .5) * .16 * t;
+  p.z += cos(age * 23. + time * .4) * .22 * t;
+  a = smoothstep(0., .1, t) * pow(1. - t, 1.6) * .34;
+  vec4 m = viewMatrix * vec4(p, 1.);
+  gl_PointSize = min((.45 + t * 2.4) * projectionMatrix[1][1] * 420. / max(-m.z, 1.), 260.);
+  gl_Position = projectionMatrix * m;
+}`,
+      fragmentShader: `uniform sampler2D map; varying float a;
+void main() {
+  gl_FragColor = vec4(vec3(.62, .66, .74), texture2D(map, gl_PointCoord).a * a);
+  #include <colorspace_fragment>
+}`,
+    }),
+  );
+  smoke.frustumCulled = false;
+  smoke.renderOrder = 2;
+  return smoke;
+}
+
+/** Пятно света фар на дороге: ярче у машины, дальше расходится и гаснет */
+function beam(): THREE.Mesh {
+  const g = new THREE.PlaneGeometry(9, 4.2).rotateX(-Math.PI / 2).translate(6.4, 0.05, 0);
+  return new THREE.Mesh(
+    g,
+    new THREE.ShaderMaterial({
+      uniforms: { k: { value: 0 } },
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: "varying vec2 at; void main() { at = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
+      fragmentShader: `uniform float k; varying vec2 at;
+void main() {
+  float wide = mix(.16, .5, at.x), y = abs(at.y - .5);
+  float two = exp(-pow((y - .16) / .13, 2.)) * .5 + .6;
+  float a = smoothstep(wide, wide * .2, y) * smoothstep(0., .1, at.x) * pow(1. - at.x, 1.5) * two;
+  gl_FragColor = vec4(vec3(1., .86, .6) * a * k * .55, 1.);
+  #include <colorspace_fragment>
+}`,
+    }),
+  );
+}
+
+type Lane = { root: THREE.Group; lamps: THREE.PointsMaterial; light: THREE.ShaderMaterial; dir: 1 | -1; z: number; x: number; v: number; wait: number };
+const ENDS = [-55, 35];
+const CRUISE = 7.5;
+
+/** Двор с улицей: группа для сцены и шаг. who — все, кто сейчас стоит на улице: машина их пропускает */
+export function createYardLife(cars: THREE.Mesh[]) {
+  const group = new THREE.Group();
+  group.add(createSky(), createLamps(), createSmoke());
+  const lanes: Lane[] = cars.map((mesh, i) => {
+    const root = new THREE.Group();
+    const dir = i ? -1 : 1;
+    const light = beam();
+    const lamps = new THREE.PointsMaterial({ map: glowTexture(), size: 0.95, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffe2b4, toneMapped: false });
+    const eyes = new THREE.Points(new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([2.12, 0.66, -0.55, 2.12, 0.66, 0.55], 3)), lamps);
+    light.renderOrder = eyes.renderOrder = 2;
+    root.add(mesh, light, eyes);
+    root.rotation.y = dir > 0 ? 0 : Math.PI;
+    root.visible = false;
+    group.add(root);
+    return { root, lamps, light: light.material as THREE.ShaderMaterial, dir, z: dir > 0 ? -24.42 : -27.53, x: 0, v: 0, wait: 5000 + i * 11000 };
+  });
+  return {
+    group,
+    step(ms: number, who: Iterable<{ x: number; z: number }>) {
+      // в спокойном режиме (и на снимках) время проматывается разом — улица тогда пустая
+      if (ms > 1000) return;
+      const s = ms / 1000;
+      const near = [...who];
+      for (const c of lanes) {
+        if (c.wait > 0) {
+          c.wait -= ms;
+          if (c.wait > 0) continue;
+          c.x = ENDS[c.dir > 0 ? 0 : 1];
+          c.v = 2;
+          c.root.visible = true;
+        }
+        const left = Math.abs(ENDS[c.dir > 0 ? 1 : 0] - c.x);
+        const gap = Math.min(...near.filter((p) => Math.abs(p.z - c.z) < 1.7).map((p) => (p.x - c.x) * c.dir - 2.2).filter((d) => d > -2.4), Infinity);
+        // тормозит заранее и останавливается за полтора метра
+        const want = Math.min(CRUISE, Math.sqrt(2 * 3.4 * Math.max(0, gap - 1.5)), 1.5 + left * 0.8);
+        c.v = want < c.v ? Math.max(want, c.v - 9 * s) : Math.min(want, c.v + 2.4 * s);
+        c.x += c.v * c.dir * s;
+        const seen = Math.min(1, Math.abs(c.x - ENDS[c.dir > 0 ? 0 : 1]) / 3, left / 3);
+        c.root.position.set(c.x, -0.4 + Math.sin(c.x * 2.3) * 0.006, c.z);
+        c.root.scale.setScalar(Math.max(0.001, seen));
+        c.light.uniforms.k.value = seen;
+        c.lamps.opacity = seen;
+        if (left < 0.3) {
+          c.root.visible = false;
+          c.wait = 9000 + Math.random() * 14000;
+        }
+      }
+    },
+  };
 }

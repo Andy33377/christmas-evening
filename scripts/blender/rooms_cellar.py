@@ -57,15 +57,17 @@ for s in (M.N, M.S, B.N, B.W):
         s.slab(a, b, TILE - 0.012, TILE + 0.012, 0, 0.012, cap)
 
 # площадка: радиатор, швабры, железная дверь под маршем
-with place(7.61, F0, 9.86, math.pi):
-    bx(1.14, HB - 0.02, 0.06, 0, HB / 2, -0.02, C.white)
-with place(7.2, F0, 9.83, 0):
-    bx(0.72, 1.95, 0.04, 0.4, 1.0, 0, C.plastic, 0.004)
-    bx(0.09, 0.09, 0.03, 0.07, 1.05, -0.04, C.dark, cut=0)
-    bx(0.03, 0.3, 0.02, 0.04, 1.6, -0.02, C.grey, cut=0)
-    for k in range(6):
-        bx(0.012, 0.09, 0.01, 0.3 + k * 0.03, 0.18, -0.024, C.grey, cut=0)
-locked(B.S, 7.6)
+def white_leaf(w, h, s):
+    bx(w, h, 0.04, w / 2, h / 2 + 0.006, 0, C.plastic, 0.004)
+    for f_ in (-1, 1):
+        bx(0.09, 0.09, 0.02, w - 0.08, 1.0, f_ * 0.03, C.dark, cut=0)
+        bx(0.03, 0.3, 0.012, w - 0.05, 1.5, f_ * 0.026, C.grey, cut=0)
+        for k in range(6):
+            bx(0.012, 0.09, 0.006, 0.2 + k * 0.03, 0.18, f_ * 0.022, C.grey, cut=0)
+
+
+frame(B.S, 7.24, 7.96, 1.86, C.white, 0.05, 0.02)
+closet(B.S, 7.6, white_leaf, "stairs", store(3), 0.7, 1.82, (1.0, 0.86, 1.9), wall=white, floor=concrete, ceil_=ceil, gap=0.1, turn_=100, flip=True)
 with B.E.on(8.35):
     radiator(0.62, 1.3, y=0.45, ribs=0)
 with B.N.on(6.9):
@@ -238,11 +240,8 @@ with place(-1.45, F0, 8.12):
     bx(0.4, 0.5, 0.28, 0, 0.26, 0, C.black, 0.02)
     bx(0.42, 0.04, 0.3, 0, 0.52, 0, C.grey, 0.01)
     solid(0.42, 0.32)
-with V.S.on(-2.55):
-    with place(-0.44, 0, 0.03):
-        steel_door(0.88, 2.02, 0x3d332f, trim=False)
 frame(V.S, -3.0, -2.1, 2.05, mat("steel_3d332f", 0x3d332f), 0.05)
-locked(V.S, -2.55)
+closet(V.S, -2.55, lambda w, h, s: steel_door(w, h, 0x3d332f, trim=False), "shield", tech, 0.86, 2.02, (2.0, 1.3, 2.3), wall=white, floor=concrete, ceil_=ceil, turn_=104)
 
 
 def rails(side, u0, u1, y0=0.62, dy0=0.0, dy1=0.0):
@@ -315,11 +314,22 @@ for i in range(4):
 for x, z, n in ((-13.0, 13.35, 5), (-12.4, 13.4, 4)):
     with place(x, YF, z, math.pi):
         stack(n, office, 0.09)
-with Y.S.on(-10.9):
-    with place(-0.42, 0, 0.03):
-        pvc_door(0.84, 2.04)
 frame(Y.S, -11.33, -10.47, 2.06, C.plastic, 0.06)
-locked(Y.S, -10.9)
+
+
+def chair_store(r, k):
+    with r.at(-11.5, 14.95, math.pi):
+        stack(6, office, 0.09)
+    with r.at(-10.85, 15.0, math.pi + 0.1):
+        stack(4, office, 0.09)
+    with r.E.on(14.75):
+        shelves(0.9, 1.9, 0.34, 4, C.greyoak)
+        for y, c, x in ((0.0, 0xb68a5a, -0.2), (0.0, 0x5c7f9a, 0.2), (0.475, 0xd9d6cc, 0.0), (0.95, 0xb3342c, -0.15), (1.425, 0x6b8f5a, 0.12)):
+            boxes(x, 0.18, [(0.32, 0.24, 0.26, c, 0)], y + 0.004)
+    lamp(r, -10.9, 14.7, 16, 0.12)
+
+
+closet(Y.S, -10.9, lambda w, h, s: pvc_door(w, h), "chairs", chair_store, 0.84, 2.04, (2.3, 1.45, 2.4), wall=white, floor=concrete, ceil_=ceil, turn_=100)
 # кухонный угол
 Y.E.slab(10.5, 13.85, 0.0, 0.86, 0, 0.55, mat("kitchen_grey", 0x5f646a), 0.004)
 for k in range(5):

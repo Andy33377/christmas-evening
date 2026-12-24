@@ -240,18 +240,51 @@ switch(K.N, 5.05, "Кухня")
 switch(D.E, 9.14, "Столовая", "Кладовая")
 lamp(L, 4.7, 8.85, 20, 0.14)
 lamp(L, 6.9, 8.85, 20, 0.14)
-# светлая дверь на улицу закрыта, коврик
-with swing(L.E, 8.35, q=0.03):
-    bx(0.92, 2.08, 0.05, 0.47, 1.05, 0, mat("ash_door", 0xb7a68f), 0.004)
-    for x in (0.0, 0.94):
-        bx(0.06, 2.14, 0.08, x, 1.07, 0, C.dark, cut=0)
-    bx(1.0, 0.06, 0.08, 0.47, 2.13, 0, C.dark, cut=0)
-    bx(0.04, 0.22, 0.02, 0.84, 1.0, 0.035, C.black, cut=0)
-    bx(0.12, 0.02, 0.02, 0.79, 1.05, 0.07, C.black, cut=0)
+# светлая дверь на улицу, за ней заснеженный пятачок с забором
+ash = mat("ash_door", 0xb7a68f)
+for a, b, y0, y1 in ((8.3, 8.36, 0, 2.14), (9.28, 9.34, 0, 2.14), (8.3, 9.34, 2.08, 2.14)):
+    L.E.slab(a, b, y0, y1, 0, 0.07, C.dark, cut=0)
+
+
+def ash_leaf(w, h, s):
+    bx(w, h, 0.05, w / 2, h / 2 + 0.006, 0, ash, 0.004)
+    for f_ in (-1, 1):
+        bx(0.04, 0.22, 0.012, w - 0.07, 1.0, f_ * 0.031, C.black, cut=0)
+        bx(0.12, 0.02, 0.02, w - 0.11, 1.05, f_ * 0.065, C.black, 0.004, cut=0)
+        pipe([(0.1, 0.35, f_ * 0.03), (w - 0.1, 0.35, f_ * 0.03)], 0.006, C.dark, 4)
+
+
+def porch(r, k):
+    lump = mat("snow_lump", 0xeef3fa)
+    planks_, sky_ = mat("fence_planks", 0x5b4636), mat("night_sky", 0x1b2a44, emit=0.35)
+    for s in (r.N, r.S, r.E):
+        a, b = s.span
+        n = round((b - a) / 0.14)
+        for i in range(n):
+            u = a + (b - a) * (i + 0.5) / n
+            s.slab(u - 0.062, u + 0.062, 0.02, 1.86 + 0.03 * (i % 2), 0.02, 0.045, planks_)
+        for y in (0.45, 1.45):
+            s.slab(a, b, y, y + 0.08, 0.045, 0.08, planks_)
+        s.slab(a, b, 1.89, 1.95, 0, 0.09, lump, 0.02)
+        put_flat(s, [(a, 0), (b, 0), (b, r.h), (a, r.h)], 0.001, sky_)
+    flat([(r.x0, r.h, r.z0), (r.x1, r.h, r.z0), (r.x1, r.h, r.z1), (r.x0, r.h, r.z1)], sky_, (r.x0 + 1, 1, r.z0 + 1))
+    g = random.Random(9)
+    for x, z, q in ((r.x1 - 0.3, r.z0 + 0.35, 0.42), (r.x1 - 0.35, r.z1 - 0.4, 0.5), (r.x0 + 0.5, r.z1 - 0.2, 0.3)):
+        put(grid("DECOR", "drift", 14, 5, lambda i, j: P(x + q * j * math.cos(i * 6.2832), 0.004 + 0.24 * q * math.cos(j * 1.57), z + q * j * math.sin(i * 6.2832)), lump))
+    with r.S.on(r.x0 + 0.5, 0, 0.1):  # лопата для снега
+        pipe([(0, 0.3, 0.12), (0.04, 1.45, 0.02)], 0.014, C.oak, 5)
+        bx(0.36, 0.34, 0.02, 0, 0.17, 0.14, C.blue, 0.01, cut=0)
+    with r.W.on(9.55, 2.3):
+        bx(0.12, 0.16, 0.1, 0, 0, 0.05, C.dark, 0.01, cut=0)
+        bulb((0, -0.1, 0.08), 0.045, lamp_on)
+    light("POINT", "porch_lamp", P(r.x0 + 0.25, 2.1, 9.55), 26, 0xffd9a8, shadow_soft_size=0.06)
+
+
+snow = surf("snow_porch", 0xe8eef6, "SNOW")
+closet(L.E, 8.82, ash_leaf, "back", porch, 0.92, 2.06, (2.2, 2.3, 3.3), wall=white, floor=snow, bands=[(3.3, None)], gap=0.24, turn_=100, flip=False, sky=True)
 with place(7.55, 0, 8.8):
     bx(0.62, 0.014, 1.0, 0, 0.008, 0, mat("doormat", 0x2c211c), 0.004)
 # полка с блоками питания, урна, олеандр
-locked(L.E, 8.82)
 with L.N.on(6.55):
     shelves(0.5, 1.3, 0.34, 3, mat("rack_blue", 0x8296a6), back=False)
     for k, y in enumerate((0.9, 1.31, 1.31)):

@@ -129,10 +129,10 @@ const hits = (b: Block, { x, z }: Spot, r: number) => {
 };
 
 // --- двери ---
-export type Door = { key: string; part: Part; id: string; hinge: Spot; y: number; w: number; h: number; shut: number; ajar: number; open: boolean; /** середина проёма */ at: Spot };
+export type Door = { key: string; part: Part; id: string; hinge: Spot; y: number; w: number; h: number; shut: number; ajar: number; open: boolean; /** её с размаху захлопывают */ slam: boolean; /** середина проёма */ at: Spot };
 export const DOORS: Door[] = PARTS.flatMap((part) =>
   PLANS[part].doors.map((d) => ({
-    key: `${part}.${d.pair ?? d.id}`, part, id: d.id, hinge: { x: d.x, z: d.z }, y: d.y, w: d.w, h: d.h, shut: d.shut, ajar: d.open, open: !!d.on,
+    key: `${part}.${d.pair ?? d.id}`, part, id: d.id, hinge: { x: d.x, z: d.z }, y: d.y, w: d.w, h: d.h, shut: d.shut, ajar: d.open, open: !!d.on, slam: false,
     at: { x: d.x + (Math.cos(d.shut) * d.w) / (d.pair ? 1 : 2), z: d.z - (Math.sin(d.shut) * d.w) / (d.pair ? 1 : 2) },
   })),
 );
@@ -143,19 +143,22 @@ const leaf = (d: Door): Block => {
 let leaves = DOORS.map(leaf);
 /** Дверь открыта, если открыта хотя бы одна створка */
 export const doorOpen = (key: string) => DOORS.some((d) => d.key === key && d.open);
-export function setDoor(key: string, open: boolean) {
-  for (const d of DOORS) if (d.key === key) d.open = open;
+export function setDoor(key: string, open: boolean, slam = false) {
+  for (const d of DOORS) if (d.key === key) Object.assign(d, { open, slam });
   leaves = DOORS.map(leaf);
 }
+/** Что только что стукнуло: створка захлопнулась или закрылась, стул упал. Прогулка забирает это и озвучивает */
+export type Knock = Spot & { y: number; kind: "slam" | "latch" | "chair" };
+export const knocks: Knock[] = [];
 
 // --- стулья, которые можно двигать ---
 /** tip — упавший стул: 0 стоит, 1 лежит на спинке, 2 — вперёд, 3 и 4 — на боку. pull — на сколько он отодвигается, чтобы сесть */
-export type Loose = Spot & { id: string; part: Part; kind: string; y: number; yaw: number; w: number; d: number; tip: number; pull: number; home: Spot & { yaw: number } };
+export type Loose = Spot & { id: string; part: Part; kind: string; y: number; yaw: number; w: number; d: number; tip: number; pull: number; home: Spot & { yaw: number; y: number } };
 const PULL = 0.48;
 export const LOOSE: Loose[] = [
-  ...SEATS.map((s) => ({ s, p: toWorld(s.x, s.y), yaw: chairYaw(s) })).map(({ s, p, yaw }) => ({ id: s.id, part: "hall" as Part, kind: "hall", ...p, y: 0, yaw, w: s.width / 100, d: s.height / 100, tip: 0, pull: PULL, home: { ...p, yaw } })),
+  ...SEATS.map((s) => ({ s, p: toWorld(s.x, s.y), yaw: chairYaw(s) })).map(({ s, p, yaw }) => ({ id: s.id, part: "hall" as Part, kind: "hall", ...p, y: 0, yaw, w: s.width / 100, d: s.height / 100, tip: 0, pull: PULL, home: { ...p, yaw, y: 0 } })),
   // в планах yaw 0 — сиденьем к +z, у людей и стульев зала — к −z
-  ...PARTS.flatMap((part) => PLANS[part].chairs.map((c, i) => ({ id: `${part}:${i}`, part, kind: c.kind, x: c.x, z: c.z, y: c.y, yaw: c.yaw + Math.PI, w: c.w, d: c.d, tip: 0, pull: 0, home: { x: c.x, z: c.z, yaw: c.yaw + Math.PI } }))),
+  ...PARTS.flatMap((part) => PLANS[part].chairs.map((c, i) => ({ id: `${part}:${i}`, part, kind: c.kind, x: c.x, z: c.z, y: c.y, yaw: c.yaw + Math.PI, w: c.w, d: c.d, tip: 0, pull: 0, home: { x: c.x, z: c.z, yaw: c.yaw + Math.PI, y: c.y } }))),
 ];
 const looseById = new Map(LOOSE.map((c) => [c.id, c]));
 export const looseChair = (id: string) => looseById.get(id);
@@ -185,19 +188,64 @@ let stuck: (id: string) => boolean = () => false;
 /** На занятых стульях сидят люди: такие не толкнуть */
 export const pinChairs = (taken: (id: string) => boolean) => void (stuck = taken);
 export const pinned = (id: string) => stuck(id);
-export function putChair(c: Loose, to: Partial<Pick<Loose, "x" | "z" | "yaw" | "tip">>) {
+export function putChair(c: Loose, to: Partial<Pick<Loose, "x" | "z" | "yaw" | "tip" | "y">>) {
   Object.assign(c, to);
   seatBlocks.set(c.id, seatBlock(c));
   shifted.add(c);
 }
+/** Стул в руках: пока его не поставили, он никому не мешает */
+let held: Loose | null = null;
+export const heldChair = () => held;
+/** Насколько стул приподнят, когда его несут, м */
+export const LIFT = 0.2;
+export function takeChair(c: Loose): boolean {
+  if (held || stuck(c.id) || !opened.has(c.part)) return false;
+  held = c;
+  putChair(c, { tip: 0 });
+  return true;
+}
+/** Нести стул перед собой, спинкой к себе; у стены руки сгибаются */
+export function holdChair(at: Spot, yaw: number, feet: number) {
+  if (!held) return;
+  const [dx, dz] = [-Math.sin(yaw), -Math.cos(yaw)];
+  const far = Math.min(0.62, Math.max(0.3, clearance(at, dx, dz, 0.95, feet) - 0.3));
+  putChair(held, { x: at.x + dx * far, z: at.z + dz * far, yaw, y: feet + LIFT });
+}
+/** Поставить стул перед собой, на свободное место рядом с тем, куда человек смотрит. false — некуда */
+export function dropChair(at: Spot, yaw: number, feet: number): boolean {
+  const c = held;
+  if (!c) return false;
+  const spots: (Spot & { yaw: number })[] = [];
+  for (const far of [0.62, 0.55, 0.72, 0.85, 1])
+    for (const side of [0, 0.35, -0.35, 0.7, -0.7]) spots.push({ x: at.x - Math.sin(yaw + side) * far, z: at.z - Math.cos(yaw + side) * far, yaw });
+  // в тесноте — туда, где он стоял
+  if (Math.hypot(c.home.x - at.x, c.home.z - at.z) < 1.3 && Math.abs(c.home.y - feet) < 0.45) spots.push(c.home);
+  for (const p of spots) {
+    const y = floorAt(p, feet);
+    const next = seatBlock({ ...c, ...p, tip: 0, y });
+    if (Math.abs(y - feet) > 0.45 || hits(next, at, WALK.radius)) continue;
+    if (p !== c.home) {
+      if (corners(next).some((q) => !within(q, 0.01, y) || Math.abs(floorAt(q, y) - y) > 0.04)) continue;
+      const around = new Set([next, ...corners(next)].flatMap((q) => near.get(cell(q.x, q.z)) ?? NONE));
+      if ([...around, ...leaves].some((b) => standing(b, y) && overlap(next, b) > 0.01)) continue;
+    }
+    if (LOOSE.some((o) => o !== c && o.part === c.part && Math.abs(o.x - p.x) < 1.6 && Math.abs(o.z - p.z) < 1.6 && overlap(next, seatBlocks.get(o.id)!) > 0.03)) continue;
+    held = null;
+    putChair(c, { x: p.x, z: p.z, yaw: p.yaw, y });
+    return true;
+  }
+  return false;
+}
 /** Стул не на своём месте */
-export const astray = (c: Loose) => c.tip > 0 || Math.hypot(c.x - c.home.x, c.z - c.home.z) > 0.06 || Math.abs(Math.sin((c.yaw - c.home.yaw) / 2)) > 0.06;
+export const astray = (c: Loose) => c !== held && (c.tip > 0 || Math.hypot(c.x - c.home.x, c.z - c.home.z) > 0.06 || Math.abs(Math.sin((c.yaw - c.home.yaw) / 2)) > 0.06);
 
 /** Всё как было: двери, стулья, закрыты все помещения, кроме зала */
 export function resetWalk() {
   opened.clear();
   opened.add("hall");
-  DOORS.forEach((d) => (d.open = !!PLANS[d.part].doors.find((p) => p.id === d.id)!.on));
+  DOORS.forEach((d) => Object.assign(d, { open: !!PLANS[d.part].doors.find((p) => p.id === d.id)!.on, slam: false }));
+  held = null;
+  knocks.length = 0;
   leaves = DOORS.map(leaf);
   for (const c of LOOSE) if (astray(c)) putChair(c, { ...c.home, tip: 0 });
   stuck = () => false;
@@ -239,7 +287,7 @@ function shove(c: Loose, dx: number, dz: number, me: Spot, from: Spot = me, dept
     const next = seatBlock({ ...c, x: c.x + dx, z: c.z + dz, yaw: c.yaw + spin });
     if (!fits(now, next) || (hits(next, me, WALK.radius) && !hits(now, me, WALK.radius))) continue;
     const ok = LOOSE.every((o) => {
-      if (o === c || o.part !== c.part || Math.abs(o.x - next.x) > 1.6 || Math.abs(o.z - next.z) > 1.6) return true;
+      if (o === c || o === held || o.part !== c.part || Math.abs(o.x - next.x) > 1.6 || Math.abs(o.z - next.z) > 1.6) return true;
       const b = seatBlocks.get(o.id)!;
       const deep = overlap(next, b);
       if (deep < 0.004 || deep <= overlap(now, b) + 0.001) return true;
@@ -257,7 +305,7 @@ function topple(c: Loose, dx: number, dz: number, me: Spot): boolean {
   const [lx, lz] = [dx * Math.cos(c.yaw) - dz * Math.sin(c.yaw), dx * Math.sin(c.yaw) + dz * Math.cos(c.yaw)];
   const tip = Math.abs(lz) > Math.abs(lx) ? (lz > 0 ? 1 : 2) : lx > 0 ? 3 : 4;
   const next = seatBlock({ ...c, tip });
-  if (hits(next, me, WALK.radius) || !fits(seatBlocks.get(c.id)!, next) || LOOSE.some((o) => o !== c && o.part === c.part && overlap(next, seatBlocks.get(o.id)!) > 0.03)) return false;
+  if (hits(next, me, WALK.radius) || !fits(seatBlocks.get(c.id)!, next) || LOOSE.some((o) => o !== c && o !== held && o.part === c.part && overlap(next, seatBlocks.get(o.id)!) > 0.03)) return false;
   putChair(c, { tip });
   return true;
 }
@@ -305,7 +353,7 @@ export function free(at: Spot, feet = 0, { chairs = true, doors = true } = {}): 
 /** Стул, который мешает пройти */
 function inTheWay(at: Spot, feet: number): Loose | undefined {
   for (const c of LOOSE) {
-    if (Math.abs(c.x - at.x) > 1.5 || Math.abs(c.z - at.z) > 1.5 || !opened.has(c.part) || Math.abs(feet - c.y) > 0.75) continue;
+    if (c === held || Math.abs(c.x - at.x) > 1.5 || Math.abs(c.z - at.z) > 1.5 || !opened.has(c.part) || Math.abs(feet - c.y) > 0.75) continue;
     if (hits(seatBlocks.get(c.id)!, at, WALK.radius)) return c;
   }
 }
@@ -402,9 +450,6 @@ export function doorAhead(at: Spot, yaw: number, feet: number): DoorAhead | null
   return d ? { key: d.key, open: doorOpen(d.key), handle: { ...handle(d), y: d.y + Math.min(1, d.h - 0.2) } } : null;
 }
 const spotsOf = (kind: string) => PARTS.flatMap((part) => PLANS[part].spots.filter((s) => s.kind === kind).map((s) => ({ ...s, part })));
-const LOCKED = spotsOf("locked");
-/** Запертая дверь перед человеком */
-export const lockedAhead = (at: Spot, yaw: number, feet: number) => ahead(at, yaw, LOCKED.filter((s) => opened.has(s.part) && Math.abs(feet - s.y) < 1), (s) => s, 1.25, 0.55);
 const KEYS = PARTS.flatMap((part) => PLANS[part].switches.map((s, i) => ({ ...s, part, id: `${part}:${i}` })));
 export type WallSwitch = (typeof KEYS)[number];
 /** Выключатель в комнате, до которого можно дотянуться */
@@ -432,7 +477,7 @@ export function chairAhead(at: Spot, yaw: number, vacant: (id: string) => boolea
     best = make();
     least = score;
   };
-  for (const c of LOOSE) if (opened.has(c.part)) look(c, () => ({ id: c.id, x: c.x, z: c.z, y: c.y, yaw: c.yaw, pull: c.pull, tip: c.tip, loose: c }));
+  for (const c of LOOSE) if (c !== held && opened.has(c.part)) look(c, () => ({ id: c.id, x: c.x, z: c.z, y: c.y, yaw: c.yaw, pull: c.pull, tip: c.tip, loose: c }));
   for (const c of PEWS) if (opened.has((c as Chair & { part: Part }).part)) look(c, () => c);
   return best;
 }
