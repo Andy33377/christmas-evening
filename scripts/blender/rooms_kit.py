@@ -298,6 +298,18 @@ def screen(name, w, h):
     SCREENS.append(o)
 
 
+def art_mesh(name):
+    """Картинки: свет — по вершинам на белом, рисунок накладывает приложение."""
+    plain = mat("art_white", 0xffffff)
+    for q in ARTS:
+        q.data.materials.clear()
+        q.data.materials.append(plain)
+    o = join(ARTS, name)
+    o.data.color_attributes.active_color = o.data.color_attributes.new("bake", "FLOAT_COLOR", "CORNER")
+    bake_vertices(o)
+    return o
+
+
 def split_loose():
     """Запечь подвижные предметы на своих местах и разложить обратно: каждая створка и по одному стулу каждого вида."""
     for i, (_, _, objs) in enumerate(LOOSE):
@@ -922,6 +934,17 @@ def shots(chunk):
         bpy.ops.render.render(write_still=True)
 
 
+def write_plan(chunk):
+    """План для прогулки: src/lib/rooms/<часть>.json. По отпечатку приложение узнаёт, что модель и план от одной сборки."""
+    plan = {k: [{q: round(v, 3) if isinstance(v, float) else v for q, v in o.items()} for o in WALK[k]] for k in WALK}
+    plan["hash"] = f"{zlib.crc32(json.dumps(plan, ensure_ascii=False).encode()):08x}"
+    path = os.path.join(ROOT, "src", "lib", "rooms", f"{chunk}.json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("{\n" + ",\n".join(f'"{k}": ' + (json.dumps(v) if k == "hash" else "[\n" + ",\n".join("  " + json.dumps(o, ensure_ascii=False) for o in v) + "\n]") for k, v in plan.items()) + "\n}\n")
+    return plan
+
+
 def finish(chunk, tex=2048, exposure=1.0, world=(0.006, 0.007, 0.008), rays=0.6, extra=()):
     """Запечь, разложить по фактурам и выгрузить. Рядом сохранить план для прогулки."""
     kit.EXPOSURE = exposure
@@ -934,13 +957,7 @@ def finish(chunk, tex=2048, exposure=1.0, world=(0.006, 0.007, 0.008), rays=0.6,
     bpy.context.view_layer.update()
     if "--check" in sys.argv:
         clashes(SURF + SMALL + WOODS + [o for _, _, objs in LOOSE for o in objs])
-    plan = {k: [{q: round(v, 3) if isinstance(v, float) else v for q, v in o.items()} for o in WALK[k]] for k in WALK}
-    text = json.dumps(plan, ensure_ascii=False)
-    plan["hash"] = f"{zlib.crc32(text.encode()):08x}"
-    path = os.path.join(ROOT, "src", "lib", "rooms", f"{chunk}.json")
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("{\n" + ",\n".join(f'"{k}": ' + (json.dumps(v) if k == "hash" else "[\n" + ",\n".join("  " + json.dumps(o, ensure_ascii=False) for o in v) + "\n]") for k, v in plan.items()) + "\n}\n")
+    plan = write_plan(chunk)
     log(f"{chunk}: поверхностей {len(SURF)}, мелочей {len(SMALL)}, дерева {len(WOODS)}, препятствий {len(WALK['blocks'])}, дверей {len(WALK['doors'])}, стульев {len(WALK['chairs'])}")
     if "--check" in sys.argv:
         sys.exit()
@@ -981,15 +998,8 @@ def finish(chunk, tex=2048, exposure=1.0, world=(0.006, 0.007, 0.008), rays=0.6,
         o.data.color_attributes.active_color = o.data.color_attributes.new("bake", "FLOAT_COLOR", "CORNER")
         bake_vertices(o)
         out.append(o)
-    if ARTS:  # картинки: свет — по вершинам на белом, рисунок накладывает приложение
-        plain = mat("art_white", 0xffffff)
-        for q in ARTS:
-            q.data.materials.clear()
-            q.data.materials.append(plain)
-        o = join(ARTS, f"ART_{chunk}")
-        o.data.color_attributes.active_color = o.data.color_attributes.new("bake", "FLOAT_COLOR", "CORNER")
-        bake_vertices(o)
-        out.append(o)
+    if ARTS:
+        out.append(art_mesh(f"ART_{chunk}"))
     if SPRIGS.v:
         f = SPRIGS.build("DECOR", f"FOLIAGE_{chunk}")
         f.data.color_attributes.active_color = f.data.color_attributes.new("bake", "FLOAT_COLOR", "POINT")

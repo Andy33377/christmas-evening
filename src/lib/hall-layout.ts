@@ -70,7 +70,7 @@ export const PILLARS = [
 /** Помещения у задней стены: между ними 1,5 м. open — место за низкой стенкой, без потолка */
 export const ROOMS = [
   { name: "Аппаратная", x: 916, y: 1334, width: 320, height: 166, open: true },
-  { name: "Братская", x: 1386, y: 1336, width: 288, height: 164, open: false },
+  { name: "Мать и дитя", x: 1386, y: 1336, width: 288, height: 164, open: false },
 ] as const;
 
 export type SeatGeometry = {

@@ -1,5 +1,5 @@
 {
- "hash": "3d245bab",
+ "hash": "fb1da748",
  "preliminary": true,
  "hall": {
   "w": 16.74,
@@ -58,17 +58,15 @@
    "d": 1.64
   }
  ],
- "brethren": {
+ "nursery": {
   "wall": 0.1,
   "door": {
-   "back": 0.64,
-   "w": 0.9
+   "from": 0.16,
+   "to": 0.96
   },
-  "table": {
-   "right": 0.92,
-   "back": 0.77,
-   "w": 1.2,
-   "d": 0.56
+  "window": {
+   "from": 1.06,
+   "to": 1.5
   }
  },
  "table": {
@@ -1882,7 +1880,7 @@
   1.2,
   4.7
  ],
- "corridorHash": "98cddaa1",
+ "corridorHash": "9cfc5fc4",
  "corridor": {
   "door": {
    "x": -4.65,
@@ -1903,6 +1901,14 @@
    "x0": -5.95,
    "x1": -3.55,
    "length": 2.2
+  },
+  "entry": {
+   "from": 1.55,
+   "to": 2.95
+  },
+  "side": {
+   "from": 0.3,
+   "to": 1.12
   },
   "mirror": {
    "z": 4.1,

@@ -8,6 +8,7 @@ import json, os, random, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kit import *  # noqa: E402,F403
+import rooms_kit as R  # noqa: E402  створки, выключатели и план для прогулки
 
 L = json.load(open(os.path.join(ROOT, "assets", "venue", "venue-layout.json"), encoding="utf-8"))
 C, D2 = L["corridor"], L["hall"]["d"] / 2
@@ -58,14 +59,16 @@ right = Wall(lambda u, y, q=0.0: P(X1 - q, y, Z0 + u), True)  # кирпична
 near = Wall(lambda u, y, q=0.0: P(u, y, Z0 + q), False)  # стена зала
 far = Wall(lambda u, y, q=0.0: P(u, y, Z1 - q), False)  # стена с аркой
 LEN = Z1 - Z0
+WOOD_DOOR, WHITE_DOOR, SIDE_DOOR = (C["entry"]["from"], C["entry"]["to"]), (3.62, 4.52), (C["side"]["from"], C["side"]["to"])
+DH, SUR = 2.12, 0.2  # высота дверей, ширина кирпичного обрамления
 SOFFIT, WAIN, B = 0.16, 0.98, 0.018  # карниз, низ стены, толщина кирпича
 da, db = DOOR["x"] - DOOR["w"] / 2, DOOR["x"] + DOOR["w"] / 2
 aa, ab = DOOR["x"] - ARCH["w"] / 2, DOOR["x"] + ARCH["w"] / 2
 ar = ARCH["w"] / 2
 spring = ARCH["h"] - ar
 
-plain.append(holed_wall("WALLS", "paint_left", left.at, (0, LEN, 0, H), [], paint, mid))
-brick.append(holed_wall("WALLS", "brick_right", right.at, (0, LEN, 0, H), [], brick_m, mid))
+plain.append(holed_wall("WALLS", "paint_left", left.at, (0, LEN, 0, H), [(*WOOD_DOOR, 0, DH)], paint, mid))
+brick.append(holed_wall("WALLS", "brick_right", right.at, (0, LEN, 0, H), [(*SIDE_DOOR, 0, DH)], brick_m, mid))
 plain.append(holed_wall("WALLS", "paint_near", near.at, (X0, X1, 0, H), [(da, db, 0, DOOR["h"])], paint, mid))
 plain.append(flat_to("ROOF", "ceiling", [P(X0, H, Z0), P(X1, H, Z0), P(X1, H, Z1), P(X0, H, Z1)], ceil_m, mid))
 
@@ -116,8 +119,6 @@ for pts, m in (([(da, 0, D2), (da, 0, Z0), (da, DOOR["h"], Z0), (da, DOOR["h"], 
     plain.append(flat_to("WALLS", "door_reveal", [P(*q) for q in pts], m, dm))
 
 # --- кирпич: низ стен, карниз, зубчатые углы, обрамление дверей ---
-WOOD_DOOR, WHITE_DOOR, SIDE_DOOR = (1.55, 2.95), (3.62, 4.52), (0.14, 0.98)
-DH, SUR = 2.12, 0.2  # высота дверей, ширина кирпичного обрамления
 
 
 def lay(wall, spans, u0, u1, name="brick"):
@@ -168,20 +169,22 @@ for k in range(round(spring / 0.075)):
         brick.append(box("WALLS", "voussoir", 0.25, spring / round(spring / 0.075) - 0.002, 0.034, DOOR["x"] + s_ * (ar + 0.135), y, Z1 - 0.012, brick_m, 0.004))
 
 # --- двери ---
-small += leaf("DOORS", (da + 0.01, 0.012, Z0 + 0.04), DOOR["w"] / 2 - 0.012, DOOR["h"] - 0.02, -math.radians(100), door_wood, frosted, 1)
-small += leaf("DOORS", (db - 0.01, 0.012, Z0 + 0.04), DOOR["w"] / 2 - 0.012, DOOR["h"] - 0.02, math.radians(100), door_wood, frosted, -1)
+# Створки в зал двигает приложение. Двери в тамбур и столовую закрыты, пока не загрузилась модель за ними (SHUT_*)
+for id_, hinge, latch, turn_ in (("hall_a", da + 0.01, DOOR["x"] - 0.002, -100), ("hall_b", db - 0.01, DOOR["x"] + 0.002, 100)):
+    R.door(id_, (hinge, Z0 + 0.04), (latch, Z0 + 0.04), DOOR["h"] - 0.02, turn_, lambda w, h_: [R.put(o) for o in leaf("DOORS", (0, 0.012, 0), w, h_, 0, door_wood, frosted, 1)] and R.solid(w, 0.1, w / 2, 0, True), pair="hall")
 
 
-def wooden(wall_x, sign, u0, u1, double):
+def wooden(to, wall_x, sign, u0, u1, double):
     w = (u1 - u0) / (2 if double else 1) - 0.002
     x = wall_x + sign * 0.03
-    small.extend(leaf("DOORS", (x, 0.012, Z0 + u0), w, DH - 0.02, math.pi / 2, door_wood, frosted, -1))
+    to.extend(leaf("DOORS", (x, 0.012, Z0 + u0), w, DH - 0.02, math.pi / 2, door_wood, frosted, -1))
     if double:
-        small.extend(leaf("DOORS", (x, 0.012, Z0 + u1), w, DH - 0.02, math.pi / 2, door_wood, frosted, 1))
+        to.extend(leaf("DOORS", (x, 0.012, Z0 + u1), w, DH - 0.02, math.pi / 2, door_wood, frosted, 1))
 
 
-wooden(X0, 1, *WOOD_DOOR, True)
-wooden(X1, -1, *SIDE_DOOR, False)
+shut_entry, shut_side = [], []
+wooden(shut_entry, X0, 1, *WOOD_DOOR, True)
+wooden(shut_side, X1, -1, *SIDE_DOOR, False)
 for a, b, y0, y1 in ((SIDE_DOOR[0] - 0.05, SIDE_DOOR[0], 0, DH + 0.05), (SIDE_DOOR[1], SIDE_DOOR[1] + 0.05, 0, DH + 0.05), (SIDE_DOOR[0], SIDE_DOOR[1], DH, DH + 0.05)):
     right.slab(small, "jamb", a, b, y0, y1, 0, 0.035, door_wood, 0.004)
 # белая пластиковая дверь: четыре стекла
@@ -311,6 +314,16 @@ for q, c_ in ((-0.05, 0xc7584d), (0.05, 0x4a86c0)):
 small.append(tube("DECOR", "bottle", [P(X1 - 0.2, 0.98, wz), P(X1 - 0.2, 1.03, wz), P(X1 - 0.2, 1.08, wz), P(X1 - 0.2, 1.36, wz), P(X1 - 0.2, 1.4, wz)], lambda t: (0.06, 0.07, 0.135, 0.135, 0.11)[round(t * 4)], 20, mat("bottle", 0x7fb3d6)))
 small.append(tube("WALLS", "camera_dot", [P(X1 - 0.16, H, Z1 - 0.16), P(X1 - 0.16, H - 0.05, Z1 - 0.16)], 0.04, 12, black))
 
+# --- выключатели ---
+hallway, toilets = R.Room("Коридор", X0, X1, Z0, Z1, 0, H, ("corridor", "hall", "ground", "entry"), walk=False), R.Room("Площадка у туалета", LOBBY["x0"], LOBBY["x1"], Z2, Z3, 0, 2.85, ("corridor",), walk=False)
+R.locked(hallway.W, Z0 + sum(WHITE_DOOR) / 2)
+R.locked(toilets.S, dx)
+R.locked(toilets.E, Z2 + 1.12)
+R.switch(hallway.N, db + 0.32, "Коридор")
+R.switch(hallway.S, ab + 0.36, "Коридор", "Площадка у туалета")
+R.switch(hallway.W, Z0 + WOOD_DOOR[1] + 0.28, "Коридор")
+R.switch(toilets.W, Z2 + 0.3, "Площадка у туалета")
+
 # --- надпись и логотип на кирпичной стене. На фото видно начало строк; окончание — по тексту Деяний 16:31 ---
 dark = mat("letters", 0x2b2f38)
 face = -math.pi / 2
@@ -356,8 +369,13 @@ for t in (0.2, 0.5, 0.8):
 scene.world = bpy.data.worlds.new("w")
 scene.world.use_nodes = True
 scene.world.node_tree.nodes["Background"].inputs[0].default_value = (0.004, 0.005, 0.005, 1)
-clashes(plain + brick + tiles + small)
+small += R.SMALL
+clashes(plain + brick + tiles + small + shut_entry + shut_side)
+PLAN = R.write_plan("corridor")
 if "--check" in sys.argv:
+    sys.exit()
+if any(a.startswith("--shot=") for a in sys.argv):
+    R.shots("corridor")
     sys.exit()
 
 # ---------- запекание ----------
@@ -367,6 +385,7 @@ woods = [o for o in small if o.data.materials[0] == door_wood]
 small = [o for o in small if o not in woods]
 PLAIN, BRICK, METRO, SMALL = join(plain, "PLAIN_HALLWAY"), join(brick, "BRICK_HALLWAY"), join(tiles, "METRO_HALLWAY"), join(small, "DECOR_HALLWAY")
 WOODS = join(woods, "WOOD_HALLWAY")
+SHUT = [join(shut_entry, "SHUT_ENTRY"), join(shut_side, "SHUT_SIDE")]
 points = bpy.data.meshes.new("LIGHTS_HALLWAY")
 points.from_pydata([tuple(p) for p in bulbs], [], [])
 LAMPS = bpy.data.objects.new("LIGHTS_HALLWAY", points)
@@ -375,10 +394,11 @@ bake_texture(FLOOR, BIG // 4, True)  # только свет, рисунок к�
 for o in (PLAIN, BRICK, METRO):
     unwrap(o, 0.003)
     bake_texture(o, {BRICK: BIG * 5 // 8, PLAIN: BIG // 2, METRO: BIG // 4}[o])
-for o, only in ((SMALL, False), (WOODS, False), (FOL, True)):
+for o, only in ((SMALL, False), (WOODS, False), *((o, False) for o in SHUT), (FOL, True)):
     o.data.color_attributes.active_color = o.data.color_attributes.new("bake", "FLOAT_COLOR", "POINT" if only else "CORNER")
     bake_vertices(o, only)
+LEAVES = R.split_loose()
 use_baked()
-FLOOR["corridor"] = L["corridorHash"]
-export("corridor.glb", (FLOOR, PLAIN, BRICK, METRO, SMALL, WOODS, FOL, LAMPS))
+FLOOR["corridor"], FLOOR["plan"] = L["corridorHash"], PLAN["hash"]
+export("corridor.glb", (FLOOR, PLAIN, BRICK, METRO, SMALL, WOODS, *SHUT, *LEAVES, FOL, LAMPS))
 log("ГОТОВО")
