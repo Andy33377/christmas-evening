@@ -316,7 +316,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
     /** прогулка: где человек стоит, куда смотрит и на какой высоте глаза */
     let watch: Watch | null = null;
     const aside = new THREE.Vector3();
-    /** дядя Коля и Бартоля; пока их не видно, кадры не рисуются подряд — они идут дальше по редким */
+    /** дядя Коля и брат Анатолий; пока их не видно, кадры не рисуются подряд — они идут дальше по редким */
     const locals: Janitor[] = [];
     let localsAt = 0;
     let localsAsked = false;

@@ -35,7 +35,7 @@ PEOPLE = {
     "f": dict(sex="female", tall=0.56, skin="young_caucasian_female", tone=(240, 200, 178), hair="ponytail01", color=(134, 98, 66), outfit="male_casualsuit02", knit="blue", skirt=(44, 54, 78), shoes="shoes03", brow="011", face={"head/head-oval": 0.6, "chin/chin-width-decr": 0.4, "nose/nose-point-up": 0.4, "nose/nose-scale-horiz-decr": 0.5}, eyes="blue", look=-12, hands="knees", walk=True, apart=True),
     # дядя Коля, который прибирает в церкви: лысый, с щетиной, в рабочем комбинезоне. Собирательный, как и все; за столами не сидит
     "k": dict(sex="male", old=0.5, tall=0.46, skin="middleage_caucasian_male", tone=(228, 182, 156), hair=None, shaved=0.13, color=(72, 60, 52), outfit="male_worksuit01", shoes="shoes01", brow="008", face={"head/head-round": 0.2, "head/head-fat-incr": 0.2, "nose/nose-scale-horiz-incr": 0.2, "head/head-age-decr": 0.25, "chin/chin-width-incr": 0.3}, eyes="grey", look=0, hands="one", beard=0.34, tache=0.34, walk=True, apart=True, seated=False),
-    # Бартоля: чёрная кожаная куртка, джинсы. Лицо тоже собирательное
+    # Брат Анатолий: чёрная кожаная куртка, джинсы. Лицо тоже собирательное
     "j": dict(sex="male", tall=0.56, skin="young_caucasian_male2", tone=(222, 176, 148), hair="short02", color=(34, 27, 24), outfit="male_casualsuit02", leather=(30, 29, 31), shirt=(206, 202, 194), trousers=(40, 48, 66), boots=(34, 30, 30), shoes="shoes01", brow="004", face={"head/head-oval": 0.4, "chin/chin-width-incr": 0.25, "nose/nose-scale-horiz-decr": 0.15}, eyes="brown", look=0, hands="one", beard=0.42, walk=True, apart=True, seated=False),
 }
 # одежда скромная: у девушек свитер и юбка почти до пола, у парней рубашка или свитер и брюки; коротких и открытых вещей нет

@@ -2,7 +2,7 @@ import { BROOM, astray, DOORS, doorOpen, floorAt, free, isOpen, LOOSE, partAt, p
 import { PLACES } from "./rooms";
 
 /**
- * Жители церкви. Дядя Коля ходит с метлой, подметает, поднимает и расставляет сдвинутые стулья. Бартоля в кожаной куртке
+ * Жители церкви. Дядя Коля ходит с метлой, подметает, поднимает и расставляет сдвинутые стулья. Брат Анатолий в кожаной куртке
  * гуляет, встречает людей во дворе и здоровается за руку. Дорогу ищут сами, по всем этажам, двери открывают и закрывают
  * за собой. Живут на телефоне у каждого свои, сервер о них не знает.
  */
@@ -35,7 +35,7 @@ type Words = typeof WORDS;
 /** Кто это: с метлой ли он, выходит ли на улицу и что говорит */
 export type Who = { broom: boolean; outside: boolean; words: Words };
 export const KOLYA: Who = { broom: true, outside: false, words: WORDS };
-export const BARTOLYA: Who = {
+export const ANATOLY: Who = {
   broom: false,
   outside: true,
   words: {
@@ -419,7 +419,7 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
     },
   };
 }
-/** Бартоля ждёт людей во дворе у входа; пока двора нет — в зале у двери */
-export const bartolyaStart = (): Place => (isOpen("yard") ? { x: -11.6, z: 6.4, feet: floorAt({ x: -11.6, z: 6.4 }, -0.3) } : { x: 5.2, z: 6.2, feet: 0 });
+/** Брат Анатолий ждёт людей во дворе у входа; пока двора нет — в зале у двери */
+export const anatolyStart = (): Place => (isOpen("yard") ? { x: -11.6, z: 6.4, feet: floorAt({ x: -11.6, z: 6.4 }, -0.3) } : { x: 5.2, z: 6.2, feet: 0 });
 /** Где он появляется: у своей метлы внизу, а пока нижний этаж не загружен — в дальнем углу зала */
 export const kolyaStart = (): Place => (isOpen("cellar") && BROOM ? { x: BROOM.x, z: BROOM.z, feet: BROOM.y } : { x: 6.6, z: 5.6, feet: 0 });

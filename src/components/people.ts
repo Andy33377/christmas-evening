@@ -423,7 +423,7 @@ export type Figure = { root: THREE.Object3D; pose: PoseFn; wear(mask: number): v
 export type FigureKit = { sample: THREE.Object3D; make(): Figure; dispose(): void };
 
 export const loadFigures = (hero: Hero) => loadKit(heroModel(hero), hero === GOLD);
-/** k — дядя Коля, j — Бартоля (janitor.ts), остальные — персонажи прогулки */
+/** k — дядя Коля, j — брат Анатолий (janitor.ts), остальные — персонажи прогулки */
 export async function loadKit(name: ReturnType<typeof heroModel> | "k" | "j", gold = false): Promise<FigureKit> {
   const { scene } = await walkFile(name);
   seatedOut(scene);

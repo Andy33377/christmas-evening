@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { BARTOLYA, bartolyaStart, createKolya, findWay } from "@/lib/kolya";
+import { ANATOLY, anatolyStart, createKolya, findWay } from "@/lib/kolya";
 import { PARTS } from "@/lib/rooms";
 import { astray, floorAt, free, LOOSE, openPart, partAt, pinChairs, putChair, resetWalk } from "@/lib/walk";
 
@@ -73,11 +73,11 @@ describe("дядя Коля", { timeout: 40_000 }, () => {
     expect(k.me.shake).toBe(-1);
   });
 
-  it("Бартоля гуляет, бывает во дворе и стульев не трогает", () => {
+  it("брат Анатолий гуляет, бывает во дворе и стульев не трогает", () => {
     PARTS.forEach(openPart);
     const a = LOOSE.filter((c) => c.part === "hall")[3];
     putChair(a, { x: a.x + Math.sin(a.yaw) * 0.3, z: a.z + Math.cos(a.yaw) * 0.3 });
-    const k = createKolya(bartolyaStart(), seeded(5), BARTOLYA);
+    const k = createKolya(anatolyStart(), seeded(5), ANATOLY);
     const been = new Set<string>();
     let gone = 0;
     for (let i = 0; i < 6 * 60 * 20; i++) {
