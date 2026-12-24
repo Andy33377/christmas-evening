@@ -8,7 +8,7 @@ import type { Game } from "@/components/game/use-game";
 import { PrimaryButton, SecondaryButton } from "@/components/ui";
 import { cleanNick, NICK, nickFits } from "@/lib/game/rules";
 import { haptic } from "@/lib/telegram/webapp-client";
-import { GOLD, type Hero } from "@/lib/walk";
+import { GOLD, type Hero } from "@/lib/heroes";
 
 type Sex = "man" | "woman";
 const LOOKS: Record<Sex, Hero[]> = { man: ["a", "c", "e"], woman: ["b", "d", "f"] };

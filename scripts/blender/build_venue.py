@@ -22,7 +22,7 @@ from mathutils import Matrix, Vector, geometry
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kit import *  # noqa: E402,F403
 
-WHITE[:] = 0.99, 1.03, 1.16  # отсвет пола желтит потолок и стены, на фотографиях зала они почти нейтральные
+WHITE[:] = 0.98, 1.075, 1.21  # отсвет пола желтит потолок и стены, на фотографиях зала они почти нейтральные
 
 OUT = os.path.join(ROOT, "assets", "venue")
 NO_PICTURES = "--model" in sys.argv  # только модель, без картинок
@@ -68,7 +68,8 @@ for m in (wall_m, mat("wall_back", CONFIG["wall_back"])):
     nt.links.new(tr.outputs[0], mix.inputs[2])
     nt.links.new(mix.outputs[0], nt.nodes["Material Output"].inputs[0])
 room = [  # стены смотрят внутрь
-    plane("WALLS", "wall_back", [P(-w2, 0, -d2), P(w2, 0, -d2), P(w2, H, -d2), P(-w2, H, -d2)], MATS["wall_back"]),
+    # за сценой проём серой двери в проходную братской
+    holed_wall("WALLS", "wall_back", lambda u, y: P(u, y, -d2), (-w2, w2, 0, H), [(4.19, 5.05, L["stage"]["h"], L["stage"]["h"] + 2.02)], MATS["wall_back"], P(0, 1, 0)),
     # в задней стене проёмы: двустворчатая дверь в коридор и проход между пультом и комнатой матери и ребёнка
     holed_wall("WALLS", "wall_front", lambda u, y: P(u, y, d2), (-w2, w2, 0, H), [(DOOR["x"] - DOOR["w"] / 2, DOOR["x"] + DOOR["w"] / 2, 0, DOOR["h"]), (*PASSAGE, 0, 2.06)], wall_m, P(0, 1, 0)),
 ]
@@ -139,7 +140,8 @@ windowed_wall(-1, YARD_Z, [mat("window_dusk", 0x31466e, emit=0.55)])
 windowed_wall(1, L["windowsRight"], [mat("glass_dark", 0x161b24), mat("glass_frosted", 0x5c6670)])
 door_in, trim_m, steel = mat("door_in", 0x70757a), mat("trim", 0x565a5f), mat("steel", 0xa9a79f)
 DX, DY = 4.62, L["stage"]["h"]  # серая дверь правее экрана, порог на уровне сцены
-door_at = lambda nm, w, h_, d, x, y, z, m, b=0.01: room.append(box("WALLS", nm, w, h_, d, DX + x, DY + y, -d2 + z, m, b))
+shut_annex = []  # створки закрыты, пока приложение не загрузило комнаты за ними
+door_at = lambda nm, w, h_, d, x, y, z, m, b=0.01: (room if nm == "door_trim" else shut_annex).append(box("WALLS", nm, w, h_, d, DX + x, DY + y, -d2 + z, m, b))
 door_at("door_in", 0.86, 2.02, 0.05, 0, 1.01, 0.03, door_in)
 for k_ in (-1, 1):  # наличник
     door_at("door_trim", 0.08, 2.04, 0.075, k_ * 0.475, 1.02, 0.038, trim_m, 0.008)
@@ -150,19 +152,15 @@ for y_, h_ in ((0.36, 0.5), (1.0, 0.56), (1.65, 0.54)):  # три филёнки
 door_at("door_plate", 0.045, 0.2, 0.012, -0.37, 1.0, 0.062, steel, 0.004)
 door_at("door_handle", 0.13, 0.02, 0.02, -0.33, 1.03, 0.1, steel, 0.006)
 
-# проход между пультом и комнатой: за ним светлая лестничная площадка, деревянная дверь открыта
-pa, pb, pz = *PASSAGE, d2 + 1.3
-hall_m, tile_m_ = mat("passage", 0xf4efe4), mat("passage_floor", 0xd9d5cb)
-mid_ = P((pa + pb) / 2, 1, d2 + 0.6)
-for nm, pts, m in (("passage_floor", [(pa, 0, d2), (pb, 0, d2), (pb, 0, pz), (pa, 0, pz)], tile_m_), ("passage_top", [(pa, 2.06, d2), (pb, 2.06, d2), (pb, 2.06, pz), (pa, 2.06, pz)], hall_m),
-                   ("passage_end", [(pa, 0, pz), (pb, 0, pz), (pb, 2.06, pz), (pa, 2.06, pz)], hall_m), ("passage_side", [(pa, 0, d2), (pa, 0, pz), (pa, 2.06, pz), (pa, 2.06, d2)], hall_m),
-                   ("passage_side", [(pb, 0, d2), (pb, 0, pz), (pb, 2.06, pz), (pb, 2.06, d2)], hall_m)):
-    room.append(flat_to("WALLS", nm, [P(*q) for q in pts], m, mid_))
+# проход между пультом и комнатой: за ним лестничная площадка
+pa, pb = PASSAGE
 oak_door, frosted = mat("oak_door", 0x9a5a2c), mat("glass_door", 0x9fb0b2)
 door_wood = mat("door_wood", 0x6e3519)
-room.append(box("DOORS", "passage_door", 0.7, 2.0, 0.045, pa + 0.12, 1.0, d2 + 0.42, oak_door, 0.008, yaw=1.42))
-for y_, h_ in ((0.45, 0.6), (1.35, 0.95)):
-    room.append(box("DOORS", "passage_panel", 0.5, h_, 0.062, pa + 0.12, y_, d2 + 0.42, oak_door, 0.012, yaw=1.42))
+shut_passage = [box("DOORS", "passage_door", pb - pa - 0.01, 2.04, 0.045, (pa + pb) / 2, 1.03, d2 + 0.03, door_wood, 0.006)]
+for y_, h_ in ((0.24, 0.3), (0.66, 0.46), (1.02, 0.14), (1.42, 0.58), (1.88, 0.2)):
+    for k_ in (-1, 0, 1):
+        shut_passage.append(box("DOORS", "passage_panel", 0.18, h_ - 0.05, 0.062, (pa + pb) / 2 + k_ * 0.225, y_, d2 + 0.03, door_wood, 0.01))
+shut_passage.append(box("DOORS", "passage_handle", 0.12, 0.02, 0.05, pb - 0.12, 1.02, d2 - 0.01, steel, 0.005))
 for a_, b_, top_ in ((*PASSAGE, 2.06), (DOOR["x"] - DOOR["w"] / 2, DOOR["x"] + DOOR["w"] / 2, DOOR["h"])):  # косяки
     for k_, x_ in ((-1, a_), (1, b_)):
         room.append(box("DOORS", "jamb", 0.05, top_ + 0.05, 0.07, x_ + k_ * 0.024, (top_ + 0.05) / 2, d2 - 0.02, door_wood if a_ < 0 else oak_door, 0.006))
@@ -242,15 +240,15 @@ room_props, room_lights = [], []
 rb = lambda name, w, h, d, x, y, z, m, bev=0.0, yaw=0.0: room_props.append(box("WALLS", name, w, h, d, x, y, z, m, bev, yaw=yaw))
 
 
-def room_shell(r, windows, door):
-    """Стены комнаты до потолка: окна в зал — (центр по X, ширина), дверь в боковой стене — (центр по Z, ширина)."""
+def room_shell(r, windows, door, side_window):
+    """Стены комнаты до потолка: окна в зал — (центр по X, ширина), дверь и окно в боковой стене — (центр по Z, ширина)."""
     x0, x1, z0, z1 = r["x"] - r["w"] / 2, r["x"] + r["w"] / 2, r["z"] - r["d"] / 2, r["z"] + r["d"] / 2
-    dc, dw = door
+    (dc, dw), (sc, sw_) = door, side_window
     holes = [(wc - ww / 2, wc + ww / 2, SILL, LINTEL) for wc, ww in windows]
     # Стены — одна цельная поверхность: у приставленных друг к другу коробок грани в углах совпадают и рябят
     sides = [x0] + ([x1] if x1 < w2 - 0.05 else [])
     xs = sorted({x0, x0 + WT, x1 - WT, x1} | {e for h_ in holes for e in h_[:2]})
-    ys, zs = [0, SILL, LINTEL, H], [z0, z0 + WT, dc - dw / 2, dc + dw / 2, z1]
+    ys, zs = [0, SILL, LINTEL, H], [z0, z0 + WT, dc - dw / 2, dc + dw / 2, sc - sw_ / 2, sc + sw_ / 2, z1]
     mid = lambda q, i: (q[i] + q[i + 1]) / 2
 
     def solid(i, j, k):
@@ -260,6 +258,8 @@ def room_shell(r, windows, door):
         if z < z0 + WT:
             return not any(a < x < b and lo < y < hi for a, b, lo, hi in holes)
         if x < x0 + WT and abs(z - dc) < dw / 2 and y < LINTEL:
+            return False
+        if x < x0 + WT and abs(z - sc) < sw_ / 2 and SILL < y < LINTEL:
             return False
         return any(abs(x - q) < WT for q in sides)
 
@@ -289,12 +289,7 @@ def room_shell(r, windows, door):
     for (i, j, k), n_ in sorted(corner.items(), key=lambda q: q[1]):
         vs.append(P(xs[i], ys[j], zs[k]))
     inner.append(add("WALLS", "room_walls", vs, fs, room_m))
-    # белая дверь с двумя филёнками — открыта внутрь, к задней стене; наличник и рамы окон
-    lx, lz = x0 + WT + (dw - 0.04) / 2, dc + dw / 2 - 0.024
-    inner.append(box("WALLS", "room_door", dw - 0.04, LINTEL - 0.03, 0.045, lx, (LINTEL - 0.03) / 2, lz, white, 0.008))
-    for y, h_ in ((0.55, 0.8), (1.5, 0.92)):
-        inner.append(box("WALLS", "room_door_panel", dw - 0.24, h_, 0.06, lx, y, lz - 0.001, white, 0.01))
-    inner.append(box("WALLS", "handle", 0.12, 0.02, 0.05, lx + (dw - 0.04) / 2 - 0.14, 1.0, lz - 0.055, steel, 0.005))
+    # наличник двери и рамы окон; саму створку двигает приложение
     for k in (-1, 1):
         inner.append(box("WALLS", "room_trim", 0.03, LINTEL + 0.07, 0.07, x0 - 0.014, (LINTEL + 0.07) / 2, dc + k * (dw / 2 + 0.034), white, 0.006))
     inner.append(box("WALLS", "room_trim", 0.03, 0.07, dw, x0 - 0.014, LINTEL + 0.035, dc, white, 0.006))
@@ -303,103 +298,179 @@ def room_shell(r, windows, door):
             inner.append(box("WALLS", "sash", ww + 0.1, 0.05, WT + 0.05, wc, y, z0 + WT / 2, white))
         for k in (-1, 1):
             inner.append(box("WALLS", "sash", 0.05, LINTEL - SILL, WT + 0.03, wc + k * ww / 2, (SILL + LINTEL) / 2, z0 + WT / 2, white))
+    for y in (SILL, LINTEL):
+        inner.append(box("WALLS", "sash", WT + 0.05, 0.05, sw_ + 0.05, x0 + WT / 2, y, sc, white))
+    for k in (-1, 0, 1):
+        inner.append(box("WALLS", "sash", WT + 0.03, LINTEL - SILL - 0.05, 0.05, x0 + WT / 2, (SILL + LINTEL) / 2, sc + k * sw_ / 2, white))
     room_lights.append((r["x"], r["z"]))
     return x0, x1, z0, z1
 
 
+import rooms_kit as R  # noqa: E402  мебель и то, что двигается: как в остальных комнатах церкви
+for k_ in ("chrome", "paper", "glass"):  # у зала под этими именами свои материалы
+    MATS.pop(k_, None)
+
 booth, nursery = sorted(L["rooms"], key=lambda r: r["x"])  # аппаратная ближе к середине, комната матери и ребёнка в углу
-# --- аппаратная: открытый пульт за низкой стенкой (фото 22.12.2026) ---
+# --- аппаратная: длинный белый стол за низкой стенкой (фото 5–7) ---
 x0, x1, z0, z1 = booth["x"] - booth["w"] / 2, booth["x"] + booth["w"] / 2, booth["z"] - booth["d"] / 2, d2
-BH, grey_wall = 1.06, mat("booth_wall", 0x6d6e72)
+BH, grey_wall, inset_m = 1.06, mat("booth_wall", 0x6d6e72), mat("booth_inset", 0xe6e3da)
+GATE = (z0 + 0.72, z0 + 1.46)  # калитка в белой боковине, со стороны прохода
 room.append(box("WALLS", "booth_front", x1 - x0 - 0.3, BH, WT, (x0 + x1) / 2 + 0.15, BH / 2, z0 + WT / 2, grey_wall))
 room.append(box("WALLS", "booth_corner", 0.42, BH, WT, x0 + 0.17, BH / 2, z0 + 0.16, white, 0, yaw=0.72))  # скошенный угол
-room.append(box("WALLS", "booth_side", 0.05, BH, z1 - z0 - WT, x1 - 0.03, BH / 2, (z0 + WT + z1) / 2, white))
-room.append(box("WALLS", "booth_gate", 0.05, BH - 0.06, z1 - z0 - 0.42, x0 + 0.05, BH / 2 - 0.03, (z0 + 0.36 + z1) / 2, white))
-for x_, s_, za in ((x1, 1, z0 + 0.1), (x0 + 0.02, -1, z0 + 0.4)):  # филёнки белых боковин
-    ln = z1 - za - 0.1
-    for k in (0, 1):
-        room.append(box("WALLS", "booth_panel", 0.014, 0.8, ln / 2 - 0.08, x_ + s_ * 0.002, 0.52, za + ln * (0.25 + 0.5 * k), mat("booth_inset", 0xe6e3da), 0.006))
+for za, zb in ((z0 + WT, GATE[0]), (GATE[1], z1)):
+    room.append(box("WALLS", "booth_side", 0.05, BH, zb - za, x1 - 0.03, BH / 2, (za + zb) / 2, white))
+room.append(box("WALLS", "booth_wing", 0.05, BH - 0.06, z1 - z0 - 0.42, x0 + 0.05, BH / 2 - 0.03, (z0 + 0.36 + z1) / 2, white))
+ln = z1 - z0 - 0.5
+for k in (0, 1):
+    room.append(box("WALLS", "booth_panel", 0.014, 0.8, ln / 2 - 0.08, x0 + 0.018, 0.52, z0 + 0.4 + ln * (0.25 + 0.5 * k), inset_m, 0.006))
 room.append(box("WALLS", "booth_cap", x1 - x0 - 0.22, 0.04, 0.24, (x0 + x1) / 2 + 0.13, BH + 0.021, z0 + 0.08, white, 0.008))
 room.append(box("WALLS", "booth_cap", 0.5, 0.05, 0.22, x0 + 0.17, BH + 0.027, z0 + 0.17, white, 0.008, yaw=0.72))
-desk_m, dark_m, screen_m = mat("desk", 0x8a6a48), mat("gear", 0x1d1f22), mat("screen", 0x86b8d8, emit=0.55)
-dx, dz = booth["x"] - 0.1, z0 + WT + 0.36
-rb("desk", 2.05, 0.04, 0.62, dx, 0.76, dz, desk_m, 0.008)
-for s_ in (-0.98, 0.98):
-    rb("desk_side", 0.04, 0.74, 0.56, dx + s_, 0.37, dz, desk_m)
-rb("mixer", 0.92, 0.07, 0.46, dx - 0.12, 0.815, dz + 0.02, dark_m, 0.012)
-rb("mixer_bridge", 0.92, 0.1, 0.06, dx - 0.12, 0.87, dz - 0.19, dark_m, 0.012)
-rb("mixer_screen", 0.3, 0.004, 0.13, dx - 0.12, 0.853, dz - 0.09, screen_m)
-fader = [mat("fader_a", 0xe9e4d8), mat("fader_b", 0xc7584d), mat("fader_c", 0xd8b25a)]
-for i in range(18):
-    fx = dx - 0.12 - 0.41 + i * 0.048
-    rb("fader", 0.02, 0.016, 0.03, fx, 0.858, dz + 0.1 + 0.05 * math.sin(i * 1.9), fader[0])
-    rb("knob", 0.017, 0.012, 0.017, fx, 0.856, dz + 0.02, fader[1 + i % 2])
-for sx_, yaw_ in ((0.62, -0.25), (-0.82, 0.25)):
-    rb("monitor", 0.46, 0.28, 0.025, dx + sx_, 1.24, dz - 0.14, dark_m, 0.006, yaw_)
-    rb("monitor_view", 0.43, 0.25, 0.006, dx + sx_ + 0.016 * math.sin(yaw_), 1.24, dz - 0.14 + 0.016 * math.cos(yaw_), screen_m, 0, yaw_)
-    rb("monitor_leg", 0.05, 0.34, 0.05, dx + sx_, 0.94, dz - 0.16, dark_m)
-rb("rack", 0.5, 0.95, 0.5, x0 + WT + 0.3, 0.475, z1 - 0.32, dark_m, 0.012)
-for i in range(5):
-    rb("rack_unit", 0.44, 0.13, 0.01, x0 + WT + 0.3, 0.14 + i * 0.17, z1 - 0.575, mat("rack_unit", 0x3a3d42))
-    rb("rack_led", 0.02, 0.02, 0.012, x0 + WT + 0.14, 0.14 + i * 0.17, z1 - 0.582, mat("led", 0x7fe0a0, emit=1.2))
-for sx_ in (-0.35, 0.45):  # два рабочих кресла
-    rb("op_seat", 0.44, 0.08, 0.42, dx + sx_, 0.46, dz + 0.62, mat("pad_op", 0x3f4c47), 0.03)
-    rb("op_back", 0.42, 0.42, 0.06, dx + sx_, 0.76, dz + 0.83, mat("pad_op", 0x3f4c47), 0.03)
-    rb("op_leg", 0.05, 0.42, 0.05, dx + sx_, 0.22, dz + 0.62, dark_m)
-    rb("op_foot", 0.44, 0.03, 0.05, dx + sx_, 0.03, dz + 0.62, dark_m, 0.01, 0.7)
-    rb("op_foot", 0.44, 0.024, 0.05, dx + sx_, 0.03, dz + 0.62, dark_m, 0.01, -0.7)
+dark_m, screen_m = mat("gear", 0x1d1f22), mat("screen", 0x86b8d8, emit=0.55)
+carpet_b = flat_to("FLOOR", "booth_carpet", [P(x0 + 0.08, 0.006, z0 + WT), P(x1 - 0.01, 0.006, z0 + WT), P(x1 - 0.01, 0.006, z1 - 0.018), P(x0 + 0.08, 0.006, z1 - 0.018)], mat("booth_carpet", 0x3b2c28), P(2.4, 1, 6.7))
+for w_, d_, x_, z_, yaw_ in ((x1 - x0 - 0.3, WT, (x0 + x1) / 2 + 0.15, z0 + WT / 2, 0), (0.42, WT, x0 + 0.17, z0 + 0.16, 0.72), (0.06, GATE[0] - z0, x1 - 0.03, (z0 + GATE[0]) / 2, 0), (0.06, z1 - GATE[1], x1 - 0.03, (z1 + GATE[1]) / 2, 0), (0.06, z1 - z0 - 0.4, x0 + 0.05, (z0 + 0.4 + z1) / 2, 0)):
+    R.solid(w_, d_, x_, z_, yaw=yaw_)
+
+
+def gate(w, h):
+    R.bx(w, h - 0.05, 0.04, w / 2, h / 2 + 0.02, 0, R.C.white, 0.004)
+    for s_ in (-1, 1):
+        R.bx(w - 0.14, h - 0.24, 0.012, w / 2, h / 2 + 0.02, s_ * 0.022, inset_m, 0.005)
+    R.bx(0.03, 0.02, 0.09, w - 0.06, h - 0.2, 0, R.C.steel, 0.004, cut=0)
+    R.solid(w, 0.08, w / 2, 0)
+
+
+R.door("booth", (x1 - 0.03, GATE[0] + 0.01), (x1 - 0.03, GATE[1] - 0.01), 1.0, -92, gate, opened=False)
+
+white_top, felt = mat("desk_white", 0xf4f4f2), mat("mixer_cover", 0x202226)
+dz = z0 + WT + 0.36
+with R.place((x0 + x1) / 2 + 0.14, 0, dz):
+    lw = x1 - x0 - 0.44
+    R.bx(lw, 0.045, 0.66, 0, 0.765, 0, white_top, 0.004)
+    for k in (-0.98, -0.2, 0.42, 0.98):
+        for q in (-0.28, 0.28):
+            R.bx(0.035, 0.74, 0.035, k * lw / 2, 0.37, q, R.C.dark, cut=0)
+    R.bx(lw - 0.06, 0.035, 0.03, 0, 0.725, 0.28, R.C.dark)
+    R.solid(lw, 0.66)
+    # пульт под чёрным чехлом с золотой надписью
+    R.bx(1.16, 0.15, 0.5, -0.72, 0.865, 0.04, felt, 0.03)
+    R.bx(1.16, 0.2, 0.16, -0.72, 0.93, -0.2, felt, 0.03)
+    R.STACK.append(R.STACK[-1] @ Matrix.Translation(P(-0.72, 0.945, -0.111)))
+    R.words("MIDAS", 0.13, mat("midas_gold", 0xc99a55), 0.07, 0, 0.004)
+    R.disc(-0.33, 0.045, 0.002, 0.052, 0.003, mat("midas_gold", 0xc99a55), 20)
+    R.disc(-0.33, 0.045, 0.005, 0.03, 0.002, felt, 6)
+    R.STACK.pop()
+    with R.place(-0.4, 0.943, 0.16, 0.2):  # лоток с мелочью на чехле
+        R.bx(0.28, 0.035, 0.12, 0, 0.018, 0, R.C.dark, 0.006, cut=0)
+    for x_, a_ in ((0.24, 0.32), (0.76, 0.18)):  # мониторы повёрнуты к операторам
+        with R.place(x_, 0.79, -0.14, a_):
+            R.bx(0.54, 0.33, 0.03, 0, 0.27, 0, dark_m, 0.006)
+            R.bx(0.515, 0.3, 0.004, 0, 0.274, 0.0165, screen_m if x_ < 0.5 else mat("tv_screen", 0x0e1114), cut=0)
+            R.bx(0.05, 0.16, 0.03, 0, 0.08, -0.02, dark_m, cut=0)
+            R.bx(0.22, 0.012, 0.18, 0, 0.007, 0, dark_m, 0.004, cut=0)
+    with R.place(0.2, 0.79, 0.16, 0.06):  # клавиатура, коврик, синяя мышь
+        R.bx(0.44, 0.02, 0.14, 0, 0.01, 0, R.C.dark, 0.004, cut=0)
+        for q in range(4):
+            for k in range(14):
+                R.bx(0.024, 0.007, 0.022, -0.195 + k * 0.03, 0.0235, -0.045 + q * 0.03, mat("key_cap", 0x35383d), cut=0)
+    R.bx(0.24, 0.003, 0.2, 0.56, 0.7895, 0.19, mat("mouse_pad", 0xcfe0ec), cut=0, yaw=-0.1)
+    R.bx(0.06, 0.03, 0.1, 0.55, 0.806, 0.18, mat("mouse_blue", 0x2a6cb0), 0.014, cut=0, yaw=0.2)
+    with R.place(0.98, 0.788, 0.14, -0.35):  # раскрытый чехол с микрофоном, полотенце, карандаши
+        for k in (-1, 1):
+            R.bx(0.1, 0.035, 0.24, k * 0.055, 0.018, 0, mat("case_red", 0x6d1a1f), 0.012, cut=0)
+            R.bx(0.082, 0.006, 0.22, k * 0.055, 0.036, 0, R.C.dark, cut=0)
+        R.pipe([(0.055, 0.048, -0.09), (0.055, 0.048, 0.05)], 0.013, R.C.black, 8)
+        R.bulb((0.055, 0.05, 0.075), 0.022, R.C.steel, 2)
+    R.bx(0.26, 0.05, 0.16, 1.02, 0.815, -0.14, mat("towel", 0xb9b295), 0.02, cut=0, yaw=0.5)
+    R.cyl(1.3, -0.12, 0.788, 0.89, 0.038, R.C.dark, sides=12)
+    for k, c_ in enumerate((R.C.blue, R.C.red, R.C.yellow, R.C.white)):
+        R.pipe([(1.3 + 0.012 * (k - 1.5), 0.85, -0.12), (1.3 + 0.03 * (k - 1.5), 0.98, -0.13 + 0.01 * k)], 0.004, c_, 4)
+    for k in range(3):  # листы
+        R.bx(0.21, 0.002, 0.297, 1.2 - 0.03 * k, 0.789 + 0.0022 * k, 0.12, R.C.paper, cut=0, yaw=0.3 * k - 0.2)
+    # под столом: системный блок, бесперебойник, коробка, тумба из бука
+    R.bx(0.2, 0.44, 0.46, 0.36, 0.33, -0.04, dark_m, 0.01)
+    R.bx(0.26, 0.02, 0.4, 0.36, 0.1, -0.04, R.C.dark, cut=0)
+    R.bx(0.13, 0.17, 0.3, 0.58, 0.09, 0.0, dark_m, 0.006, cut=0)
+    R.bx(0.05, 0.03, 0.003, 0.58, 0.14, 0.1515, mat("ups_led", 0x4a7dff, emit=0.8), cut=0)
+    R.boxes(-1.05, 0.08, [(0.34, 0.42, 0.34, 0xb68a5a, 0)])
+    for a_, w_ in ((0.74, 0.02), (1.14, 0.02)):
+        R.bx(w_, 0.7, 0.46, a_, 0.355, 0, R.C.beech)
+    for y_ in (0.03, 0.36, 0.52, 0.69):
+        R.bx(0.38, 0.018, 0.44, 0.94, y_, 0, R.C.beech, cut=0)
+    R.bx(0.38, 0.3, 0.018, 0.94, 0.19, 0.222, R.C.beech, 0.003, cut=0)
+    R.bx(0.12, 0.012, 0.02, 0.94, 0.26, 0.243, R.C.steel, cut=0)
+    for k in range(9):  # провода
+        g_ = random.Random(k)
+        R.pipe([(-0.9 + k * 0.13, 0.7, -0.29), (-0.9 + k * 0.13 + g_.uniform(-0.1, 0.1), 0.3, -0.28), (-0.7 + k * 0.13, 0.04 + 0.01 * (k % 3), -0.24), (0.2, 0.05, -0.27 + 0.02 * (k % 2))], 0.007, R.C.black, 4)
+
+
+def stool():
+    """Чёрный круглый табурет из пультовой."""
+    R.disc_y(0, 0.44, 0, 0.17, 0.045, mat("stool_seat", 0x2a2624), 18)
+    for a_ in (0.785, 2.356, 3.927, 5.498):
+        R.pipe([(0.1 * math.cos(a_), 0.435, 0.1 * math.sin(a_)), (0.15 * math.cos(a_), 0.4, 0.15 * math.sin(a_)), (0.19 * math.cos(a_), 0.01, 0.19 * math.sin(a_))], 0.011, R.C.black, 5)
+    R.solid(0.36, 0.36)
+
+
+for x_, z_ in ((2.05, z0 + 1.16), (2.95, z0 + 1.2), (1.35, z0 + 1.3)):
+    with R.place(x_, 0, z_, math.pi):
+        R.seat("stool", stool)
 # камера на штанге у края пульта
-cam_x, cam_z = x0 + 0.42, z0 + 0.42
+cam_x, cam_z = x0 + 0.42, z0 + 0.92
 room_props.append(tube("WALLS", "cam_pole", [P(cam_x, 0.02, cam_z), P(cam_x, 1.86, cam_z)], 0.016, 8, dark_m))
-rb("cam_foot", 0.4, 0.03, 0.4, cam_x, 0.02, cam_z, dark_m, 0.01, 0.6)
+rb("cam_foot", 0.4, 0.03, 0.4, cam_x, 0.03, cam_z, dark_m, 0.01, 0.6)
 rb("cam_body", 0.11, 0.1, 0.2, cam_x, 1.92, cam_z - 0.02, dark_m, 0.012)
 room_props.append(tube("WALLS", "cam_lens", [P(cam_x, 1.92, cam_z - 0.12), P(cam_x, 1.92, cam_z - 0.19)], 0.036, 14, mat("cone", 0x222427)))
-# --- братская: дверь открыта; стол со стульями и Библиями, полка, стих на стене ---
-BR = L["brethren"]
-x0, x1, z0, z1 = room_shell(nursery, [(nursery["x"] - 0.66, 1.2), (nursery["x"] + 0.66, 1.2)], (d2 - BR["door"]["back"], BR["door"]["w"]))
-oak, oak_dark, linen = mat("br_oak", 0x9a6b3f, rough=0.55), mat("br_oak_dark", 0x5a3a22, rough=0.6), mat("br_linen", 0xf1e8d6)
-cover_m, page_m, br_gold = mat("br_cover", 0x3a1f1c, rough=0.7), mat("br_page", 0xfbf7ea), mat("br_gold", 0xd9b45a, rough=0.35)
-glass_m = mat("br_glass", 0xbcd6da, rough=0.1)
-tx, tz, tw, td = w2 - BR["table"]["right"], d2 - BR["table"]["back"], BR["table"]["w"], BR["table"]["d"]
-rb("br_table", tw, 0.045, td, tx, 0.755, tz, oak, 0.01)
-rb("br_apron", tw - 0.14, 0.07, td - 0.12, tx, 0.695, tz, oak_dark, 0.006)
-for i in (-1, 1):
-    for j in (-1, 1):
-        rb("br_table_leg", 0.06, 0.66, 0.06, tx + i * (tw / 2 - 0.09), 0.33, tz + j * (td / 2 - 0.08), oak_dark, 0.01)
-rb("br_runner", tw + 0.02, 0.004, 0.18, tx, 0.7808, tz, linen)
-for cx, cz, bx_, bz_ in ((tx - 0.3, tz - 0.46, 0, -1), (tx + 0.3, tz - 0.46, 0, -1), (tx - 0.3, tz + 0.46, 0, 1), (tx + 0.3, tz + 0.46, 0, 1), (tx + 0.73, tz, 1, 0)):
-    rb("br_seat", 0.36, 0.05, 0.36, cx, 0.46, cz, oak, 0.012)
-    for i in (-0.14, 0.14):
-        for j in (-0.14, 0.14):
-            rb("br_leg", 0.04, 0.435, 0.04, cx + i, 0.2175, cz + j, oak_dark, 0.008)
-        px, pz = cx + (bx_ * 0.16 if bx_ else i), cz + (bz_ * 0.16 if bz_ else i)
-        rb("br_post", 0.035, 0.47, 0.035, px, 0.72, pz, oak_dark, 0.008)
-    rb("br_back", 0.042 if bx_ else 0.34, 0.14, 0.34 if bx_ else 0.042, cx + bx_ * 0.16, 0.89, cz + bz_ * 0.16, oak, 0.014)
-for bx_, bz_, turn_ in ((tx - 0.34, tz - 0.186, 0.12), (tx + 0.28, tz - 0.19, -0.2), (tx - 0.26, tz + 0.186, -0.08), (tx + 0.34, tz + 0.19, 0.22)):  # открытые Библии
-    rb("br_book", 0.2, 0.008, 0.14, bx_, 0.7825, bz_, cover_m, 0.002, turn_)
+R.solid(0.3, 0.3, cam_x, cam_z)
+
+# --- комната матери и ребёнка (фото 22, 23): белая дверь с надписью, стулья в ряд, раковина, картина ---
+NU = L["nursery"]
+zn = nursery["z"] - nursery["d"] / 2
+span_ = lambda q: (zn + (q["from"] + q["to"]) / 2, q["to"] - q["from"])
+x0, x1, z0, z1 = room_shell(nursery, [(nursery["x"] - 0.66, 1.2), (nursery["x"] + 0.66, 1.2)], span_(NU["door"]), span_(NU["window"]))
+tiles_n = flat_to("FLOOR", "nursery_tile", [P(x0 + 0.02, 0.006, z0 + WT), P(x1, 0.006, z0 + WT), P(x1, 0.006, z1), P(x0 + 0.02, 0.006, z1)], mat("nursery_tile", 0xd9bf9c), P(7, 1, 6.7))
+NR = R.Room("Комната матери и ребёнка", x0 + WT, x1, z0 + WT, z1, 0, H, ("hall",), walk=False)
+da_, db_ = zn + NU["door"]["from"], zn + NU["door"]["to"]
+for w_, d_, x_, z_ in ((x1 - x0, WT, (x0 + x1) / 2, z0 + WT / 2), (WT, da_ - z0, x0 + WT / 2, (z0 + da_) / 2), (WT, z1 - db_, x0 + WT / 2, (z1 + db_) / 2)):
+    R.solid(w_, d_, x_, z_, True)
+red_t, ink_t = mat("sign_red", 0xa02622), mat("sign_ink", 0x1c1c1e)
+
+
+def feeding_door(w, h):
+    R.pvc_door(w, h, glass=R.C.plastic, solid_low=True)
+    for k, (t_, m) in enumerate((("КОМНАТА", ink_t), ("ДЛЯ", ink_t), ("КОРМЛЕНИЯ", ink_t), ("ГРУДНЫХ ДЕТЕЙ", ink_t), (None, red_t), ("ПОСТОРОННИМ", red_t), ("ВХОД", red_t), ("ЗАПРЕЩЁН", red_t))):
+        y_ = 1.71 - k * 0.062
+        if t_:
+            R.words(t_, 0.05, m, w / 2, y_, 0.0125)
+        else:
+            R.bx(0.3, 0.004, 0.002, w / 2, y_ + 0.018, 0.012, m, cut=0)
+
+
+R.door("nursery", (x0 + WT / 2, da_ + 0.012), (x0 + WT / 2, db_ - 0.012), LINTEL - 0.03, 86, feeding_door)
+for k in range(4):
+    with R.place(8.0 - k * 0.52, 0, z1 - 0.32, math.pi):
+        R.seat("nursery", lambda: R.chair(R.C.green, R.C.black))
+with NR.E.on(z0 + 0.62):
+    R.radiator(0.8, 0.5, mat("rad_cream", 0xe9dfc4), 10)
+with NR.E.on(z0 + 0.62, 1.7):
+    R.canvas("mother", 0.78)
+with NR.S.on(x0 + 0.42):  # раковина на белой тумбе
+    R.cabinet(0.46, 0.74, 0.34, R.C.plastic, 2, base=0.04)
+    sink = mat("sink", 0xfdfdfb)
+    R.bx(0.5, 0.1, 0.42, 0, 0.8, 0.23, sink, 0.035, cut=0)
+    R.bx(0.36, 0.004, 0.26, 0, 0.8515, 0.27, mat("sink_in", 0xdfe3e2), 0, cut=0)
+    R.pipe([(0, 0.85, 0.07), (0, 0.98, 0.08), (0, 0.99, 0.17), (0, 0.95, 0.19)], 0.011, R.C.steel, 7)
+    R.bx(0.36, 0.5, 0.012, 0, 1.34, 0.008, mat("splash", 0xe8ebea), 0.003)
+with R.place(8.0, 0.5, z1 - 0.32, math.pi - 0.2):  # плюшевый медведь
+    fur, snout = mat("bear", 0x9a5e34), mat("bear_light", 0xc89663)
+    R.bulb((0, 0.14, 0), 0.13, fur, 2)
+    R.bulb((0, 0.33, 0.02), 0.095, fur, 2)
+    R.bulb((0, 0.31, 0.1), 0.042, snout, 2)
     for k in (-1, 1):
-        rb("br_leaf", 0.088, 0.008, 0.126, bx_ + k * 0.047 * math.cos(turn_), 0.791, bz_ - k * 0.047 * math.sin(turn_), page_m, 0.002, turn_)
-room_props.append(tube("WALLS", "br_jug", [P(tx + 0.04, 0.783, tz), P(tx + 0.04, 0.99, tz)], 0.052, 16, glass_m))
-for k in (-0.1, 0.16):
-    room_props.append(tube("WALLS", "br_cup", [P(tx + k, 0.783, tz + 0.02), P(tx + k, 0.875, tz + 0.02)], 0.028, 12, glass_m))
-for y_ in (1.52, 1.86):  # книжная полка над стульями
-    rb("br_shelf", 1.094, 0.03, 0.2, tx, y_, d2 - 0.102, oak, 0.006)
-    at_x = tx - 0.52
-    while at_x < tx + 0.46:
-        bw, bh = rng.uniform(0.028, 0.055), rng.uniform(0.19, 0.27)
-        rb("br_spine", bw, bh, 0.15, at_x + bw / 2, y_ + 0.0165 + bh / 2, d2 - 0.115, mat(f"br_spine_{(c_ := rng.choice((0x5a2a27, 0x2f4a3b, 0x27344f, 0x6b4a2b, 0x3b3b40)))}", c_), 0.004)
-        at_x += bw + 0.004
-for k in (-1, 1):
-    rb("br_shelf_side", 0.03, 0.72, 0.2, tx + k * 0.565, 1.77, d2 - 0.102, oak, 0.006)
-# стих на стене зала, лицом в комнату
-rb("br_board", 0.03, 0.5, 1.04, w2 - 0.017, 1.72, tz, oak_dark, 0.008)
-room_props.append(lettering("WALLS", "br_verse", "Где двое или трое\nсобраны во имя Моё,\nтам Я посреди них", 0.078, br_gold, P(w2 - 0.034, 1.86, tz), -math.pi / 2))
-room_props.append(lettering("WALLS", "br_verse_ref", "Матфея 18:20", 0.05, br_gold, P(w2 - 0.034, 1.54, tz), -math.pi / 2))
-# таблички «Братская»: над окнами и над дверью
-rb("br_sign", 0.72, 0.18, 0.018, nursery["x"], 2.42, z0 - 0.01, oak_dark, 0.006)
-room_props.append(lettering("WALLS", "br_sign_text", "БРАТСКАЯ", 0.085, br_gold, P(nursery["x"], 2.388, z0 - 0.02), math.pi, SANS))
-rb("br_sign", 0.018, 0.18, 0.72, x0 - 0.01, 2.42, d2 - BR["door"]["back"], oak_dark, 0.006)
-room_props.append(lettering("WALLS", "br_sign_text", "БРАТСКАЯ", 0.085, br_gold, P(x0 - 0.02, 2.388, d2 - BR["door"]["back"]), -math.pi / 2, SANS))
+        R.bulb((k * 0.07, 0.41, 0), 0.034, fur, 1)
+        R.bulb((k * 0.13, 0.18, 0.07), 0.045, fur, 1)
+        R.bulb((k * 0.09, 0.05, 0.14), 0.055, fur, 1)
+        R.bulb((k * 0.035, 0.35, 0.1), 0.009, R.C.black, 1)
+R.switch(NR.N, x0 + WT + 0.18, "Комната матери и ребёнка")
 panels = [(x, z) for x in (-6.9, -4.3, 0.0, 4.3, 6.9) for z in (-5.7, -2.95, -0.2, 2.55, 5.3)]
 for x, z in ((0.0, -4.3), (0.0, 1.15), (0.0, 3.9), (-5.6, -1.6), (-5.6, 3.9), (5.6, -1.6), (5.6, 3.9)):  # круглая вентиляция
     for r_, y_, m in ((0.17, 0.012, white), (0.125, 0.018, mat("vent_dark", 0x8c8a84)), (0.095, 0.024, white), (0.05, 0.03, mat("vent_dark", 0x8c8a84))):
@@ -1165,7 +1236,7 @@ chair.hide_render = True
 
 
 for x, z in panels:
-    light("AREA", "panel_light", P(x, H - 0.04, z), 26, 0xfff6ea, P(x, 0, z), size=0.6)
+    light("AREA", "panel_light", P(x, H - 0.04, z), 33, 0xfffcf6, P(x, 0, z), size=0.6)
 for s in (-1, 1):
     light("SPOT", "stage_spot", P(cx + s * 2.2, H - 0.75, front + 2.4), 330, 0xffdcab, P(cx, sh + 1.0, cz), spot_size=1.0, spot_blend=0.9, shadow_soft_size=0.2)
 for i in range(7):  # общий свет нитей огоньков
@@ -1173,8 +1244,7 @@ for i in range(7):  # общий свет нитей огоньков
 for i in range(3):
     light("POINT", "canopy_glow", P(cx + (i - 1) * 2.3, H - 0.42, back + 1.6), 15, 0xffc27a, shadow_soft_size=0.3)
 # рассеиватели панелей выступают из потолка и светят на него сбоку: без этого он был бы цвета пола
-light("AREA", "ceiling_fill", P(0, 1.7, 0), 120, 0xfffaf4, P(0, H, 0), size=13)
-light("AREA", "passage_light", P((pa + pb) / 2, 2.02, d2 + 0.6), 14, 0xfff0d8, P((pa + pb) / 2, 0, d2 + 0.6), size=0.5)
+light("AREA", "ceiling_fill", P(0, 1.7, 0), 235, 0xf1f5ff, P(0, H, 0), size=13)
 for x, z in room_lights:  # тёплый свет внутри комнаты
     light("AREA", "room_light", P(x, H - 0.05, z), 40, 0xffd9a8, P(x, 0, z), size=0.7)
 for i, f in enumerate(flames):
@@ -1198,8 +1268,13 @@ lights_obj, canopy_lights = light_cloud("LIGHTS", glow_points), light_cloud("LIG
 
 
 # ---------- запекание ----------
-clashes(room + shut + stage + inner + tables + decor + props + room_props + top)
+room_props += R.SMALL + R.WOODS
+PLAN = R.write_plan("hall")
+clashes(room + shut + shut_annex + shut_passage + [o for _, _, objs in R.LOOSE for o in objs] + stage + inner + tables + decor + props + room_props + top)
 if "--check" in sys.argv:
+    sys.exit()
+if any(a.startswith("--shot=") for a in sys.argv):
+    R.shots("venue")
     sys.exit()
 for o in acrylic + [goblet]:
     o.hide_render = True  # стекло рисует приложение, в свете оно не участвует
@@ -1235,7 +1310,8 @@ SPECIAL = [
     join(lengthwise(pick("cross_v", "cross_h", "manger_x", "manger_slat", "manger_end", "side_table", "side_apron", "side_leg")), "WOOD"),
     join(pick("crown", "crown_ring", "crown_ball", "tassel", "pedal"), "GOLD"),
 ]
-SHUT = join(shut, "DOOR_SHUT")
+SHUTS = [join(shut, "DOOR_SHUT"), join(shut_passage, "SHUT_PASSAGE"), join(shut_annex, "SHUT_ANNEX")]
+BOOTH_FLOOR, NURSERY_FLOOR = join([carpet_b], "CARPET_BOOTH"), join([tiles_n], "VEINED_NURSERY")
 # штукатурка отдельно от гладкого (рамы, плинтус, телевизоры): фактуру стен приложение кладёт только на неё
 rough = lambda o: o.data.materials[0].name in ("wall", "wall_back", "pillar", "room", "pilaster", "booth_wall")
 smooth, smooth_in = [o for o in room if not rough(o)], [o for o in inner if not rough(o)]
@@ -1263,13 +1339,17 @@ for o in (TRIM, TRIM_IN):
 bake_texture(TBL, BIG)
 unwrap(TOP, 0.002)
 bake_texture(TOP, BIG * 3 // 4, rays=0.75)
+for o in (BOOTH_FLOOR, NURSERY_FLOOR):
+    unwrap(o, 0.01)
+    bake_texture(o, BIG // 8)
 scene.cycles.samples = SAMPLES
 
-
-
-for o, only, passes in ((DEC, False, 0), (SHUT, False, 0), *((q, False, {"CLOTH": 2, "SNOW": 3}.get(q.name, 0)) for q in SPECIAL), (FOL, True, 0), (WALLFOL, True, 0)):
+for o, only, passes in ((DEC, False, 0), *((q, False, 0) for q in SHUTS), *((q, False, {"CLOTH": 2, "SNOW": 3}.get(q.name, 0)) for q in SPECIAL), (FOL, True, 0), (WALLFOL, True, 0)):
     o.data.color_attributes.active_color = o.data.color_attributes.new("bake", "FLOAT_COLOR", "POINT" if only else "CORNER")
     bake_vertices(o, only, passes)
+
+ART = R.art_mesh("ART_HALL")
+LEAVES = R.split_loose()
 
 # ---------- картинки ----------
 
@@ -1628,7 +1708,7 @@ bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "venue.blend"), compress=
 final["chair"], final["setting"], final["setting_far"] = (baked_material(n + "_tint") for n in ("chair", "setting", "setting_far"))
 final["glass"] = final["GLASS_LECTERN"] = mat("clear", 0xffffff)
 use_baked()
-FLOOR["layout"] = L["hash"]
+FLOOR["layout"], FLOOR["plan"] = L["hash"], PLAN["hash"]
 
 
-export("venue.glb", (FLOOR, ROOM, TRIM, TRIM_IN, SHUT, STG, INNER, TBL, DEC, *SPECIAL, FOL, WALLFOL, TOP, ACR, chair, setting, setting_far, goblet, lights_obj, canopy_lights))
+export("venue.glb", (FLOOR, ROOM, TRIM, TRIM_IN, *SHUTS, *LEAVES, ART, BOOTH_FLOOR, NURSERY_FLOOR, STG, INNER, TBL, DEC, *SPECIAL, FOL, WALLFOL, TOP, ACR, chair, setting, setting_far, goblet, lights_obj, canopy_lights))

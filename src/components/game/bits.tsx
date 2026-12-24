@@ -1,6 +1,6 @@
 import { Star } from "lucide-react";
 import { levelOf, titleOf } from "@/lib/game/rules";
-import type { Hero } from "@/lib/walk";
+import type { Hero } from "@/lib/heroes";
 
 /** Портрет персонажа: снимок с самой 3D-фигуры (npm run heroes:shots) */
 export function HeroPicture({ hero, className = "" }: { hero: Hero; className?: string }) {

@@ -1,3 +1,4 @@
+import { graded } from "./grade";
 import * as THREE from "three";
 import { HALL, ROOMS, STAGE, TABLES } from "@/lib/hall-layout";
 import { CORRIDOR, LAMPS, SWITCHES, toWorld, VENUE } from "@/lib/venue";
@@ -15,7 +16,7 @@ const H = VENUE.wallHeight;
 const D2 = HALL.height / 200;
 const stage = toWorld(STAGE.x + STAGE.width / 2, STAGE.y + STAGE.height / 2);
 const [SW, SD] = [STAGE.width / 200, STAGE.height / 200];
-/** братская: внутри своя лампа */
+/** комната матери и ребёнка: внутри своя лампа */
 const nursery = ROOMS.filter((r) => !r.open).map((r) => ({ a: toWorld(r.x, r.y), b: toWorld(r.x + r.width, r.y + r.height) }))[0];
 const booth = ROOMS.filter((r) => r.open).map((r) => ({ a: toWorld(r.x, r.y), b: toWorld(r.x + r.width, r.y + r.height) }))[0];
 const { first, step, count } = LAMPS.rows;
@@ -39,13 +40,13 @@ function candleMap(): THREE.DataTexture {
 }
 
 /** lamps — яркость рядов от 0 до 1 */
-export const lampUniforms = { lamps: { value: new THREE.Vector3(1, 1, 1) }, candles: { value: candleMap() } };
+export const lampUniforms = { lamps: { value: new THREE.Vector3(1, 1, 1) }, candles: { value: candleMap() }, /** свет в комнате матери и ребёнка */ nurseryLit: { value: 1 } };
 
 /** lampLight — во сколько раз изменился свет в точке p на поверхности с нормалью n */
 export const LAMP_GLSL = `
 #ifndef LAMP_LIGHT
 #define LAMP_LIGHT
-uniform vec3 lamps; uniform sampler2D candles;
+uniform vec3 lamps; uniform sampler2D candles; uniform float nurseryLit;
 void lampRow(vec3 p, vec3 n, float x, float on, inout float all, inout float lit) {
   vec3 l = vec3(x - p.x, ${f(H + 0.1)} - p.y, clamp(p.z, ${f(first)}, ${f(first + step * (count - 1))}) - p.z);
   float q = length(l);
@@ -54,9 +55,11 @@ void lampRow(vec3 p, vec3 n, float x, float on, inout float all, inout float lit
 }
 /** soft — отражение: у снимка зала нет резких краёв, поэтому и границы светильников размыты (м), а комнат и табличек в нём не различить */
 vec3 lampLight(vec3 p, vec3 n, float soft) {
-  if (min(lamps.x, min(lamps.y, lamps.z)) > .999 || p.z > ${f(D2 + 0.01)}) return vec3(1.);
+  // за стенами зала и на нижнем этаже свой свет (room-light.ts)
+  if (abs(p.z) > ${f(D2 + 0.01)} || p.y < -.35) return vec3(1.);
+  if (soft == 0. && p.x > ${f(nursery.a.x + 0.09)} && p.z > ${f(nursery.a.z + 0.09)}) return mix(vec3(.13, .15, .2), vec3(1.), nurseryLit);
+  if (min(lamps.x, min(lamps.y, lamps.z)) > .999) return vec3(1.);
   if (soft == 0.) {
-  if (p.x > ${f(nursery.a.x + 0.09)} && p.z > ${f(nursery.a.z + 0.09)}) return vec3(1.);
   // светятся сами: таблички «ВЫХОД», часы, мониторы пульта (места — как в build_venue.py)
   if (p.z > ${f(D2 - 0.06)} && (abs(p.y - 2.46) < .08 && min(abs(p.x - ${f(CORRIDOR.door.x)}), abs(p.x - ${f(SIDE_EXIT_X)})) < .19 || abs(p.y - 2.98) < .09 && abs(p.x - .06) < .24)) return vec3(1.);
   if (abs(p.y - 1.24) < .145 && abs(p.z - ${f(booth.a.z + 0.32)}) < .09 && p.x > ${f(booth.a.x)} && p.x < ${f(booth.b.x)}) return vec3(1.);
@@ -90,6 +93,7 @@ export function dimmable<M extends THREE.Material>(m: M): M {
   const before = m.onBeforeCompile;
   const key = Object.hasOwn(m, "customProgramCacheKey") ? m.customProgramCacheKey() : "plain";
   const flat = m instanceof THREE.MeshBasicMaterial;
+  graded(m);
   m.customProgramCacheKey = () => `${key}+lamps`;
   m.onBeforeCompile = (sh, renderer) => {
     before.call(m, sh, renderer);

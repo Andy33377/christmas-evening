@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { BADGES } from "@/lib/game/rules";
 import type { PlayerCard } from "@/lib/game/service";
-import type { Hero } from "@/lib/walk";
+import type { Hero } from "@/lib/heroes";
 import { tmaFetch } from "@/lib/telegram/webapp-client";
 import { HeroPicture, LevelLine } from "./bits";
 import { GameWindow } from "./window";

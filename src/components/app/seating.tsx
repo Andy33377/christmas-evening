@@ -11,7 +11,7 @@ import { SEATS } from "@/lib/hall-layout";
 import { confirmAction, haptic, openProfile, tmaFetch } from "@/lib/telegram/webapp-client";
 import { formatEventTime, openingLabel } from "@/lib/time";
 import { VENUE } from "@/lib/venue";
-import { heroesFor, type Hero } from "@/lib/walk";
+import { heroesFor, type Hero } from "@/lib/heroes";
 import { useMusic } from "./music";
 import type { Me } from "./types";
 import { WalkButton } from "./walk-button";

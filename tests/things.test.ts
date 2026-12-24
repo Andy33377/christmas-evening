@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { STAR_PARTS } from "@/lib/game/rules";
 import { isPart, LOST_SPOTS, lostSpot, MIRROR, nextGift, RACE, thingAhead, thingsFor } from "@/lib/game/things";
-import { free, move, openCorridor, sight, WALK, WALK_START, type Spot } from "@/lib/walk";
+import { free, move, openPart, resetWalk, sight, WALK, WALK_START, type Spot } from "@/lib/walk";
 
 const STEP = 0.1;
 /** Сколько метров идти до каждой точки зала от места, где начинается прогулка */
@@ -28,10 +28,10 @@ const facing = (at: Spot, to: Spot) => Math.atan2(at.x - to.x, at.z - to.z);
 describe("вещи в зале", () => {
   let hall: Spot[] = [];
   beforeAll(() => {
-    openCorridor(true);
+    openPart("corridor");
     hall = [...paths(WALK_START).values()].map((p) => p.at);
   });
-  afterAll(() => openCorridor(false));
+  afterAll(() => resetWalk());
 
   it("до каждой вещи можно дойти и дотянуться", () => {
     const things = thingsFor("2026-12-26");
@@ -45,7 +45,7 @@ describe("вещи в зале", () => {
     expect(new Set(Array.from({ length: 60 }, (_, i) => JSON.stringify(lostSpot(`day${i}`)))).size).toBe(LOST_SPOTS.length);
   });
   it("бубенцы собираются бегом меньше чем за половину времени", () => {
-    let [at, far] = [WALK_START, 0];
+    let [at, far]: [Spot, number] = [WALK_START, 0];
     for (const b of RACE.bells) {
       const near = [...paths(at).values()].filter((p) => Math.hypot(p.at.x - b.x, p.at.z - b.z) < RACE.reach).sort((p, q) => p.far - q.far)[0];
       expect(near, `${b.x} ${b.z}`).toBeTruthy();

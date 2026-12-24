@@ -8,7 +8,7 @@ import path from "node:path";
 import { build } from "esbuild";
 import { chromium } from "playwright";
 import sharp from "sharp";
-import { GOLD, HEROES } from "../../src/lib/walk";
+import { GOLD, HEROES } from "../../src/lib/heroes";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const OUT = path.join(ROOT, "public/heroes");

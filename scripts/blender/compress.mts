@@ -14,7 +14,7 @@ import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from "meshoptimizer
 /** имя предмета → имя облегчённой копии и сколько в ней оставить треугольников */
 const LODS: [RegExp, (name: string) => string, number][] = [
   [/^chair$/, () => "chair_far", 260],
-  [/^walk_[a-f]$/, (n) => `${n}_far`, 5200],
+  [/^walk_[a-fjk]$/, (n) => `${n}_far`, 5200],
   [/^sit_[a-f]_far$/, (n) => n.replace("_far", "_low"), 900],
 ];
 
@@ -76,6 +76,39 @@ function addLods(doc: Document) {
     if (parent) parent.addChild(far);
     else doc.getRoot().getDefaultScene()!.addChild(far);
     console.log(`  ${name}: ${total} → ${mesh.listPrimitives().reduce((n, p) => n + p.getIndices()!.getCount() / 3, 0)}`);
+  }
+}
+
+/** Створку запекали на своём месте: сторона к чужой комнате или к стене осталась чёрной. Она берёт свет у лицевой стороны */
+function lightDoors(doc: Document) {
+  for (const node of doc.getRoot().listNodes()) {
+    if (!node.getName().startsWith("DOOR_")) continue;
+    const m = node.getMatrix();
+    for (const p of node.getMesh()?.listPrimitives() ?? []) {
+      const [pos, color] = [p.getAttribute("POSITION")!, p.getAttribute("COLOR_0")];
+      if (!color) continue;
+      const count = pos.getCount();
+      const at = Array.from({ length: count }, (_, i) => {
+        const v = pos.getElement(i, []);
+        return [0, 1, 2].map((r) => m[r] * v[0] + m[4 + r] * v[1] + m[8 + r] * v[2] + m[12 + r]);
+      });
+      const was = Array.from({ length: count }, (_, i) => color.getElement(i, []));
+      let lit = 0;
+      for (let i = 0; i < count; i++) {
+        const [x, y, z] = at[i];
+        let [best, twin] = [0.05 ** 2, -1];
+        for (let j = 0; j < count; j++) {
+          if (at[j][2] * z > 0) continue;
+          const d = (at[j][0] - x) ** 2 + (at[j][1] - y) ** 2 + (at[j][2] + z) ** 2;
+          if (d < best) [best, twin] = [d, j];
+        }
+        if (twin < 0) continue;
+        const c = was[i].map((v, k) => (k < 3 ? Math.max(v, was[twin][k] * 0.85) : v));
+        if (c.some((v, k) => v !== was[i][k])) lit++;
+        color.setElement(i, c);
+      }
+      if (lit) console.log(`  ${node.getName()}: посветлело вершин ${lit} из ${count}`);
+    }
   }
 }
 
@@ -173,6 +206,7 @@ for (const name of args.filter((a) => a !== "--lod")) {
     await doc.transform(prune({ keepAttributes: true, propertyTypes: [PropertyType.MESH, PropertyType.PRIMITIVE, PropertyType.ACCESSOR] }));
   } else {
     await doc.transform(weld());
+    lightDoors(doc);
     addLods(doc);
     await doc.transform(meshopt({ encoder: MeshoptEncoder, level: "medium", quantizePosition: 14, quantizeColor: 8 }));
     addHands(doc, name.replace(/^(person|walk)_/, ""));

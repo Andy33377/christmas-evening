@@ -5,7 +5,7 @@ import { Check, ChevronRight, X } from "lucide-react";
 import { BADGES, DAILIES, dailiesFor, DAILY_QUIZ, DAILY_XP, DEEDS, EXTRA, SECRET, STORY, type Quest } from "@/lib/game/rules";
 import type { Period, Top } from "@/lib/game/service";
 import { haptic, tmaFetch } from "@/lib/telegram/webapp-client";
-import type { Hero } from "@/lib/walk";
+import type { Hero } from "@/lib/heroes";
 import { HeroPicture, LevelLine, Xp } from "./bits";
 import { Badges, PlayerWindow } from "./player-card";
 import { Quiz } from "./quiz";

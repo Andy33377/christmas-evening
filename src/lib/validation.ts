@@ -2,7 +2,7 @@ import { z } from "zod";
 import { TEMPLATE_KEYS } from "@/lib/comms/templates";
 import { TITHE_STARS } from "@/lib/tithe/rules";
 import { ITEMS, type ItemId } from "@/lib/shop/items";
-import { GOLD, HEROES } from "@/lib/walk";
+import { GOLD, HEROES } from "@/lib/heroes";
 
 const namePart = z
   .string()

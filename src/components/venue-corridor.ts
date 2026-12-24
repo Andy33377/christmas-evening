@@ -2,13 +2,15 @@ import * as THREE from "three";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 import { HALL } from "@/lib/hall-layout";
 import { CORRIDOR, corridorHash } from "@/lib/venue";
+import { roomLit } from "./room-light";
 import { detail, flatten, load, loadTile, reliefBody, type Tiles } from "./venue-model";
+import { createFittings, type Fittings } from "./venue-rooms";
 
 /**
  * Коридор за дверью зала (scripts/blender/build_corridor.py). Загружается, когда человек начинает прогулку.
  * Кирпич, плитка и мрамор дорисовываются поверх запечённого света; зеркало отражает по-настоящему.
  */
-export type Corridor = { root: THREE.Object3D; mirror: Reflector; glow: THREE.Object3D };
+export type Corridor = { root: THREE.Object3D; mirror: Reflector; glow: THREE.Object3D; fit: Fittings };
 
 const f = (n: number) => n.toFixed(3);
 const Z0 = HALL.height / 200 + CORRIDOR.wall;
@@ -68,7 +70,7 @@ export async function loadCorridor(tiles: Tiles): Promise<Corridor | null> {
   root.updateMatrixWorld(true);
   if (root.getObjectByName("STONE_HALLWAY")?.userData.corridor !== corridorHash()) return null;
   for (const t of [marble, brick]) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  flatten(root, tiles, (m, name) => {
+  const made = flatten(root, tiles, (m, name) => {
     if (/STONE/.test(name)) detail(m, "stone", marble, STONE);
     else if (/BRICK/.test(name)) detail(m, "brick", brick, reliefBody([1.8, 1.8], 1.1, 0.75, 0.1));
     else if (/METRO/.test(name)) detail(m, "metro", tiles.weave, glazed(0.3, 0.1, 0.0045, 0.22, 0.05));
@@ -77,6 +79,8 @@ export async function loadCorridor(tiles: Tiles): Promise<Corridor | null> {
     else return false;
     return true;
   });
+  for (const m of made) roomLit(m, "corridor");
+  const fit = createFittings("corridor", root, tiles, (m) => roomLit(m, "corridor"));
 
   const { w, h, z } = CORRIDOR.mirror;
   const mirror = new Reflector(new THREE.PlaneGeometry(w, h), { textureWidth: 640, textureHeight: Math.round((640 * h) / w), multisample: 4, color: 0x7c7f7e });
@@ -89,5 +93,5 @@ export async function loadCorridor(tiles: Tiles): Promise<Corridor | null> {
   glow.position.set(CORRIDOR.door.x, CORRIDOR.door.h / 2, HALL.height / 200 + 0.02);
   glow.visible = false;
   root.add(glow);
-  return { root, mirror, glow };
+  return { root, mirror, glow, fit };
 }

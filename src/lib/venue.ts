@@ -32,6 +32,9 @@ export const CORRIDOR = {
   /** арка в дальнем конце, по оси двери; за ней площадка перед туалетом */
   arch: { w: 1.7, h: 2.3, wall: 0.35 },
   lobby: { x0: -5.95, x1: -3.55, length: 2.2 },
+  /** другие двери коридора, метры от стены зала: двойная — в тамбур, одинарная — в столовую */
+  entry: { from: 1.55, to: 2.95 },
+  side: { from: 0.3, to: 1.12 },
   /** зеркало в еловой раме: место у правой по ходу стены выбрано условно */
   mirror: { z: 4.1, w: 1.05, h: 1.92 },
 } as const;
@@ -50,10 +53,10 @@ export const LAMPS = {
 /** gap — ширина одной клавиши */
 export const SWITCHES = { x: 4.27, y: 1.35, z: HALL.height / 200, gap: 0.09 } as const;
 /**
- * Братская: открытая дверь в боковой стене (от задней стены зала до середины проёма) и стол со стульями у стены зала.
- * wall — толщина стен комнаты. Метры.
+ * Комната матери и ребёнка в углу зала (фото 22, 23): дверь и окно в боковой стене, метры от передней стены комнаты.
+ * wall — толщина стен.
  */
-export const BRETHREN = { wall: 0.1, door: { back: 0.64, w: 0.9 }, table: { right: 0.92, back: 0.77, w: 1.2, d: 0.56 } } as const;
+export const NURSERY = { wall: 0.1, door: { from: 0.16, to: 0.96 }, window: { from: 1.06, to: 1.5 } } as const;
 /** Ящик для десятины у задней стены, справа от двери в коридор, если выходить из зала. Размеры в метрах */
 export const TITHE = { x: -5.8, z: HALL.height / 200 - 0.24, w: 0.38, d: 0.3, h: 1.08 } as const;
 export const WINDOWS_RIGHT = [-5.8, -2.3, 1.2, 4.7] as const;
@@ -94,7 +97,7 @@ export function venueLayout() {
     stage: { ...rect(STAGE), h: VENUE.stageHeight, upper: { w: VENUE.stageUpper.width, d: VENUE.stageUpper.depth, h: VENUE.stageUpper.height } },
     pillars: PILLARS.map((p) => rect({ x: p.x, y: p.y, width: p.size, height: p.size })),
     rooms: ROOMS.map((r) => rect(r)),
-    brethren: BRETHREN,
+    nursery: NURSERY,
     table: { w: SIZES.table.w / 100, d: SIZES.table.h / 100, h: VENUE.tableHeight },
     tables: TABLES.map((t) => ({ number: t.number, ...toWorld(t.x, t.y), yaw: (-t.rotation * Math.PI) / 180 })),
     seats: SEATS.map((s) => ({ id: s.id, ...toWorld(s.x, s.y), yaw: chairYaw(s) })),

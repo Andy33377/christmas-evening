@@ -153,6 +153,6 @@ export async function holdFrames(page: Page, keys: string[], frames: number) {
 export async function startAt(page: Page, x: number, z: number) {
   await page.route("**/_next/static/chunks/*.js", async (route) => {
     const response = await route.fetch();
-    await route.fulfill({ response, body: (await response.text()).replaceAll(`{x:${WALK_START.x},z:${WALK_START.z}}`, `{x:${x},z:${z}}`) });
+    await route.fulfill({ response, body: (await response.text()).replaceAll(`{x:${WALK_START.x},z:${WALK_START.z},feet:${WALK_START.feet}}`, `{x:${x},z:${z},feet:${WALK_START.feet}}`) });
   });
 }

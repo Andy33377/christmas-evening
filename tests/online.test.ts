@@ -31,6 +31,13 @@ describe("движение других людей", () => {
     const { at, pose } = unpack(pack(1234.4, p));
     expect(at).toBe(1234);
     expect(pose).toMatchObject({ x: -4.27, z: 6.5, sit: 1, low: 0, pray: 1, kneel: 0, air: false, seat: 155, out: 0.48 });
+    // нижний этаж: сервер не принимает высоту ниже −1 м, поэтому она едет сдвинутой
+    for (const feet of [-3.15, -2.7, -0.3, 0, 0.8, 1.2]) {
+      const row = pack(0, { ...STAND, feet });
+      expect(row[3]).toBeGreaterThanOrEqual(-100);
+      expect(row[3]).toBeLessThanOrEqual(600);
+      expect(unpack(row).pose.feet).toBeCloseTo(feet, 2);
+    }
     for (const [kneel, air] of [[1, false], [0.5, true], [0, true]] as const) expect(unpack(pack(0, { ...STAND, pray: 1, kneel, air })).pose).toMatchObject({ pray: 1, kneel, air });
     // сервер (и старый тоже) принимает позу не длиннее пяти цифр
     expect(pack(0, { ...STAND, sit: 1, low: 1, pray: 1, hold: 1, kneel: 1, air: true })[5]).toBeLessThanOrEqual(99999);

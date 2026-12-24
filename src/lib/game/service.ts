@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
 import { audit } from "@/lib/booking/common";
 import { EVENT_TIMEZONE } from "@/lib/time";
-import { HEROES, heroesFor, type Hero } from "@/lib/walk";
+import { HEROES, heroesFor, type Hero } from "@/lib/heroes";
 import { censor } from "../../../server/online/censor.mjs";
 import { QUESTIONS, type Question } from "./questions";
 import { BADGES, BEFORE_FINAL, cleanNick, DAILY_QUIZ, DAILY_XP, dailiesFor, DEEDS, isDaily, isDeed, levelOf, nickFits, nickKey, QUIZ_XP, shuffled, titleOf, visitXp } from "./rules";

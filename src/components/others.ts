@@ -1,20 +1,25 @@
 import * as THREE from "three";
 import type { Online, Other } from "@/lib/online/client";
+import { PHRASES, SALAM } from "@/lib/online/protocol";
 import { GEAR } from "@/lib/shop/items";
 import { SEATS } from "@/lib/hall-layout";
-import { floorAt, type Hero } from "@/lib/walk";
+import type { Hero } from "@/lib/heroes";
+import { astray, floorAt, looseChair, putChair } from "@/lib/walk";
+import { createHeading, under } from "./gait";
 import { footShadow, type HallScene } from "./hall-scene";
-import { hugAt } from "./hug";
+import { hugAt, SHAKE_MS, SHAKE_REACH, shakeAt } from "./hug";
 import { loadFigures, type Figure, type FigureKit } from "./people";
 
 /** Другие люди на общей прогулке: фигуры, имена над головой и фразы. Рисуются только те, кто в кадре. */
 export type Others = {
   /** расставить всех на момент now (мс); true — кто-то движется, нужен следующий кадр */
-  step(online: Online, now: number, camera: THREE.PerspectiveCamera): boolean;
+  step(online: Online, now: number, camera: THREE.PerspectiveCamera, you: You | null): boolean;
+  /** я жму руку этому человеку */
+  shake(id: number, now: number): void;
   /** где сейчас стоит человек */
-  where(id: number): { x: number; z: number } | null;
-  /** кто ближе всех, но не дальше reach, м */
-  nearest(x: number, z: number, reach: number): number | null;
+  where(id: number): { x: number; z: number; feet: number } | null;
+  /** кто ближе всех на том же этаже, но не дальше reach, м */
+  nearest(x: number, z: number, feet: number, reach: number): number | null;
   /** в кого попал луч, не дальше reach, м */
   at(ray: THREE.Ray, reach: number): number | null;
   /** стул занят другим человеком на прогулке */
@@ -22,6 +27,22 @@ export type Others = {
   clear(): void;
   dispose(): void;
 };
+
+/** Тот, кто смотрит: free — стоит и ничем не занят, ему можно пожать руку */
+export type You = { x: number; z: number; feet: number; free: boolean };
+
+/** Две точки рукопожатия в осях фигуры: сошедшиеся ладони и плечо друга. me и pal — где стоят, yaw — куда смотрит фигура */
+export function shakePoints(me: { x: number; z: number; feet: number }, yaw: number, pal: { x: number; z: number; feet: number }, y: number) {
+  const [dx, dz, dy] = [pal.x - me.x, pal.z - me.z, pal.feet - me.feet];
+  const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)];
+  const local = (x: number, z: number, h: number) => new THREE.Vector3(x * cos - z * sin, h, x * sin + z * cos);
+  const at = local(dx / 2, dz / 2, 1.04 + dy / 2 + y);
+  const far = Math.hypot(dx, dz) || 1;
+  // правое плечо друга — слева от меня
+  const to = local(dx, dz, 1.35 + dy).add(new THREE.Vector3(-0.23, 0, 0.05));
+  // далеко друг от друга руки не тянутся
+  return { at, pal: to, near: 1 - THREE.MathUtils.smoothstep(far, 1.1, 1.45) };
+}
 
 /** Сколько висит сообщение: длинное дольше */
 const speechMs = (text: string) => 4000 + text.length * 60;
@@ -49,7 +70,7 @@ export function wrap(text: string, most = LINE): string[] {
 }
 
 /** Надпись на плашке, всегда лицом к камере */
-function caption(text: string, speech: boolean): THREE.Sprite {
+export function caption(text: string, speech: boolean): THREE.Sprite {
   const px = 44;
   const c = document.createElement("canvas");
   const ctx = c.getContext("2d")!;
@@ -77,7 +98,7 @@ function caption(text: string, speech: boolean): THREE.Sprite {
   o.renderOrder = 6;
   return o;
 }
-const discard = (o: THREE.Sprite) => {
+export const discard = (o: THREE.Sprite) => {
   o.removeFromParent();
   o.material.map?.dispose();
   o.material.dispose();
@@ -85,11 +106,14 @@ const discard = (o: THREE.Sprite) => {
 
 type Body = {
   hero: Hero; figure: Figure; group: THREE.Group; name: THREE.Sprite | null; speech: THREE.Sprite | null; phrase: Other["said"];
-  way: number; pace: number; x: number; z: number; seat: number; wear: number;
+  way: number; pace: number; x: number; z: number; feet: number; seat: number; wear: number;
+  headed: ReturnType<typeof createHeading>;
+  /** с кем здоровается: номер человека или «me» — со мной */
+  shake: { with: number | "me"; at: number } | null;
 };
 
 /** prepare — заранее собрать материалы фигуры, чтобы её появление не подвесило кадр; onReady — фигуры загрузились */
-export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Promise<unknown>, onReady: () => void): Others {
+export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Promise<unknown>, onReady: () => void, /** человек рядом сказал мне «Салам» */ onSalam: (id: number) => void): Others {
   const kits = new Map<Hero, FigureKit | null>();
   const bodies = new Map<number, Body>();
   let taken = new Set<string>();
@@ -132,13 +156,13 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
     const name = o.name ? caption(o.name, false) : null;
     if (name) group.add(name);
     hall.scene.add(group);
-    const b: Body = { hero: o.hero, figure, group, name, speech: null, phrase: null, way: 0, pace: 0, x: NaN, z: NaN, seat: -1, wear: 0 };
+    const b: Body = { hero: o.hero, figure, group, name, speech: null, phrase: null, way: 0, pace: 0, x: NaN, z: NaN, feet: 0, seat: -1, wear: 0, headed: createHeading(), shake: null };
     bodies.set(o.id, b);
     return b;
   };
 
   return {
-    step(online, now, camera) {
+    step(online, now, camera, you) {
       const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
       last = now;
       let busy = false;
@@ -163,7 +187,7 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
         }
         // шаги считаются по пройденному пути, поэтому ноги не скользят
         const gone = Number.isNaN(b.x) ? 0 : Math.hypot(pose.x - b.x, pose.z - b.z);
-        [b.x, b.z] = [pose.x, pose.z];
+        [b.x, b.z, b.feet] = [pose.x, pose.z, pose.feet];
         if (gone < 1) b.way += gone * (1 - pose.sit);
         if (dt) b.pace = THREE.MathUtils.damp(b.pace, Math.min(2.5, gone / dt) * (1 - pose.sit), 10, dt);
         if (b.pace > 0.03) busy = true;
@@ -171,6 +195,9 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
         const seat = pose.seat < SEATS.length ? pose.seat : -1;
         if (seat !== b.seat && b.seat >= 0) hall.pullChair(SEATS[b.seat].id, 0);
         if (seat >= 0) {
+          // человек сел на стул, который здесь сдвинут или уронен: у него самого стул на месте
+          const chair = looseChair(SEATS[seat].id)!;
+          if (astray(chair)) putChair(chair, { ...chair.home, tip: 0 });
           if (moving || seat !== b.seat) hall.pullChair(SEATS[seat].id, pose.out);
           seats.add(SEATS[seat].id);
         }
@@ -180,7 +207,20 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
           b.phrase = o.said;
           b.speech = o.said && caption(o.said.text, true);
           if (b.speech) b.group.add(b.speech);
+          // «Салам» — это рукопожатие с тем, кто ближе всех: так его видят и сами двое, и все вокруг
+          if (o.said?.text === PHRASES[SALAM] && now - o.said.at < 700 && !b.shake && b.seat < 0) {
+            let [pal, least] = [null as number | "me" | null, SHAKE_REACH];
+            for (const [id, q] of bodies) {
+              const d = Math.hypot(q.x - b.x, q.z - b.z);
+              if (id !== o.id && q.seat < 0 && !q.shake && Math.abs(q.feet - b.feet) < 0.5 && d < least) [pal, least] = [id, d];
+            }
+            if (you?.free && Math.abs(you.feet - b.feet) < 0.5 && Math.hypot(you.x - b.x, you.z - b.z) < least) pal = "me";
+            if (pal !== null) b.shake = { with: pal, at: now };
+            if (pal === "me") onSalam(o.id);
+            else if (pal !== null) bodies.get(pal)!.shake = { with: o.id, at: now };
+          }
         }
+        if (b.shake && now - b.shake.at > SHAKE_MS) b.shake = null;
         const heard = o.said ? now - o.said.at : Infinity;
         if (b.speech && heard > speechMs(o.said?.text ?? "")) {
           discard(b.speech);
@@ -188,16 +228,16 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
         }
         if (b.speech) busy = true;
 
-        const far = Math.hypot(pose.x - camera.position.x, pose.z - camera.position.z);
+        const far = Math.hypot(pose.x - camera.position.x, pose.z - camera.position.z, Math.max(0, Math.abs(pose.feet + 1.2 - camera.position.y) - 1));
         at.set(pose.x, pose.feet + 1.05, pose.z);
         // вплотную фигура закрыла бы весь экран изнутри
-        b.group.visible = far > 0.45 && hall.sees(at, 1.3);
+        b.group.visible = far > 0.45 && hall.sees(at, 1.3) && hall.shows(at);
         if (!b.group.visible) continue;
         close.push({ b, d: far });
         b.group.position.set(pose.x, pose.feet, pose.z);
         b.figure.root.rotation.y = pose.yaw;
         const foot = b.group.getObjectByName("foot")!;
-        foot.position.y = floorAt(pose) - pose.feet + 0.006;
+        foot.position.y = floorAt(pose, pose.feet) - pose.feet + 0.006;
         const top = 1.86 - pose.sit * 0.44 - pose.low * 0.45 - pose.kneel * 0.45;
         if (b.wear !== o.wear) b.figure.wear((b.wear = o.wear));
         const hug = hugAt(now - o.hugged);
@@ -209,22 +249,30 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
           b.name.visible = far < NAME_M;
         }
         if (b.speech) b.speech.position.y = top + (b.name ? 0.085 : -0.055) * text;
-        const wave = heard < WAVE_MS && pose.pray < 0.1 ? THREE.MathUtils.smoothstep(Math.min(heard, WAVE_MS - heard), 0, 300) : 0;
-        b.figure.pose(b.way, b.pace, now / 1000 + o.id * 1.7, { sit: pose.sit, low: pose.low * (pose.air ? 0 : 1), air: pose.air ? 1 : 0, hold: pose.hold, pray: pose.pray, wave, kneel: pose.kneel, hug });
+        const pal = b.shake && (b.shake.with === "me" ? you : bodies.get(b.shake.with));
+        const grip = b.shake && pal ? shakeAt(now - b.shake.at) : null;
+        const meets = grip?.k && pal ? shakePoints(b, pose.yaw, pal, grip.y) : null;
+        busy ||= !!b.shake;
+        const wave = !b.shake && heard < WAVE_MS && pose.pray < 0.1 ? THREE.MathUtils.smoothstep(Math.min(heard, WAVE_MS - heard), 0, 300) : 0;
+        b.figure.pose(b.way, b.pace, now / 1000 + o.id * 1.7, { sit: pose.sit, low: pose.low * (pose.air ? 0 : 1), air: pose.air ? 1 : 0, hold: pose.hold, pray: pose.pray, wave, kneel: pose.kneel, hug, shake: meets && grip ? { ...grip, ...meets, k: grip.k * meets.near, pat: grip.pat * meets.near } : undefined, dir: b.headed(pose.x, pose.z, pose.yaw), ground: far < 9 && !pose.air ? under(floorAt, pose, pose.yaw, pose.feet) : undefined });
       }
       close.sort((a, b) => a.d - b.d).forEach(({ b, d }, i) => b.figure.detailed(i < NEAR_MOST && d < NEAR_M));
       taken = seats;
       return busy;
     },
+    shake(id, now) {
+      const b = bodies.get(id);
+      if (b) b.shake = { with: "me", at: now };
+    },
     sitsOn: (id) => taken.has(id),
     where(id) {
       const b = bodies.get(id);
-      return b && !Number.isNaN(b.x) ? { x: b.x, z: b.z } : null;
+      return b && !Number.isNaN(b.x) ? { x: b.x, z: b.z, feet: b.feet } : null;
     },
-    nearest(x, z, reach) {
+    nearest(x, z, feet, reach) {
       let [best, least] = [null as number | null, reach];
       for (const [id, b] of bodies) {
-        if (b.seat >= 0) continue; // сидящего не обнять
+        if (b.seat >= 0 || Math.abs(b.feet - feet) > 0.5) continue; // сидящего не обнять
         const d = Math.hypot(b.x - x, b.z - z);
         if (d < least) [best, least] = [id, d];
       }
