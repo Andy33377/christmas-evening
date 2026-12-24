@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 /* телефон набок; tiny — над ним ещё и открытая клавиатура */
+@custom-variant squat (@media (max-height: 640px)); /* маленький телефон */
 @custom-variant short (@media (max-height: 500px));
 @custom-variant tiny (@media (max-height: 270px));
 
@@ -53,6 +54,10 @@ body {
   .glass-live {
     background: linear-gradient(180deg, rgb(52 68 59 / 0.88), rgb(24 33 28 / 0.93));
     backdrop-filter: none;
+  }
+  /* огоньки на новогодней кнопке */
+  .twinkle {
+    animation: twinkle 3.4s ease-in-out infinite;
   }
   .press {
     transition: scale 0.16s var(--ease-ios), opacity 0.16s;
@@ -243,5 +248,11 @@ body {
   ::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+@keyframes twinkle {
+  50% {
+    opacity: 0.35;
   }
 }

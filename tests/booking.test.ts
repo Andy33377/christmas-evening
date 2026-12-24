@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
-import { bookSeat, getPublicSeatMap } from "@/lib/booking/service";
+import { bookSeat, cancelOwnBooking, getPublicSeatMap, syncUsername } from "@/lib/booking/service";
 import { reserveSeat, setBookingState } from "@/lib/booking/admin";
 import { ADMIN_ID, resetDb } from "./helpers/db";
 
@@ -103,6 +103,34 @@ describe("public seat map", () => {
     expect(named.seats.find((s) => s.id === "T01-S02")?.name).toBe("Секрет Секретов");
     expect(named.seats.find((s) => s.id === "T01-S01")?.name).toBeUndefined(); // своё место — в myBooking
     expect(JSON.stringify(named)).not.toMatch(/Тайных|"telegramId"|"2"/);
+  });
+});
+
+describe("кто занял место", () => {
+  const seat = async (viewer: number, id = "T01-S02") => (await getPublicSeatMap(viewer, { withNames: true })).seats.find((s) => s.id === id);
+
+  it("имя и ник видны, только если организатор включил показ имён", async () => {
+    await bookSeat({ ...person(2, "T01-S02"), username: "Anna_Test" });
+    expect(await seat(1)).toEqual({ id: "T01-S02", status: "taken" });
+    expect((await getPublicSeatMap(1, { withNames: true })).names).toBe(false);
+    await prisma.eventSettings.update({ where: { id: 1 }, data: { showNames: true } });
+    expect(await seat(1)).toEqual({ id: "T01-S02", status: "taken", name: "Иван Петров", username: "Anna_Test" });
+    expect((await getPublicSeatMap(1)).seats.find((s) => s.id === "T01-S02")).toEqual({ id: "T01-S02", status: "taken" });
+    expect((await getPublicSeatMap(2, { withNames: true })).myBooking?.username).toBe("Anna_Test");
+  });
+
+  it("новый ник подхватывается сам, без ника писать некуда, отказ от места убирает имя с карты", async () => {
+    await prisma.eventSettings.update({ where: { id: 1 }, data: { showNames: true } });
+    await bookSeat(person(2, "T01-S02"));
+    expect((await seat(1))?.username).toBeUndefined();
+    await syncUsername(2, "first_nick");
+    expect((await seat(1))?.username).toBe("first_nick");
+    await syncUsername(2, "second_nick");
+    expect((await seat(1))?.username).toBe("second_nick");
+    await syncUsername(2);
+    expect((await seat(1))?.username).toBeUndefined();
+    await cancelOwnBooking(2);
+    expect(await seat(1)).toEqual({ id: "T01-S02", status: "free" });
   });
 });
 

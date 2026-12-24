@@ -44,7 +44,7 @@ export async function getMembership(user: TelegramUser): Promise<MembershipResul
 
 /**
  * Доступ к рассадке. "guest" — человек не из закрытого канала, но организатор разрешил занимать места всем
- * (EventSettings.openToAll). Имена на местах гость не видит.
+ * (EventSettings.openToAll).
  */
 export async function getSeatAccess(user: TelegramUser): Promise<MembershipResult | "preview" | "guest"> {
   const membership = await getMembership(user);
