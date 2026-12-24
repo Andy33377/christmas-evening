@@ -12,14 +12,21 @@ const TICK_MS = 50;
 const MAX_PEOPLE = 100;
 const MAX_WAITING = 200;
 const HERO = /^[a-g]$/;
-/** Что умеет сервер: 2 — свои сообщения в чате, 3 — жёлтый свитер «g» (только с отметкой в пропуске), 4 — общий свет, вещи, объятия, персонажи c–f. По нему телефон решает, что предлагать */
-const VERSION = 4;
+/** Что умеет сервер: 2 — свои сообщения в чате, 3 — жёлтый свитер «g» (только с отметкой в пропуске), 4 — общий свет, вещи, объятия, персонажи c–f, 5 — подарки и предложение. По нему телефон решает, что предлагать */
+const VERSION = 5;
 /** Все вещи сразу: 1 кольцо, 2 букет, 4 бенгальский огонь (src/lib/shop/items.ts) */
 const WEAR = 7;
 /** Приглашений обняться за 10 секунд, сколько приглашение действует и как близко надо стоять, см */
 const ASKS = 5;
 const ASK_MS = 15_000;
 const HUG_CM = 350;
+/** Что дарят: сами вещи по одной и 8 — предложение (дарят кольцо). Сколько ждут ответа */
+const GIFTS = [1, 2, 4, 8];
+const RING = 1;
+const PROPOSE = 8;
+const OFFER_MS = 45_000;
+/** Сколько секунд сайт примет расписку о подарке */
+const GIFT_TTL = 86_400;
 /** Сколько рядов светильников в зале (LAMPS.groups в venue.ts) и сколько раз за 10 секунд человек может щёлкнуть */
 const LAMPS = 3;
 const CLICKS = 20;
@@ -50,6 +57,12 @@ export function readTicket(ticket, secret, now = Date.now()) {
 export const cleanText = (v) =>
   typeof v !== "string" ? "" : [...v.replace(/(?!\u200d)\p{C}|\p{Z}/gu, " ").replace(/(\p{M}{2})\p{M}+/gu, "$1").replace(/ +/g, " ").trim()].slice(0, TEXT).join("");
 
+/** Расписка: сайт запишет подарок на того, кому он достался. Полей пропуска в ней нет, войти по ней нельзя */
+export function giftReceipt(from, to, item, secret, now = Date.now()) {
+  const body = Buffer.from(JSON.stringify({ gift: item, from, to, exp: Math.floor(now / 1000) + GIFT_TTL })).toString("base64url");
+  return `${body}.${sign(body, secret).toString("base64url")}`;
+}
+
 const isState = (s) => Array.isArray(s) && s.length === LIMITS.length && s.every((v, i) => Number.isInteger(v) && v >= LIMITS[i][0] && v <= LIMITS[i][1]);
 
 /** @param {{ secret?: string, port?: number, host?: string }} options */
@@ -69,12 +82,17 @@ export function startRelay({ secret, port = 8080, host }) {
   const others = (me, make) => {
     for (const p of people.values()) if (p !== me) send(p, JSON.stringify(make(p)));
   };
+  const everyone = (m) => {
+    const data = JSON.stringify(m);
+    for (const p of people.values()) send(p, data);
+  };
+  const near = (a, b) => !a.state || !b.state || Math.hypot(a.state[1] - b.state[1], a.state[2] - b.state[2]) <= HUG_CM;
   const card = (p, viewer) => [p.id, p.hero, viewer.sees ? p.name : "", p.state, p.wear];
 
   const enter = (ws, pass, hero) => {
     for (const p of people.values()) if (p.user === pass.user) p.ws.close(4001, "другое устройство");
     if (people.size >= MAX_PEOPLE) return ws.close(1013, "зал полон");
-    const me = { ...pass, ws, id: ++lastId, hero, state: null, fresh: false, wear: 0, asked: null };
+    const me = { ...pass, ws, id: ++lastId, hero, state: null, fresh: false, wear: 0, asked: null, offer: null };
     people.set(me.id, me);
     ws.send(JSON.stringify({ hi: me.id, v: VERSION, l: lamps, all: [...people.values()].filter((p) => p !== me && p.user !== me.user).map((p) => card(p, me)) }));
     others(me, (p) => ({ in: card(me, p) }));
@@ -134,6 +152,29 @@ export function startRelay({ secret, port = 8080, host }) {
         if (me.state && from.state && Math.hypot(me.state[1] - from.state[1], me.state[2] - from.state[2]) > HUG_CM) return;
         from.asked = null;
         for (const p of people.values()) send(p, JSON.stringify({ a: [me.id, "hug", from.id] }));
+      } else if (kind === "o" && b === 0) {
+        if (me.offer?.to === a) everyone({ o: [me.id, a, me.offer.item, 0] });
+        me.offer = null;
+      } else if (kind === "o" && GIFTS.includes(b)) {
+        // дарят только своё и тому, кто рядом
+        const to = people.get(a);
+        if (!to || to === me || !(me.owns & (b === PROPOSE ? RING : b)) || !near(me, to) || --asks < 0) return;
+        if (me.offer) everyone({ o: [me.id, me.offer.to, me.offer.item, 0] });
+        me.offer = { to: to.id, item: b, at: Date.now() };
+        everyone({ o: [me.id, to.id, b, 1] });
+      } else if (kind === "r" && (b === 0 || b === 1)) {
+        const from = people.get(a);
+        if (from?.offer?.to !== me.id) return;
+        const { item, at } = from.offer;
+        from.offer = null;
+        const yes = b === 1 && Date.now() - at < OFFER_MS && near(me, from);
+        everyone({ o: [from.id, me.id, item, yes ? 2 : 0] });
+        if (!yes) return;
+        const bit = item === PROPOSE ? RING : item;
+        me.owns |= bit;
+        me.wear |= bit;
+        from.wear = item === PROPOSE ? from.wear | RING : from.wear & ~bit;
+        send(me, JSON.stringify({ g: giftReceipt(from.user, me.user, bit, secret) }));
       } else if (kind === "l" && Number.isInteger(a) && a >= 0 && a < LAMPS && (b === 0 || b === 1)) {
         if (--clicks < 0) return send(me, JSON.stringify({ l: lamps })); // слишком часто: у него остаётся как у всех
         lamps = lamps.with(a, b);

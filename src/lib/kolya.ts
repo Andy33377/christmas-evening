@@ -29,6 +29,8 @@ const WORDS = {
   sweep: ["К празднику всё должно блестеть.", "Чистота — дело хорошее.", "Хороший будет вечер…"],
   excuse: ["Разрешите, я пройду.", "Осторожно, метла!"],
   spot: ["Чуть в сторонку, стул поставлю."],
+  gift: ["Ой, спасибо! Порадовали старика.", "Вот спасибо! В вазу поставлю."],
+  propose: ["Ой, я для свадеб уже староват. Вставайте, колени застудите!", "Колечко красивое! Но это не мне."],
   salam: ["Салам, дорогой!", "Крепкая рука, хорошо!", "Мир тебе! Рад видеть."],
 };
 type Words = typeof WORDS;
@@ -43,6 +45,8 @@ export const ANATOLY: Who = {
     hello: ["О, какие люди! Салам!", "С Рождеством! Заходи, не мёрзни.", "Салам! Давай пять."],
     sweep: ["Снег какой, а? Красота.", "Кожанка греет, не переживай.", "Вот это вечер будет!", "Хорошо тут у нас."],
     excuse: ["Дай пройду, братан.", "Осторожно, я иду."],
+    gift: ["Это мне? Спасибо, от души!", "Вот это уважение! Спасибо."],
+    propose: ["Э-э, ты чего? Вставай, пол холодный!", "Кольцо огонь! Но мы же просто друзья."],
     salam: ["Салам, братан!", "Вот это по-братски!", "Салам! Обнял, приподнял."],
   },
 };
@@ -156,6 +160,8 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
   let pause = 1;
   let opened: { key: string; at: Spot } | null = null;
   let greeted = -Infinity;
+  /** до какого времени стоит лицом к человеку и слушает */
+  let listens = -Infinity;
   let grumbled = -Infinity;
   let said = -Infinity;
   let mess = 0;
@@ -365,6 +371,15 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
       say("salam", 0);
       return true;
     },
+    /** Остановился и повернулся к человеку на secs секунд; words — что сказал. false — руки заняты */
+    listen(secs: number, words?: keyof Words): boolean {
+      if (me.carry || me.shake >= 0) return false;
+      pause = secs;
+      listens = clock + secs;
+      greeted = clock;
+      if (words) say(words, 0);
+      return true;
+    },
     /** dt — секунд с прошлого раза, you — человек, который гуляет */
     step(dt: number, you: Me | null) {
       clock += dt;
@@ -407,7 +422,7 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
       } else if (pause > 0) {
         pause -= dt;
         me.pace *= Math.exp(-dt * 9);
-        if (facing !== null && clock - greeted < 3) turnTo(facing, dt);
+        if (facing !== null && (clock - greeted < 3 || clock < listens)) turnTo(facing, dt);
         if (job?.kind === "bring") hold(job.chair);
       } else {
         work(dt, you);

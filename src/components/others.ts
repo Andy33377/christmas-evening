@@ -7,6 +7,7 @@ import type { Hero } from "@/lib/heroes";
 import { astray, floorAt, looseChair, putChair } from "@/lib/walk";
 import { createHeading, under } from "./gait";
 import { footShadow, type HallScene } from "./hall-scene";
+import { dealPose } from "./gift";
 import { hugAt, SHAKE_MS, SHAKE_REACH, shakeAt } from "./hug";
 import { loadFigures, type Figure, type FigureKit } from "./people";
 
@@ -251,8 +252,15 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
         const grip = b.shake && pal ? shakeAt(now - b.shake.at) : null;
         const meets = grip?.k && pal ? shakePoints(b, pose.yaw, pal, grip.y) : null;
         busy ||= !!b.shake;
+        // дарит вещь, делает предложение или принимает
+        const deal = online.deals.get(o.id) ?? [...online.deals.values()].find((d) => d.to === o.id && d.state === "yes");
+        const giver = deal && (online.deals.get(o.id) === deal ? o.id : [...online.deals].find(([, d]) => d === deal)![0]);
+        const other = deal && (giver === o.id ? deal.to : giver);
+        const mate = deal && (other === online.me ? you : bodies.get(other!));
+        const gift = deal && mate ? dealPose(deal, giver === o.id ? "give" : "take", now, b, pose.yaw, mate) : null;
+        busy ||= !!deal;
         const wave = !b.shake && heard < WAVE_MS && pose.pray < 0.1 ? THREE.MathUtils.smoothstep(Math.min(heard, WAVE_MS - heard), 0, 300) : 0;
-        b.figure.pose(b.way, b.pace, now / 1000 + o.id * 1.7, { sit: pose.sit, low: pose.low * (pose.air ? 0 : 1), air: pose.air ? 1 : 0, hold: pose.hold, pray: pose.pray, wave, kneel: pose.kneel, hug, shake: meets && grip ? { ...grip, ...meets, k: grip.k * meets.near, pat: grip.pat * meets.near } : undefined, dir: b.headed(pose.x, pose.z, pose.yaw), ground: far < 9 && !pose.air ? under(floorAt, pose, pose.yaw, pose.feet) : undefined });
+        b.figure.pose(b.way, b.pace, now / 1000 + o.id * 1.7, { sit: pose.sit, low: pose.low * (pose.air ? 0 : 1), air: pose.air ? 1 : 0, hold: pose.hold, pray: pose.pray, wave, kneel: pose.kneel, hug, shake: meets && grip ? { ...grip, ...meets, k: grip.k * meets.near, pat: grip.pat * meets.near } : undefined, dir: b.headed(pose.x, pose.z, pose.yaw), ground: far < 9 && !pose.air ? under(floorAt, pose, pose.yaw, pose.feet) : undefined, ...(gift && { ...gift, kneel: Math.max(pose.kneel, gift.kneel ?? 0) }) });
       }
       close.sort((a, b) => a.d - b.d).forEach(({ b, d }, i) => b.figure.detailed(i < NEAR_MOST && d < NEAR_M));
       taken = seats;

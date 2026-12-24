@@ -92,3 +92,6 @@ export const commsActionSchema = z.discriminatedUnion("action", [
 export const EXPORT_KINDS = ["seating_xlsx", "seating_pdf", "guests_xlsx", "tables_pdf", "scheme_pdf", "entrance_pdf"] as const;
 export type ExportKind = (typeof EXPORT_KINDS)[number];
 export const exportSchema = z.object({ kind: z.enum(EXPORT_KINDS) });
+
+/** расписка сервера прогулки о подарке */
+export const giftSchema = z.object({ receipt: z.string().min(20).max(600) });

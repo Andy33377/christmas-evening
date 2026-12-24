@@ -27,11 +27,13 @@ import { TitheSheet } from "./tithe-sheet";
 import { ChatFeed, ChatPanel, type ChatLine } from "./walk-chat";
 import { PHRASES, SALAM } from "@/lib/online/protocol";
 import { censor } from "../../server/online/censor.mjs";
-import { ActionWheel, HugAsk, type ActionId } from "./walk-actions";
+import { ActionWheel, Ask, type ActionId } from "./walk-actions";
+import { ANSWER_MS, dealMs, passMs, type Deal } from "@/lib/online/deal";
+import { createCheer, dealPose, GIFT_GAP } from "./gift";
 import { HUG_GAP, HUG_MS, HUG_SIDE, hugAt, SHAKE_GAP, SHAKE_MS, SHAKE_REACH, shakeAt } from "./hug";
 import { play, readySounds } from "./sounds";
 import { useShop } from "./use-shop";
-import { GEAR } from "@/lib/shop/items";
+import { GEAR, giftBit, ITEMS, PROPOSE, type ItemId } from "@/lib/shop/items";
 import { gearSample } from "./gear";
 import { stillInput, WalkPad, type ChairAct, type DoorAct, type LampState, type WalkInput } from "./walk-pad";
 import { haptic } from "@/lib/telegram/webapp-client";
@@ -113,9 +115,11 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
   const [praying, setPraying] = useState(false);
   const [kneeling, setKneeling] = useState(false);
   /** кто предлагает обняться */
-  const [ask, setAsk] = useState<{ from: number; name: string } | null>(null);
+  const [ask, setAsk] = useState<{ from: number; name: string; /** 0 — обняться, иначе что дарят */ item: number } | null>(null);
   /** короткое сообщение человеку: гаснет само */
   const [toast, setToast] = useState<string | null>(null);
+  /** идёт объятие, рукопожатие или подарок: лишние кнопки и прицел убраны */
+  const [meeting, setMeeting] = useState(false);
   const [chairAct, setChairAct] = useState<ChairAct>(null);
   /** сидит за компьютером; какая камера открыта во весь экран */
   const [desk, setDesk] = useState(false);
@@ -142,14 +146,14 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
   }, [toast]);
   useEffect(() => {
     if (!ask) return;
-    const t = setTimeout(() => setAsk(null), 12_000);
+    const t = setTimeout(() => setAsk(null), ask.item ? ANSWER_MS : 12_000);
     return () => clearTimeout(t);
   }, [ask]);
   const lineId = useRef(0);
   const hear = (name: string, text: string, mine = false) => setLines((all) => [...all.slice(-49), { id: ++lineId.current, name, text, mine }]);
-  const cb = useRef({ onSeatTap, onFail, forced, active, withIntro, ownEyes, statuses, onCompany, hear, tithe: () => setOpened("tithe") });
+  const cb = useRef({ onSeatTap, onFail, forced, active, withIntro, ownEyes, statuses, onCompany, hear, tithe: () => setOpened("tithe"), gave: shop.change, claim: shop.claim });
   useEffect(() => {
-    cb.current = { onSeatTap, onFail, forced, active, withIntro, ownEyes, statuses, onCompany, hear, tithe: () => setOpened("tithe") };
+    cb.current = { onSeatTap, onFail, forced, active, withIntro, ownEyes, statuses, onCompany, hear, tithe: () => setOpened("tithe"), gave: shop.change, claim: shop.claim };
   });
 
   useEffect(() => {
@@ -297,6 +301,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       if (walker) renderer.shadowMap.needsUpdate = true;
       if (hall.switches.fade(reduced ? Infinity : step)) more = true;
       if (hall.tithe.step(step)) more = true;
+      if (cheer.step(now)) more = true;
       renderer.render(hall.scene, view);
       if (more || (shot && !reduced)) {
         if (last) measure(now - last);
@@ -394,7 +399,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       /** молитва: k — насколько сложены руки; was — куда человек смотрел, free — сам крутит головой; knees — на коленях, kneel — насколько уже опустился */
       pray: { on: boolean; k: number; free: boolean; was: number; knees: boolean; kneel: number };
       /** объятие или рукопожатие: с кем, куда встать и куда смотреть, когда началось */
-      hug: { with: number | Janitor; /** жмут руку, а не обнимаются */ shake: boolean; clapped: boolean; x: number; z: number; yaw: number; at: number } | null;
+      hug: { with: number | Janitor; /** жмут руку, а не обнимаются */ shake: boolean; /** дарят вещь или делают предложение */ deal?: { of: Deal; role: "give" | "take"; passed: boolean }; clapped: boolean; x: number; z: number; yaw: number; at: number } | null;
       /** выключатель или ящик: k — насколько вытянута рука, done — уже дотронулся, spent — сколько человек тянется, с */
       press: { act: () => void; k: number; spent: number; done: boolean; at: THREE.Vector3 } | null;
       /** рядом хлопнула дверь: насколько ещё вздрагивает камера, 0…1 */
@@ -409,7 +414,11 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
     /** общая прогулка: связь с сервером и другие люди в зале */
     let online: Online | null = null;
     const others = createOthers(hall, prepare, () => invalidate(), (id) => startMeet(id, true));
+    const cheer = createCheer(hall.scene);
     let waved = -Infinity;
+    let together = false;
+    /** мне дарят или делают предложение: повернуться к этому человеку, если сам не занят */
+    let called: { to: number; since: number } | null = null;
     /** про какой стул уже сказали, что его не выносят */
     let toasted: unknown = null;
     const vacant = (id: string) => !["taken", "reserved"].includes(cb.current.statuses[id]) && !others.sitsOn(id);
@@ -446,21 +455,90 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       if (!w || w.chair || w.air || w.hug || heldChair()) return false;
       const near = others.nearest(w.at.x, w.at.z, w.feet, SHAKE_REACH);
       const spot = near === null ? null : others.where(near);
-      let [who, least] = [near as number | Janitor | null, spot ? Math.hypot(spot.x - w.at.x, spot.z - w.at.z) : SHAKE_REACH];
-      for (const j of locals) {
-        const p = j.where();
-        const d = p && Math.abs(p.feet - w.feet) < 0.5 ? Math.hypot(p.x - w.at.x, p.z - w.at.z) : Infinity;
-        if (d < least) [who, least] = [j, d];
-      }
+      const who: number | Janitor | null = localNear(w, spot ? Math.hypot(spot.x - w.at.x, spot.z - w.at.z) : SHAKE_REACH)?.who ?? near;
       if (who === null || (typeof who !== "number" && !who.salam())) return false;
       if (typeof who === "number") others.shake(who, performance.now());
       startMeet(who, true);
       return true;
     };
+    /** Двое встают лицом друг к другу: дарящий подходит, второй ждёт на месте */
+    const startDeal = (other: number | Janitor, of: Deal, role: "give" | "take") => {
+      const w = walker;
+      const them = placeOf(other);
+      if (!w || !them || w.chair) return;
+      const [dx, dz] = [w.at.x - them.x, w.at.z - them.z];
+      const far = Math.hypot(dx, dz) || 1;
+      const spot = role === "give" ? { x: them.x + (dx / far) * GIFT_GAP, z: them.z + (dz / far) * GIFT_GAP } : { x: w.at.x, z: w.at.z };
+      w.hug = { with: other, shake: false, clapped: false, yaw: Math.atan2(dx, dz), ...spot, at: performance.now(), deal: { of, role, passed: false } };
+      w.pray.on = false;
+      invalidate();
+    };
+    /** подарить тому, кто ближе: человеку на прогулке — с его согласия, жителю церкви — сразу */
+    const giveTo = (item: number) => {
+      const w = walker!;
+      if (w.chair) return setToast("Встаньте, чтобы подарить");
+      if (w.air || w.hug || heldChair()) return;
+      const take = () => void (item !== PROPOSE && cb.current.gave(item, true)); // достал то, что дарит
+      const [person, local] = [others.nearest(w.at.x, w.at.z, w.feet, HUG_REACH), localNear(w, HUG_REACH)];
+      const spot = person === null ? null : others.where(person);
+      if (person !== null && (!local || Math.hypot(spot!.x - w.at.x, spot!.z - w.at.z) <= local.d)) {
+        if (serverVersion < 5) return setToast("Подарки другим заработают после обновления сервера прогулки");
+        take();
+        online?.offer(person, item);
+      } else if (!local) setToast("Подойдите ближе к человеку");
+      else {
+        const now = performance.now();
+        const deal: Deal = { item, state: "ask", asked: now, at: now };
+        if (local.who.offered(deal)) {
+          take();
+          startDeal(local.who, deal, "give");
+        } else setToast("Сейчас руки заняты. Подождите немного");
+      }
+    };
+    /** что ответили; на общей прогулке — от сервера, у жителей церкви — сразу */
+    const onDeal = (from: number, to: number, of: Deal) => {
+      const me = online?.me;
+      const mine = from === me || to === me;
+      const [pal, role] = from === me ? [to, "give" as const] : [from, "take" as const];
+      if (of.state === "yes" && of.item === PROPOSE && !mine) celebrate(others.where(from), others.where(to));
+      if (!mine) return;
+      if (of.state === "ask") {
+        if (role === "give") return startDeal(pal, of, role);
+        setAsk({ from, name: online?.others.get(from)?.name || "Гость", item: of.item });
+        called = { to: from, since: performance.now() };
+        return;
+      }
+      if (role === "take") setAsk(null);
+      const g = walker?.hug;
+      if (g?.deal && g.with === pal) g.deal.of = of;
+      else if (of.state === "yes") startDeal(pal, of, role);
+      answered(of, role);
+    };
+    const answered = (of: Deal, role: "give" | "take") => {
+      if (of.state === "no") return role === "give" ? setToast(of.item === PROPOSE ? "Вам ответили «нет»" : "Подарок не взяли") : undefined;
+      haptic("success");
+      if (of.item !== PROPOSE) return;
+      play("bells");
+      setToast(role === "give" ? "Вам сказали «да»!" : "Вы сказали «да»!");
+      const g = walker?.hug;
+      if (g && walker) celebrate(placeOf(g.with), { ...walker.at, feet: walker.feet });
+    };
+    const celebrate = (a: { x: number; z: number; feet: number } | null, b: { x: number; z: number; feet: number } | null) => {
+      if (a && b && !reduced) cheer.at((a.x + b.x) / 2, a.feet + 0.2, (a.z + b.z) / 2, performance.now() + 500);
+    };
+    const localNear = (w: { at: Spot; feet: number }, reach: number) => {
+      let best: { who: Janitor; d: number } | null = null;
+      for (const who of locals) {
+        const p = who.where();
+        const d = p && Math.abs(p.feet - w.feet) < 0.5 ? Math.hypot(p.x - w.at.x, p.z - w.at.z) : Infinity;
+        if (d < (best?.d ?? reach)) best = { who, d };
+      }
+      return best;
+    };
     const meet = (who: number, kind: "ask" | "hug", target: number) => {
       const me = online?.me;
       if (kind === "ask") {
-        if (target === me) setAsk({ from: who, name: online?.others.get(who)?.name || "Гость" });
+        if (target === me) setAsk({ from: who, name: online?.others.get(who)?.name || "Гость", item: 0 });
       } else if (who === me || target === me) {
         setAsk(null);
         startMeet(who === me ? target : who, false);
@@ -584,6 +662,11 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         }
       }
       if (inp.yes !== null) online?.hug("yes", inp.yes);
+      if (inp.reply) {
+        if (inp.reply.yes && w.chair) w.chair.leaving = true; // сидел — встаёт
+        online?.answer(inp.reply.from, inp.reply.yes);
+      }
+      if (inp.gift !== null) giveTo(inp.gift);
       if (say !== null) {
         online?.say(say);
         if (say !== SALAM || !greet()) waved = performance.now();
@@ -637,7 +720,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         if (ray.intersectObject(hall.tithe.hit, false).length) cb.current.tithe();
       }
       if (gave && !w.chair) reachFor(hall.tithe.slot, () => hall.tithe.drop());
-      Object.assign(inp, { lookX: 0, lookY: 0, zoom: 1, act: false, jump: false, pray: false, kneel: false, hug: false, yes: null, lamp: null, door: false, slam: false, take: false, tap: null, say: null, gave: false });
+      Object.assign(inp, { lookX: 0, lookY: 0, zoom: 1, act: false, jump: false, pray: false, kneel: false, hug: false, yes: null, gift: null, reply: null, lamp: null, door: false, slam: false, take: false, tap: null, say: null, gave: false });
 
       const push = Math.hypot(inp.side, inp.ahead);
       const steady = !w.air && !w.chair;
@@ -678,9 +761,35 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       // объятие: подойти, повернуться друг к другу; шаг джойстиком или стул его прерывают
       const g = w.hug;
       const since = g ? performance.now() - g.at : 0;
-      if (g && (since > (g.shake ? SHAKE_MS : HUG_MS) || push > 0.2 || w.chair || jump)) {
+      if (!!g !== together) setMeeting((together = !!g));
+      const caller = called && others.where(called.to);
+      if (called && (!caller || g || w.chair || push > 0.2 || inp.lookX || performance.now() - called.since > 1600)) called = null;
+      else if (called && caller && performance.now() - called.since > 250) {
+        const ease = 1 - Math.exp(-dt * 5);
+        w.yaw += near(w.yaw, Math.atan2(w.at.x - caller.x, w.at.z - caller.z)) * ease;
+        w.pitch = damp(w.pitch, -0.3, 5, dt);
+      }
+      const d = g?.deal;
+      if (d) {
+        const now = performance.now();
+        if (d.of.state === "ask" && typeof g.with !== "number" && now - d.of.asked > (d.of.item === PROPOSE ? 3200 : 1700)) {
+          g.with.replies(d.of, now);
+          answered(d.of, "give");
+        }
+        // вещь перешла из рук в руки
+        if (d.of.state === "yes" && !d.passed && now - d.of.at > passMs(d.of.item)) {
+          d.passed = true;
+          haptic("tap");
+          cb.current.gave(giftBit(d.of.item), d.role === "take" || d.of.item === PROPOSE);
+        }
+      }
+      const lasts = !g ? 0 : d ? (d.of.state === "ask" ? ANSWER_MS : d.of.at - g.at + dealMs(d.of)) : g.shake ? SHAKE_MS : HUG_MS;
+      const quits = push > 0.2 || !!w.chair || jump;
+      if (g && (since > lasts || quits)) {
         w.hug = null;
         w.yaw = g.yaw;
+        if (d?.of.state === "ask" && typeof g.with === "number") online?.offer(g.with, 0); // не дождался или передумал
+        else if (d?.of.state === "yes" && d.of.item === PROPOSE && !quits && typeof g.with === "number") startMeet(g.with, false);
       } else if (g) {
         const [tx, tz] = [g.x - w.at.x, g.z - w.at.z];
         const far = Math.hypot(tx, tz);
@@ -697,9 +806,9 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
           haptic("tap");
         }
         const ease = 1 - Math.exp(-dt * 5);
-        w.yaw += near(w.yaw, g.yaw + (g.shake ? 1.05 : 1.25)) * ease;
-        w.pitch = damp(w.pitch, -0.12, 5, dt);
-        w.zoom = Math.max(w.zoom, 1.7);
+        w.yaw += near(w.yaw, g.yaw + (g.shake ? 1.05 : d?.role === "take" ? -1.2 : 1.2)) * ease;
+        w.pitch = damp(w.pitch, d ? -0.24 : -0.12, 5, dt);
+        w.zoom = Math.max(w.zoom, d ? 2.1 : 1.7);
       }
 
       // разгон и остановка мягкие, поэтому шаг не дёргает камеру; назад и пригнувшись не бегают
@@ -794,7 +903,9 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       const low = inp.low && !w.chair ? 1 : 0;
       w.low = Math.abs(low - w.low) < 0.005 ? low : damp(w.low, low, 14, dt);
       const tall = lerp(lerp(WALK.eye, WALK.low, w.low), WALK.seated, sit);
-      const kneel = THREE.MathUtils.smoothstep(p.kneel, 0, 1);
+      const mate = w.hug?.deal ? placeOf(w.hug.with) : null;
+      const gift = w.hug?.deal && mate ? dealPose(w.hug.deal.of, w.hug.deal.role, performance.now(), { ...w.at, feet: w.feet }, w.body, mate) : null;
+      const kneel = Math.max(THREE.MathUtils.smoothstep(p.kneel, 0, 1), gift?.kneel ?? 0);
       const eye = w.feet + tall - w.dip * 0.16 - kneel * 0.46;
 
       const cosP = Math.cos(w.pitch);
@@ -853,7 +964,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       const press = w.press ? THREE.MathUtils.smoothstep(w.press.k, 0, 1) : 0;
       const spot = avatar && w.press ? avatar.root.worldToLocal(w.press.at.clone()) : undefined;
       const met = w.hug ? performance.now() - w.hug.at : -1;
-      const hug = w.hug && !w.hug.shake ? hugAt(met) : 0;
+      const hug = w.hug && !w.hug.shake && !w.hug.deal ? hugAt(met) : 0;
       const pal = w.hug?.shake ? placeOf(w.hug.with) : null;
       const clasp = shakeAt(pal ? met : -1);
       const points = pal && clasp.k ? shakePoints({ ...here, feet: w.feet }, w.body, pal, clasp.y) : null;
@@ -862,12 +973,12 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         const off = Math.hypot(load.x - here.x, load.z - here.z) - load.d / 2;
         for (const s of ["L", "R"] as const) carried[s].set((s === "L" ? -1 : 1) * (load.w / 2 - 0.03), 0.66 + LIFT, -Math.max(0.2, off));
       }
-      avatar?.pose(w.way, w.pace, reduced ? 0 : performance.now() / 1000, { sit, low: crouched * (1 - air), air, hold, grasp: load ? carried : undefined, shake: points ? { ...clasp, ...points, k: clasp.k * points.near, pat: clasp.pat * points.near } : undefined, pray: prayer, wave, press, reach: spot, kneel, hug, dir: headed(here.x, here.z, w.body), ground: level && w.feet === floor ? undefined : under(floorAt, here, w.body, w.feet) });
-      online?.send({ x: here.x, z: here.z, feet: w.feet, yaw: w.body, sit, low: crouched, pray: prayer, hold, kneel, air: w.air, seat: w.chair ? SEATS.findIndex((s) => s.id === w.chair!.seat.id) : -1, out });
+      avatar?.pose(w.way, w.pace, reduced ? 0 : performance.now() / 1000, { sit, low: crouched * (1 - air), air, hold, grasp: load ? carried : undefined, shake: points ? { ...clasp, ...points, k: clasp.k * points.near, pat: clasp.pat * points.near } : undefined, pray: prayer, wave, press, reach: spot, kneel, hug, dir: headed(here.x, here.z, w.body), ground: level && w.feet === floor ? undefined : under(floorAt, here, w.body, w.feet), ...(gift && { ...gift, kneel }) });
+      online?.send({ x: here.x, z: here.z, feet: w.feet, yaw: w.body, sit, low: crouched, pray: prayer, hold, kneel: gift ? 0 : kneel, air: w.air, seat: w.chair ? SEATS.findIndex((s) => s.id === w.chair!.seat.id) : -1, out });
       offerDesk(!!w.chair && deskChair(w.chair.seat) && w.chair.k === 1 && !w.chair.leaving);
-      offer(w.chair ? (w.chair.leaving ? null : "stand") : load ? "put" : seatNear ? (seatNear.tip ? "lift" : seatNear.loose && !pinned(seatNear.id) ? "sit" : "bench") : null);
+      offer(w.hug ? null : w.chair ? (w.chair.leaving ? null : "stand") : load ? "put" : seatNear ? (seatNear.tip ? "lift" : seatNear.loose && !pinned(seatNear.id) ? "sit" : "bench") : null);
       return (
-        push > 0 || turned || !!(w.spin.x || w.spin.y) || act || w.quake > 0 || inp.take || !!w.press || !!w.slip || !!w.hug || (p.on && p.knees ? p.kneel < 1 : p.kneel > 0) || greeting < 1700 || glancing || (p.on ? p.k < 1 : p.k > 0) || lamp !== null || !!tap || w.pace > 0.02 || w.air || w.dip > 0 || w.feet !== floor || w.low !== low ||
+        push > 0 || turned || !!(w.spin.x || w.spin.y) || act || w.quake > 0 || inp.take || !!w.press || !!w.slip || !!w.hug || !!called || (p.on && p.knees ? p.kneel < 1 : p.kneel > 0) || greeting < 1700 || glancing || (p.on ? p.k < 1 : p.k > 0) || lamp !== null || !!tap || w.pace > 0.02 || w.air || w.dip > 0 || w.feet !== floor || w.low !== low ||
         Math.abs(w.boom - reach) > 0.004 || camera.fov !== wide || (!!w.chair && (w.chair.leaving || w.chair.k < 1)) || (!reduced && !!(wearRef.current & GEAR.sparkler))
       );
     };
@@ -1062,6 +1173,8 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
           },
           onServer: (v) => setServer((serverVersion = v)),
           onAct: meet,
+          onDeal,
+          onGift: (receipt) => cb.current.claim(receipt),
           onHear: (name, text) => cb.current.hear(name, text),
           onLamps: (on) => hall.switches.set(on),
           onChange: () => invalidate(),
@@ -1104,6 +1217,8 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         seated = null;
         if (walker?.chair) hall.pullChair(walker.chair.seat.id, 0);
         walker = null;
+        called = null;
+        setMeeting((together = false));
         offer(null);
         offerLights(null);
         offerDoor(null);
@@ -1213,6 +1328,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       window.removeEventListener("pointerup", waken, true);
       window.removeEventListener("keydown", waken, true);
       locals.forEach((who) => who.dispose());
+      cheer.dispose();
       watch?.dispose();
       clearTimeout(rare);
       resetWalk();
@@ -1279,10 +1395,12 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
     if (id === "pray") input((i) => (i.pray = true));
     else if (id === "kneel") input((i) => (i.kneel = true));
     else if (id === "hug") input((i) => (i.hug = true));
+    else if (id === "propose") input((i) => (i.gift = PROPOSE));
+    else if (id.startsWith("give-")) input((i) => (i.gift = ITEMS.find((x) => `give-${x.id}` === id)!.bit));
     else if (id === "salam") {
       if (together) hear("", PHRASES[SALAM], true);
       input((i) => (i.say = SALAM));
-    } else void shop.tap(id);
+    } else void shop.tap(id as ItemId);
   };
 
   return (
@@ -1306,7 +1424,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
           praying={praying}
           onActions={() => setOpened("actions")}
           together={together}
-          aim={ownEyes && chairAct !== "stand" && !praying}
+          aim={ownEyes && !meeting && chairAct !== "stand" && !praying}
           chatting={opened === "chat"}
           onChat={(open) => setOpened(open ? "chat" : null)}
           tithe={atBox}
@@ -1330,7 +1448,20 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       {walking && opened === "actions" && (
         <ActionWheel owned={shop.owned} wear={shop.wear} praying={praying} kneeling={kneeling} onClose={() => setOpened(null)} onPick={act} />
       )}
-      {walking && ask && <HugAsk name={ask.name} onNo={() => setAsk(null)} onYes={() => { setAsk(null); input((i) => (i.yes = ask.from)); }} />}
+      {walking && ask && (
+        <Ask
+          name={ask.name}
+          item={ask.item}
+          onNo={() => {
+            setAsk(null);
+            if (ask.item) input((i) => (i.reply = { from: ask.from, yes: false }));
+          }}
+          onYes={() => {
+            setAsk(null);
+            input((i) => (ask.item ? (i.reply = { from: ask.from, yes: true }) : (i.yes = ask.from)));
+          }}
+        />
+      )}
       {walking && toast && (
         <p role="status" className="fade pointer-events-none fixed inset-x-6 top-[calc(var(--safe-top)+120px)] z-30 mx-auto w-fit rounded-2xl bg-night/85 px-4 py-2 text-center text-[14px] leading-snug text-ivory">
           {toast}

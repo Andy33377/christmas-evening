@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { GEAR } from "@/lib/shop/items";
+import type { Box } from "./gift";
 import { dimmable } from "./lamps";
 
 /**
@@ -11,6 +12,8 @@ export type RingSpot = { at: number[][]; r: number };
 export type Gear = {
   readonly mask: number;
   wear(mask: number): void;
+  /** коробочка с кольцом в руке; undefined — убрать */
+  box(now: Box | undefined): void;
   /** издалека кольца не видно: его и не рисуем */
   detailed(yes: boolean): void;
   /** после позы скелета: куда смотрят кольцо и руки. busy — руки заняты молитвой или объятием */
@@ -59,6 +62,32 @@ const bouquet = once(() => {
   for (let i = 0; i < 6; i++) details.push([leaf, 0x3f6a3a, [Math.cos(i * 1.05) * 0.058, 0.11, Math.sin(i * 1.05) * 0.058], [0.9, Math.PI / 2 - i * 1.05]]);
   return new THREE.Mesh(glue(details), solid(0xffffff, { vertexColors: true, side: THREE.DoubleSide }));
 });
+
+/** Коробочка для кольца: бархат, светлая подушечка, крышка на петле сзади. Начало координат — дно */
+const velvet = once(() => solid(0x5a1524, { roughness: 0.95 }));
+const satin = once(() => solid(0xf3ead9, { roughness: 0.6 }));
+const jewel = once(() => {
+  const half = new THREE.BoxGeometry(0.056, 0.026, 0.056).translate(0, 0.013, 0);
+  const pad = new THREE.BoxGeometry(0.046, 0.004, 0.046).translate(0, 0.026, 0);
+  const band = new THREE.TorusGeometry(0.0105, 0.0016, 8, 28).translate(0, 0.034, 0);
+  return { half, pad, band };
+});
+function ringBox() {
+  const { half, pad, band } = jewel();
+  const root = new THREE.Group();
+  const lid = new THREE.Group();
+  // крышка откидывается к тому, кто дарит: кольцо видно второму
+  lid.position.set(0, 0.027, 0.028);
+  const top = new THREE.Mesh(half, velvet());
+  top.position.set(0, 0, -0.028);
+  const lining = new THREE.Mesh(pad, satin());
+  lining.position.set(0, -0.026, -0.028);
+  lid.add(top, lining);
+  const ring = new THREE.Mesh(band, gold());
+  root.add(new THREE.Mesh(half, velvet()), new THREE.Mesh(pad, satin()), ring, lid);
+  root.scale.setScalar(1.25); // чуть крупнее настоящей, чтобы кольцо было видно с телефона
+  return { root, lid, ring };
+}
 
 /** Искры бенгальского огня: каждая летит от кончика палочки и гаснет; место считается от времени */
 const spark = once(() => {
@@ -111,11 +140,12 @@ function sparkler() {
 }
 
 /** Все вещи разом: по ним материалы готовятся заранее, чтобы первая увиденная вещь не подвесила кадр */
-export const gearSample = () => new THREE.Group().add(bouquet().clone(), sparkler(), new THREE.Mesh(new THREE.TorusGeometry(0.01, 0.001, 8, 24), gold()));
+export const gearSample = () => new THREE.Group().add(bouquet().clone(), sparkler(), ringBox().root, new THREE.Mesh(new THREE.TorusGeometry(0.01, 0.001, 8, 24), gold()));
 
 /** где вещь лежит в правой ладони, от запястья, м; у левой x зеркальный. Букет толще палочки, поэтому дальше от ладони */
 const STICK = new THREE.Vector3(-0.026, -0.085, 0.004);
 const STEMS = new THREE.Vector3(0.034, -0.085, 0.004);
+const CASE = new THREE.Vector3(0, -0.1, 0);
 const UP = new THREE.Vector3(0, 0, 1);
 
 export function createGear(root: THREE.Object3D, bone: Record<string, THREE.Object3D>, spot: RingSpot | undefined): Gear {
@@ -124,6 +154,8 @@ export function createGear(root: THREE.Object3D, bone: Record<string, THREE.Obje
   let close = true;
   let flowers: THREE.Object3D | null = null;
   let fire: THREE.Object3D | null = null;
+  let shown: ReturnType<typeof ringBox> | null = null;
+  let holds: Box | undefined;
   const dir = new THREE.Vector3();
   const place = (thing: THREE.Object3D, wrist: THREE.Object3D, palm: THREE.Vector3) => {
     wrist.updateWorldMatrix(true, false);
@@ -156,6 +188,11 @@ export function createGear(root: THREE.Object3D, bone: Record<string, THREE.Obje
         ring = null;
       }
     },
+    box(now) {
+      holds = now;
+      if (now && !shown) root.add((shown = ringBox()).root);
+      if (shown) shown.root.visible = !!now;
+    },
     detailed(yes) {
       close = yes;
       if (ring) ring.visible = yes;
@@ -167,6 +204,12 @@ export function createGear(root: THREE.Object3D, bone: Record<string, THREE.Obje
         const mix = (i: number) => base[i] + (shut[i] - base[i]) * palm + (pointing[i] - base[i]) * point + (holding[i] - base[i]) * grip;
         ring.position.set(mix(0), mix(1), mix(2));
         ring.quaternion.setFromUnitVectors(UP, dir.set(mix(3), mix(4), mix(5)).normalize());
+      }
+      if (shown && holds) {
+        place(shown.root, holds.hand === "L" ? bone.wristL : bone.wristR, CASE);
+        shown.root.position.y += 0.012;
+        shown.lid.rotation.x = holds.open * 1.75;
+        shown.ring.visible = holds.ring;
       }
       const free = busy < 0.3;
       if (flowers) {

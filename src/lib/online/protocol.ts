@@ -4,8 +4,10 @@ import { GOLD, HEROES, type Hero } from "@/lib/heroes";
  * Общая прогулка: что телефон и сервер (server/online/relay.mjs) пишут друг другу. Все числа целые, чтобы сообщения были короткими.
  * Телефон: ["t", пропуск, персонаж] — войти; ["s", состояние]; ["h", персонаж]; ["p", номер фразы]; ["m", текст]; ["l", ряд светильников, 1 или 0];
  * ["w", маска надетых вещей]; ["a", "ask", кого] — предложить обняться, ["a", "yes", кто звал] — согласиться.
- * Сервер: {hi, v, all} — кто уже в зале и что умеет сервер (v ≥ 2 — чат, 3 — жёлтый свитер «g» по пропуску, 4 — общий свет, вещи, объятия, персонажи c–f); {in}, {out} — вошёл, вышел;
- * {s: [[id, …состояние], …]}; {h}, {p}, {m}, {w} — [id, что]; {l} — какие ряды светильников горят; {a: [кто, "ask" | "hug", с кем]}.
+ * ["o", кому, что] — подарить вещь (1, 2, 4) или сделать предложение (8), 0 — передумал; ["r", от кого, 1 или 0] — принять или нет.
+ * Сервер: {hi, v, all} — кто уже в зале и что умеет сервер (v ≥ 2 — чат, 3 — жёлтый свитер «g» по пропуску, 4 — общий свет, вещи, объятия, персонажи c–f, 5 — подарки); {in}, {out} — вошёл, вышел;
+ * {s: [[id, …состояние], …]}; {h}, {p}, {m}, {w} — [id, что]; {l} — какие ряды светильников горят; {a: [кто, "ask" | "hug", с кем]};
+ * {o: [кто, кому, что, 1 — дарит, 2 — принято, 0 — нет]}; {g} — расписка о подарке, её телефон относит на сайт.
  */
 /** Самое длинное сообщение чата и пауза между своими сообщениями; сервер проверяет сам */
 export const CHAT = { max: 200, pauseMs: 1500 } as const;
@@ -40,7 +42,7 @@ export const unpack = ([at, x, z, feet, yaw, body, seat, out]: number[]): { at: 
 };
 
 export type Card = [id: number, hero: Hero, name: string, state: number[] | null, wear?: number];
-export type FromRelay = { hi?: number; v?: number; all?: Card[]; in?: Card; out?: number; s?: number[][]; h?: [number, Hero]; p?: [number, number]; m?: [number, string]; l?: number[]; w?: [number, number]; a?: [number, "ask" | "hug", number] };
+export type FromRelay = { hi?: number; v?: number; all?: Card[]; in?: Card; out?: number; s?: number[][]; h?: [number, Hero]; p?: [number, number]; m?: [number, string]; l?: number[]; w?: [number, number]; a?: [number, "ask" | "hug", number]; o?: [number, number, number, 0 | 1 | 2]; g?: string };
 /** Старый сервер знает только двоих персонажей: входим под похожим, новый называем после */
 export const BASE_HERO: Record<Hero, "a" | "b"> = { a: "a", b: "b", c: "a", d: "b", e: "a", f: "b", g: "a" };
 export const isHero = (v: unknown): v is Hero => HEROES.includes(v as (typeof HEROES)[number]) || v === GOLD;

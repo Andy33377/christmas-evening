@@ -5,4 +5,8 @@ export const ITEMS = [
   { id: "sparkler", bit: 4, title: "Бенгальский огонь", short: "Огонёк", stars: 10, about: "Искрится в правой руке" },
 ] as const;
 export type ItemId = (typeof ITEMS)[number]["id"];
+/** Предложение: дарят кольцо, но встав на колено. Номер в сообщениях прогулки, вещи с ним нет */
+export const PROPOSE = 8;
+/** какая вещь переходит из рук в руки */
+export const giftBit = (item: number) => (item === PROPOSE ? 1 : item);
 export const GEAR = { ring: 1, bouquet: 2, sparkler: 4 } as const;
