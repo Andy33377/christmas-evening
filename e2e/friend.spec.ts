@@ -172,7 +172,7 @@ test("по залу можно пройтись и вернуться", async ({
   const canvas = phase(page).locator("canvas");
   // коридор загружается только на прогулке
   const corridor = page.waitForResponse((r) => r.url().includes("/models/corridor.glb") && r.ok());
-  await page.getByRole("button", { name: "Пройтись" }).click();
+  await page.getByRole("button", { name: "Войти в зал" }).click();
   await expect(page.getByRole("application", { name: "Прогулка по залу" })).toBeVisible();
   // совет перевернуть телефон — только на телефоне, который держат вертикально
   if (isMobile) await expect(page.getByText("Переверните телефон")).toBeVisible();
@@ -314,7 +314,7 @@ test("общая прогулка: двое видят друг друга, ча
     const page = await (await browser.newContext({ baseURL: E2E.baseURL, viewport: { width: 390, height: 664 }, reducedMotion: "reduce" })).newPage();
     await openSeating(page, id, { mode: "3d" });
     await expect(page.locator("[data-phase=ready]")).toBeVisible({ timeout: 40_000 });
-    await page.getByRole("button", { name: "Пройтись" }).click();
+    await page.getByRole("button", { name: "Войти в зал" }).click();
     return page;
   };
   const anna = await enter(301);
@@ -388,7 +388,7 @@ test("организатор гуляет в жёлтом свитере, ост
   await openSeating(page, 301, { mode: "3d", username: "Gold_Tester" });
   await expect(phase(page)).toHaveAttribute("data-phase", "ready", { timeout: 20_000 });
   const own = page.waitForResponse((r) => r.url().includes("/models/person_a.glb") && r.ok());
-  await page.getByRole("button", { name: "Пройтись" }).click();
+  await page.getByRole("button", { name: "Войти в зал" }).click();
   await own;
   // другой человек в прогулке видит жёлтый свитер организатора
   const guest = await browser.newPage();
@@ -401,7 +401,7 @@ test("организатор гуляет в жёлтом свитере, ост
   );
   await openSeating(guest, 302, { mode: "3d" });
   await expect(phase(guest)).toHaveAttribute("data-phase", "ready", { timeout: 20_000 });
-  await guest.getByRole("button", { name: "Пройтись" }).click();
+  await guest.getByRole("button", { name: "Войти в зал" }).click();
   await expect.poll(async () => (await seen).includes('"g"'), { timeout: 20_000 }).toBe(true);
   await guest.close();
   const eyes = page.getByRole("button", { name: "Смотреть своими глазами" });

@@ -291,7 +291,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
             ) : (
               <>
               <WalkButton
-                className="pointer-events-auto absolute bottom-3 left-4 right-19 max-w-sm short:max-w-50 group-has-data-[phase=intro]:invisible group-has-data-[phase=loading]:invisible"
+                className="pointer-events-auto absolute bottom-3 left-4 group-has-data-[phase=intro]:invisible group-has-data-[phase=loading]:invisible"
                 onClick={() => {
                   haptic("tap");
                   setWalking(true);
