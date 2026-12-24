@@ -165,7 +165,7 @@ test("вступление не перескакивает, если телеф�
 });
 
 test("по залу можно пройтись и вернуться", async ({ page, isMobile }) => {
-  test.setTimeout(90_000); // без видеокарты кадр прогулки рисуется до половины секунды
+  test.setTimeout(180_000); // без видеокарты кадр прогулки рисуется до половины секунды, весь путь занимает около двух минут
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openSeating(page, 301, { mode: "3d" });
   await expect(phase(page)).toHaveAttribute("data-phase", "ready", { timeout: 20_000 });

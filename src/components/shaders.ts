@@ -46,6 +46,7 @@ vec2 px = vMapUv * vec2(2048., 1024.);
 bool skin = ${SKIN};
 bool locks = ${inTile(1664, 0, 384, 704)};
 bool eyes = ${inTile(1536, 704, 192, 192)};
+if (skin) diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.3, .59, .11))), diffuseColor.rgb, .86) * 1.1; // под лампами кожа не должна рыжеть
 roughnessFactor = eyes ? .3 : skin ? .62 : ${inTile(1280, 704, 256, 320)} ? .42 : .92;`,
       )
       .replace(

@@ -22,7 +22,7 @@ from mathutils import Matrix, Vector, geometry
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kit import *  # noqa: E402,F403
 
-WHITE[:] = 0.99, 1.03, 1.16  # отсвет пола желтит потолок и стены, на фотографиях зала они почти нейтральные
+WHITE[:] = 1.0, 1.06, 1.24  # отсвет пола желтит потолок и стены, на фотографиях зала они почти нейтральные
 
 OUT = os.path.join(ROOT, "assets", "venue")
 NO_PICTURES = "--model" in sys.argv  # только модель, без картинок
@@ -1236,7 +1236,7 @@ chair.hide_render = True
 
 
 for x, z in panels:
-    light("AREA", "panel_light", P(x, H - 0.04, z), 26, 0xfff6ea, P(x, 0, z), size=0.6)
+    light("AREA", "panel_light", P(x, H - 0.04, z), 33, 0xfffcf6, P(x, 0, z), size=0.6)
 for s in (-1, 1):
     light("SPOT", "stage_spot", P(cx + s * 2.2, H - 0.75, front + 2.4), 330, 0xffdcab, P(cx, sh + 1.0, cz), spot_size=1.0, spot_blend=0.9, shadow_soft_size=0.2)
 for i in range(7):  # общий свет нитей огоньков
@@ -1244,7 +1244,7 @@ for i in range(7):  # общий свет нитей огоньков
 for i in range(3):
     light("POINT", "canopy_glow", P(cx + (i - 1) * 2.3, H - 0.42, back + 1.6), 15, 0xffc27a, shadow_soft_size=0.3)
 # рассеиватели панелей выступают из потолка и светят на него сбоку: без этого он был бы цвета пола
-light("AREA", "ceiling_fill", P(0, 1.7, 0), 120, 0xfffaf4, P(0, H, 0), size=13)
+light("AREA", "ceiling_fill", P(0, 1.7, 0), 235, 0xf1f5ff, P(0, H, 0), size=13)
 for x, z in room_lights:  # тёплый свет внутри комнаты
     light("AREA", "room_light", P(x, H - 0.05, z), 40, 0xffd9a8, P(x, 0, z), size=0.7)
 for i, f in enumerate(flames):
