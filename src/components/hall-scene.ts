@@ -15,6 +15,7 @@ import { createHaze } from "./shaders";
 import { createGlazing, type Glazing } from "./venue-windows";
 import type { Corridor } from "./venue-corridor";
 import { chairMatrix } from "./loose-chair";
+import { createReflections } from "./room-gloss";
 import { roomLights } from "./room-light";
 import { dressHall, type Extra, type Fittings, type PartModel } from "./venue-rooms";
 import { createYardSky } from "./venue-yard";
@@ -428,6 +429,8 @@ export type HallScene = {
   tithe: TitheBox;
   /** выключатели у операторской */
   switches: Switches;
+  /** отражения в комнатах, шаг съёмки; at — где человек. true — нужен ещё кадр */
+  shine: (renderer: THREE.WebGLRenderer, at: THREE.Vector3, ms: number) => boolean;
   dispose: () => void;
 };
 
@@ -631,6 +634,7 @@ export function createHallScene(): HallScene {
   let swinging = false;
   const leans = new Map<Loose, number>();
   let corridor: Corridor | null = null;
+  const gloss = createReflections();
   const switches = createSwitches();
   const tithe = createTitheBox();
   const exits = createExitSigns();
@@ -704,8 +708,22 @@ export function createHallScene(): HallScene {
       scene.add(root);
     },
     useExtra: (x) => void (models && dressHall(models.root, models.tiles, x, dimmable)),
+    shine: (renderer, at, ms) =>
+      gloss.step(renderer, scene, at, ms, (room) => {
+        const root = parts.get(room.part)?.root;
+        if (!root || room.part === "hall") return null;
+        const shown = scene.children.map((o) => o.visible);
+        for (const o of scene.children) o.visible = (o as THREE.Light).isLight || o === root;
+        const mirror = corridor?.mirror.visible;
+        if (corridor) corridor.mirror.visible = false;
+        return () => {
+          scene.children.forEach((o, i) => (o.visible = shown[i]));
+          if (corridor) corridor.mirror.visible = !!mirror;
+        };
+      }),
     stepRooms(ms) {
       let moving = roomLights.step(ms);
+      if (moving) gloss.refresh();
       swinging = false;
       for (const { fit } of parts.values()) if (fit.step(ms, shifted)) moving = swinging = true;
       // стулья зала рисуются все вместе с остальными, поэтому двигаются отдельно
@@ -827,6 +845,7 @@ export function createHallScene(): HallScene {
     tithe,
     dispose() {
       tithe.dispose();
+      gloss.dispose();
       switches.reset();
       roomLights.reset();
       hitMat.dispose();

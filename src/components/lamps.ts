@@ -1,3 +1,4 @@
+import { graded } from "./grade";
 import * as THREE from "three";
 import { HALL, ROOMS, STAGE, TABLES } from "@/lib/hall-layout";
 import { CORRIDOR, LAMPS, SWITCHES, toWorld, VENUE } from "@/lib/venue";
@@ -92,6 +93,7 @@ export function dimmable<M extends THREE.Material>(m: M): M {
   const before = m.onBeforeCompile;
   const key = Object.hasOwn(m, "customProgramCacheKey") ? m.customProgramCacheKey() : "plain";
   const flat = m instanceof THREE.MeshBasicMaterial;
+  graded(m);
   m.customProgramCacheKey = () => `${key}+lamps`;
   m.onBeforeCompile = (sh, renderer) => {
     before.call(m, sh, renderer);

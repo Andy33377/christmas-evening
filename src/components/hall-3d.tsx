@@ -284,6 +284,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       const view = shot ?? camera;
       if (shot) hall.follow(shot, shot.getWorldDirection(aside).add(shot.position));
       else hall.follow(camera, controls.target, here);
+      if (walker && !shot && hall.shine(renderer, aside.copy(camera.position), step || 16)) more = true;
       if (online && others.step(online, now, view)) more = true;
       if (walker && janitor) {
         const since = janitorAt ? (now - janitorAt) / 1000 : 0;

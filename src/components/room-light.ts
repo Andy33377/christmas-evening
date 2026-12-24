@@ -1,7 +1,9 @@
 import type * as THREE from "three";
 import { HALL } from "@/lib/hall-layout";
 import { LIGHTS, PLACES, type Part } from "@/lib/rooms";
+import { graded } from "./grade";
 import { lampUniforms } from "./lamps";
+import { glossy } from "./room-gloss";
 
 /**
  * Свет в комнатах. Он запечён при включённых лампах, поэтому шейдер находит комнату, в которой лежит точка,
@@ -63,6 +65,7 @@ vec3 roomLight(vec3 p) {
 export function roomLit<M extends THREE.Material>(m: M, part: Part): M {
   const before = m.onBeforeCompile;
   const key = Object.hasOwn(m, "customProgramCacheKey") ? m.customProgramCacheKey() : "plain";
+  graded(m);
   m.customProgramCacheKey = () => `${key}+${part}`;
   m.onBeforeCompile = (sh, renderer) => {
     before.call(m, sh, renderer);
@@ -79,6 +82,7 @@ litAt = (modelMatrix * litPoint).xyz;`,
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>\nvarying vec3 litAt;${fn(PLACES.filter((r) => r.part === part))}`)
       .replace("#include <color_fragment>", "#include <color_fragment>\n{\nvec3 ln = normalize(cross(dFdx(litAt), dFdy(litAt)));\ndiffuseColor.rgb *= roomLight(litAt + (dot(ln, cameraPosition - litAt) < 0. ? -ln : ln) * .12);\n}");
+    glossy(sh, key, "litAt");
   };
   return m;
 }
@@ -88,6 +92,7 @@ const [W, D] = [HALL.width / 200, HALL.height / 200];
 export function roomTinted<M extends THREE.Material>(m: M): M {
   const before = m.onBeforeCompile;
   const key = Object.hasOwn(m, "customProgramCacheKey") ? m.customProgramCacheKey() : "plain";
+  graded(m);
   m.customProgramCacheKey = () => `${key}+rooms`;
   m.onBeforeCompile = (sh, renderer) => {
     before.call(m, sh, renderer);
