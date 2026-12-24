@@ -540,7 +540,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         online?.say(say);
         waved = performance.now();
       }
-      const reachable = !w.chair && atSwitches(w.at, w.yaw);
+      const reachable = !w.chair && atSwitches(w.at, w.yaw, w.feet);
       const seatNear = !w.chair && !w.air ? chairAhead(w.at, w.yaw, vacant, w.feet) : null;
       const idle = !w.chair && !w.air && !w.press;
       const plate = idle && !reachable ? switchAhead(w.at, w.yaw, w.feet) : null;
@@ -571,7 +571,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         const touched = hit && hit.distance < DOOR_TAP + w.boom && doors.find((d) => d.mesh === hit.object);
         if (touched) swing(touched.key, leaf?.key === touched.key ? leaf.handle : hit.point);
       }
-      const boxAhead = !w.chair && atTithe(w.at, w.yaw);
+      const boxAhead = !w.chair && atTithe(w.at, w.yaw, w.feet);
       offerTithe(boxAhead);
       if (boxAhead && tap) {
         aimAt(tap);

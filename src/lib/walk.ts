@@ -1,5 +1,5 @@
 import { HALL, PILLARS, SEATS, SIZES, STAGE, TABLES } from "./hall-layout";
-import { PARTS, PLACES, PLANS, type Box, type Part, type Room } from "./rooms";
+import { PARTS, PLACES, PLANS, type Box, type Link, type Part, type Room } from "./rooms";
 import { chairYaw, CORRIDOR, SWITCHES, TITHE, toWorld, VENUE } from "./venue";
 
 /**
@@ -82,6 +82,30 @@ const BLOCKS: Block[] = [
   ).map(([x, z, w, d]) => block(x, z, w, d, 0, 0, "corridor")),
   ...PARTS.flatMap((part) => PLANS[part].blocks.map((b) => block(b.x, b.z, b.w, b.d, b.deg, b.y, part, !!b.tall))),
 ];
+
+/** Видно ли с этой точки проём: идёт ли к нему хоть одна прямая по комнатам, не через стену. Ответ помнится для каждой четверти метра */
+const sights = new Map<string, boolean>();
+export function inSight(eye: Spot & { y: number }, l: Link): boolean {
+  if (Math.hypot(eye.x - l.x, eye.z - l.z) < 1.5) return true;
+  const [x, y, z] = [eye.x, eye.y, eye.z].map((v) => Math.round(v * 4) / 4);
+  const key = `${x},${y},${z},${l.x},${l.z}`;
+  let yes = sights.get(key);
+  if (yes === undefined) {
+    const across = Math.abs(l.z - 7.65) < 0.3 || Math.abs(l.z + 7.65) < 0.01 || l.parts.includes("cellar"); // проём в стене вдоль x
+    yes = [-0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6].some((k) => {
+      const to = { x: l.x + (across ? k : 0), z: l.z + (across ? 0 : k) };
+      const n = Math.ceil(Math.hypot(to.x - x, to.z - z) / 0.1);
+      for (let i = 0; i <= n; i++) {
+        const [px, py, pz] = [x + ((to.x - x) * i) / n, y + ((l.y - y) * i) / n, z + ((to.z - z) * i) / n];
+        if (!ZONES.some((q) => py > Math.min(q.y0, q.y1) - 0.3 && py < q.c + 0.3 && inBox(q, { x: px, z: pz }, -0.14))) return false;
+      }
+      return true;
+    });
+    if (sights.size > 4000) sights.clear();
+    sights.set(key, yes);
+  }
+  return yes;
+}
 
 /** Препятствия по клеткам в метр: рядом с человеком их единицы, а во всей церкви — сотни */
 const cell = (x: number, z: number) => Math.floor(x) * 1000 + Math.floor(z);
@@ -338,7 +362,8 @@ export const turn = (view: { yaw: number; pitch: number }, dx: number, dy: numbe
   pitch: Math.min(limit, Math.max(-limit, view.pitch - dy * TURN)),
 });
 
-const facing = (thing: Spot, reach: number, least = 0.6) => (at: Spot, yaw: number): boolean => {
+const facing = (thing: Spot, reach: number, least = 0.6) => (at: Spot, yaw: number, feet = 0): boolean => {
+  if (Math.abs(feet) > 0.6) return false; // под залом другой этаж
   const [dx, dz] = [thing.x - at.x, thing.z - at.z];
   const d = Math.hypot(dx, dz);
   return d < reach && (-dx * Math.sin(yaw) - dz * Math.cos(yaw)) / d > least;

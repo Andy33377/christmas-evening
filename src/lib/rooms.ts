@@ -19,7 +19,7 @@ export type PlanDoor = { id: string; x: number; y: number; z: number; w: number;
 export type PlanSwitch = { x: number; y: number; z: number; yaw: number; rooms: string[] };
 /** yaw 0 — сиденьем к +z */
 export type PlanChair = { kind: string; x: number; y: number; z: number; yaw: number; w: number; d: number };
-export type PlanRoom = Box & { name: string; y: number; h: number; sees: string[] };
+export type PlanRoom = Box & { name: string; y: number; h: number };
 export type Plan = {
   zones: PlanZone[];
   floors: (Box & { y: number })[];
@@ -55,8 +55,6 @@ export const LINKS: Link[] = [
   { parts: ["ground", "cellar"], x: 7, y: -1.6, z: 9.9, r: 2.4 },
   { parts: ["cellar", "classes"], x: 0.8, y: -1.7, z: 7.9, r: 1.3 },
 ];
-/** Что видно из главного зала */
-export const NAVE_SEES: Part[] = ["corridor", "ground", "annex"];
 
 /**
  * В каком порядке приходят модели. Часть открывается, когда готово всё, что из неё видно: сначала дальние комнаты, потом

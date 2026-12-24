@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { SEATS, TABLES } from "@/lib/hall-layout";
 import { CORRIDOR, NURSERY, LAMPS, SWITCHES, TITHE, toWorld } from "@/lib/venue";
-import { PARTS, PLACES } from "@/lib/rooms";
-import { astray, atSwitches, atTithe, ceilingAt, chairAhead, clearance, DESK, doorAhead, doorOpen, DOORS, escape, floorAt, free, isOpen, LOOSE, looseChair, move, openPart, partAt, pinChairs, resetWalk, roomAt, setDoor, sitting, switchAhead, turn, WALK, WALK_START, type Spot } from "@/lib/walk";
+import { LINKS, PARTS, PLACES } from "@/lib/rooms";
+import { astray, atSwitches, atTithe, ceilingAt, chairAhead, clearance, DESK, doorAhead, doorOpen, DOORS, escape, floorAt, free, inSight, isOpen, LOOSE, looseChair, move, openPart, partAt, pinChairs, resetWalk, roomAt, setDoor, sitting, switchAhead, turn, WALK, WALK_START, type Spot } from "@/lib/walk";
 
 const STEP = 0.1;
 type Place = Spot & { feet: number };
@@ -256,5 +256,19 @@ describe("прогулка по залу", () => {
     expect(partAt(c, low.y)).toBe("cellar");
     expect(roomAt(c, low.y)?.name).toBe(low.name);
     expect(ceilingAt(c, low.y)).toBeLessThan(0);
+  });
+});
+
+describe("что видно через проёмы", () => {
+  const link = (a: string, b: string) => LINKS.find((l) => l.parts.includes(a as never) && l.parts.includes(b as never))!;
+  it("из кухни через две двери виден зал", () => expect(inSight({ x: 4.6, y: 1.6, z: 13 }, link("hall", "ground"))).toBe(true));
+  it("сквозь стену столовой площадку подвала не видно", () => expect(inSight({ x: -1, y: 1.6, z: 13.5 }, link("ground", "cellar"))).toBe(false));
+  it("из дальнего класса не видно коридор у лестницы", () => expect(inSight({ x: 5.5, y: -1.4, z: -11 }, link("cellar", "classes"))).toBe(false));
+  it("из середины зала видны все его двери", () => {
+    for (const other of ["corridor", "ground", "annex"]) expect(inSight({ x: 0, y: 1.6, z: 0 }, link("hall", other))).toBe(true);
+  });
+  it("под залом его выключатели и ящик не действуют", () => {
+    for (let x = -1; x < 5.7; x += 0.3)
+      for (let yaw = 0; yaw < 6.3; yaw += 0.4) expect(atSwitches({ x, z: 8.4 }, yaw, -2.7) || atTithe({ x, z: 8.4 }, yaw, -2.7)).toBe(false);
   });
 });

@@ -4,8 +4,8 @@ import { createTitheBox, type TitheBox } from "./tithe-box";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { HALL, PILLARS, ROOMS, SEATS, SIZES, STAGE, TABLES } from "@/lib/hall-layout";
 import { chairYaw, NURSERY, toWorld, VENUE, settingPose } from "@/lib/venue";
-import { LINKS, NAVE_SEES, PLACES, type Part, type PlanRoom } from "@/lib/rooms";
-import { doorOpen, looseChair, LOOSE, shifted, type Loose } from "@/lib/walk";
+import { LINKS, PLACES, type Part } from "@/lib/rooms";
+import { doorOpen, inSight, looseChair, LOOSE, shifted, type Loose } from "@/lib/walk";
 import { createLevel, Field, type Level } from "./field";
 import type { Avatar, Guest } from "./people";
 import type { SeatVisual } from "./seat-map";
@@ -598,11 +598,11 @@ export function createHallScene(): HallScene {
   let screen: THREE.Mesh | null = null;
   let isInside = false;
   /** где была камера, когда она была в какой-нибудь комнате: в толще стены комнаты нет */
-  const places = new Map<object, { part: Part; sees: string[] }>();
+  const places = new Map<object, Part>();
   const placeOf = (who: object, p: { x: number; y: number; z: number }) => {
-    const now = Math.abs(p.x) < W / 2 + 0.1 && Math.abs(p.z) < D / 2 + 0.1 && p.y > -0.3 ? { part: "hall" as Part, sees: NAVE_SEES as string[] } : PLACES.find((r: PlanRoom) => p.x > r.x0 - 0.2 && p.x < r.x1 + 0.2 && p.z > r.z0 - 0.2 && p.z < r.z1 + 0.2 && p.y > r.y - 0.2 && p.y < r.y + r.h + 0.1);
-    if (now) places.set(who, { part: now.part, sees: now.sees });
-    return places.get(who) ?? { part: "hall" as Part, sees: NAVE_SEES as string[] };
+    const now = Math.abs(p.x) < W / 2 + 0.1 && Math.abs(p.z) < D / 2 + 0.1 && p.y > -0.3 ? "hall" : PLACES.find((r) => p.x > r.x0 - 0.2 && p.x < r.x1 + 0.2 && p.z > r.z0 - 0.2 && p.z < r.z1 + 0.2 && p.y > r.y - 0.2 && p.y < r.y + r.h + 0.1)?.part;
+    if (now) places.set(who, now);
+    return places.get(who) ?? "hall";
   };
   const portal = new THREE.Sphere();
   /** Рисуем только то помещение, где стоит камера, и те, что видны из него в открытые двери */
@@ -610,17 +610,17 @@ export function createHallScene(): HallScene {
     const open = new Set<Part>();
     if (!isInside) open.add("hall");
     else {
-      const queue = [placeOf(camera, camera.position), ...(body ? [placeOf(parts, body)] : [])].map((p) => ({ ...p, far: 0 }));
+      const queue = [camera.position, ...(body ? [body] : [])].map((eye, i) => ({ part: placeOf(i ? parts : camera, eye), eye, far: 0 }));
       for (const q of queue) {
         open.add(q.part);
         if (q.far > 1) continue;
         for (const l of LINKS) {
           const next = l.parts[0] === q.part ? l.parts[1] : l.parts[1] === q.part ? l.parts[0] : null;
-          if (!next || open.has(next) || (!q.far && !q.sees.includes(next)) || (l.door && !doorOpen(l.door) && !swinging)) continue;
+          if (!next || open.has(next) || (!q.far && !inSight(q.eye, l)) || (l.door && !doorOpen(l.door) && !swinging)) continue;
           portal.center.set(l.x, l.y, l.z);
           portal.radius = l.r;
           if (q.far && portal.center.distanceTo(camera.position) > 15) continue;
-          if (frustum.intersectsSphere(portal)) queue.push({ part: next, sees: [], far: q.far + 1 });
+          if (frustum.intersectsSphere(portal)) queue.push({ part: next, eye: q.eye, far: q.far + 1 });
         }
       }
     }
@@ -764,7 +764,7 @@ export function createHallScene(): HallScene {
     },
     sees: (at, radius) => frustum.intersectsSphere(new THREE.Sphere(at, radius)),
     shows(at) {
-      const { part } = placeOf(shade, at);
+      const part = placeOf(shade, at);
       return part === "hall" ? nave.visible : !!parts.get(part)?.root.visible;
     },
     setInside(inside) {

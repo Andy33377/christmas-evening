@@ -199,7 +199,7 @@ opening(LB.N, *TD, 2.08, -6.4, white, sand, T.S)
 flat_brown(LB.E, -4.75, 0.8, 1.98)
 lamp(LB, 0.85, -4.8, 24, 0.15)
 switch(LB.N, 1.2, "Площадка у классов")
-dark = 0x241713
+dark = 0x4a332a
 
 
 def class_door(sign, w_sign, extra=None):

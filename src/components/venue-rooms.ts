@@ -61,7 +61,7 @@ function finish(m: THREE.MeshBasicMaterial, name: string, t: Tiles, x: Extra): b
   const kind = /\b([A-Z0-9]+)_/.exec(name)?.[1];
   const plaster = (key: string, depth: number, cavity: number, size: [number, number]) => detail(m, key, t.plaster, reliefBody(size, depth, cavity, 0.03));
   if (kind === "PAINT") plaster("r-paint", 0.28, 0.12, [0.7, 1.75]);
-  else if (kind === "BARK") plaster("r-bark", 1.15, 0.7, [0.42, 1.05]);
+  else if (kind === "BARK") plaster("r-bark", 0.7, 0.3, [0.3, 0.75]);
   else if (kind === "TILE30") detail(m, "r-tile30", x.marble, veins(1.7, 1.1) + tiled(0.3, 0.3, 0.004, 0.62));
   else if (kind === "WTILE") detail(m, "r-wtile", x.marble, veins(1.3, 0.9) + tiled(0.3, 0.2, 0.0035, 0.66));
   else if (kind === "TILE33") detail(m, "r-tile33", x.marble, veins(0.9, 1.6) + tiled(0.33, 0.33, 0.006, 0.55, { tone: 0.12 }));
