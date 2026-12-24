@@ -21,13 +21,13 @@ const once = <T>(make: () => T) => {
   let made: T | undefined;
   return () => (made ??= make());
 };
-const solid = (color: number, over: THREE.MeshStandardMaterialParameters = {}) => dimmable(new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...over }));
+export const solid = (color: number, over: THREE.MeshStandardMaterialParameters = {}) => dimmable(new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...over }));
 
 const gold = once(() => solid(0xe8c36a, { metalness: 0.65, roughness: 0.25, emissive: 0x33230a }));
 
 /** Детали одной вещи склеены в одну сетку с цветом по вершинам: один вызов отрисовки на человека */
 type Detail = [geo: THREE.BufferGeometry, color: number, at: [number, number, number], turn?: [number, number]];
-function glue(details: Detail[]): THREE.BufferGeometry {
+export function glue(details: Detail[]): THREE.BufferGeometry {
   const color = new THREE.Color();
   return mergeGeometries(
     details.map(([geo, hex, at, [tilt, turn] = [0, 0]]) => {

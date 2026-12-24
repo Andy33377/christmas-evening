@@ -21,8 +21,10 @@
     "venue:build": "tsx scripts/blender/export-layout.mts && ${BLENDER_PYTHON:-python3} scripts/blender/build_venue.py && tsx scripts/blender/compress.mts venue",
     "corridor:build": "tsx scripts/blender/export-layout.mts && ${BLENDER_PYTHON:-python3} scripts/blender/build_corridor.py && tsx scripts/blender/compress.mts corridor",
     "square:build": "python3 scripts/blender/square.py",
-    "people:hands": "${BLENDER_PYTHON:-python3} scripts/blender/build_people.py --hands && tsx scripts/blender/compress.mts --lod person_a person_b walk_c walk_d walk_e walk_f",
-    "people:build": "${BLENDER_PYTHON:-python3} scripts/blender/build_people.py && tsx scripts/blender/compress.mts person_a person_b person_c person_d person_e person_f walk_c walk_d walk_e walk_f",
+    "rooms:build": "bash scripts/blender/rooms.sh",
+    "rooms:art": "python3 scripts/blender/rooms_art.py",
+    "people:hands": "${BLENDER_PYTHON:-python3} scripts/blender/build_people.py --hands && tsx scripts/blender/compress.mts --lod person_a person_b walk_c walk_d walk_e walk_f walk_k",
+    "people:build": "${BLENDER_PYTHON:-python3} scripts/blender/build_people.py && tsx scripts/blender/compress.mts person_a person_b person_c person_d person_e person_f walk_c walk_d walk_e walk_f walk_k",
     "winter:build": "${BLENDER_PYTHON:-python3} scripts/blender/winter.py",
     "music:build": "python3 scripts/music/build.py",
     "brand:build": "tsx scripts/brand/build.mts"

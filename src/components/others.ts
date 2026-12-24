@@ -4,6 +4,7 @@ import { GEAR } from "@/lib/shop/items";
 import { SEATS } from "@/lib/hall-layout";
 import type { Hero } from "@/lib/heroes";
 import { astray, floorAt, looseChair, putChair } from "@/lib/walk";
+import { createHeading, under } from "./gait";
 import { footShadow, type HallScene } from "./hall-scene";
 import { hugAt } from "./hug";
 import { loadFigures, type Figure, type FigureKit } from "./people";
@@ -85,6 +86,7 @@ export const discard = (o: THREE.Sprite) => {
 type Body = {
   hero: Hero; figure: Figure; group: THREE.Group; name: THREE.Sprite | null; speech: THREE.Sprite | null; phrase: Other["said"];
   way: number; pace: number; x: number; z: number; feet: number; seat: number; wear: number;
+  headed: ReturnType<typeof createHeading>;
 };
 
 /** prepare — заранее собрать материалы фигуры, чтобы её появление не подвесило кадр; onReady — фигуры загрузились */
@@ -131,7 +133,7 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
     const name = o.name ? caption(o.name, false) : null;
     if (name) group.add(name);
     hall.scene.add(group);
-    const b: Body = { hero: o.hero, figure, group, name, speech: null, phrase: null, way: 0, pace: 0, x: NaN, z: NaN, feet: 0, seat: -1, wear: 0 };
+    const b: Body = { hero: o.hero, figure, group, name, speech: null, phrase: null, way: 0, pace: 0, x: NaN, z: NaN, feet: 0, seat: -1, wear: 0, headed: createHeading() };
     bodies.set(o.id, b);
     return b;
   };
@@ -212,7 +214,7 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
         }
         if (b.speech) b.speech.position.y = top + (b.name ? 0.085 : -0.055) * text;
         const wave = heard < WAVE_MS && pose.pray < 0.1 ? THREE.MathUtils.smoothstep(Math.min(heard, WAVE_MS - heard), 0, 300) : 0;
-        b.figure.pose(b.way, b.pace, now / 1000 + o.id * 1.7, { sit: pose.sit, low: pose.low * (pose.air ? 0 : 1), air: pose.air ? 1 : 0, hold: pose.hold, pray: pose.pray, wave, kneel: pose.kneel, hug });
+        b.figure.pose(b.way, b.pace, now / 1000 + o.id * 1.7, { sit: pose.sit, low: pose.low * (pose.air ? 0 : 1), air: pose.air ? 1 : 0, hold: pose.hold, pray: pose.pray, wave, kneel: pose.kneel, hug, dir: b.headed(pose.x, pose.z, pose.yaw), ground: far < 9 && !pose.air ? under(floorAt, pose, pose.yaw, pose.feet) : undefined });
       }
       close.sort((a, b) => a.d - b.d).forEach(({ b, d }, i) => b.figure.detailed(i < NEAR_MOST && d < NEAR_M));
       taken = seats;

@@ -160,6 +160,7 @@ export const shifted = new Set<Loose>();
 let stuck: (id: string) => boolean = () => false;
 /** На занятых стульях сидят люди: такие не толкнуть */
 export const pinChairs = (taken: (id: string) => boolean) => void (stuck = taken);
+export const pinned = (id: string) => stuck(id);
 export function putChair(c: Loose, to: Partial<Pick<Loose, "x" | "z" | "yaw" | "tip">>) {
   Object.assign(c, to);
   seatBlocks.set(c.id, seatBlock(c));
@@ -454,4 +455,4 @@ export function clearance({ x, z }: Spot, dx: number, dz: number, max: number, f
 }
 
 /** Откуда начинается прогулка: проход между столами, лицом к сцене; за спиной хватает места для камеры */
-export const WALK_START: Spot = { x: 1.6, z: 1.8 };
+export const WALK_START = { x: 1.6, z: 1.8, feet: 0 };

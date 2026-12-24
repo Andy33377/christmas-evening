@@ -33,6 +33,8 @@ PEOPLE = {
     "d": dict(sex="female", tall=0.55, skin="young_caucasian_female2", tone=(236, 192, 168), hair="toigo_curled_under_bob", color=(96, 66, 46), outfit="male_casualsuit02", knit="fir", skirt=(60, 56, 60), shoes="shoes03", brow="010", face={"head/head-oval": 0.4, "chin/chin-width-decr": 0.5, "nose/nose-scale-horiz-decr": 0.5, "nose/nose-scale-vert-decr": 0.3}, eyes="brownlight", look=26, hands="clasp", walk=True, apart=True),
     "e": dict(sex="male", tall=0.52, skin="young_caucasian_male", tone=(226, 180, 152), hair="short02", color=(38, 31, 28), outfit="male_casualsuit05", shoes="shoes01", brow="004", face={"head/head-oval": 0.3, "nose/nose-scale-horiz-decr": 0.2}, eyes="darkbrown", look=10, hands="one", beard=0.85, walk=True, apart=True),
     "f": dict(sex="female", tall=0.56, skin="young_caucasian_female", tone=(240, 200, 178), hair="ponytail01", color=(134, 98, 66), outfit="male_casualsuit02", knit="blue", skirt=(44, 54, 78), shoes="shoes03", brow="011", face={"head/head-oval": 0.6, "chin/chin-width-decr": 0.4, "nose/nose-point-up": 0.4, "nose/nose-scale-horiz-decr": 0.5}, eyes="blue", look=-12, hands="knees", walk=True, apart=True),
+    # дядя Коля, который прибирает в церкви: пожилой, с усами, в рабочем комбинезоне. Собирательный, как и все; за столами не сидит
+    "k": dict(sex="male", old=0.62, tall=0.42, skin="middleage_caucasian_male", tone=(214, 164, 138), hair="short04", color=(150, 146, 140), outfit="male_worksuit01", shoes="shoes01", brow="008", face={"head/head-round": 0.35, "head/head-fat-incr": 0.35, "nose/nose-scale-horiz-incr": 0.25, "head/head-age-decr": 0.15}, eyes="grey", look=0, hands="one", beard=0.22, tache=0.92, walk=True, apart=True, seated=False),
 }
 # одежда скромная: у девушек свитер и юбка почти до пола, у парней рубашка или свитер и брюки; коротких и открытых вещей нет
 # у всех чуть полнее щёки и крупнее глаза: у заготовок впалые лица
@@ -74,11 +76,14 @@ def shaped(p):
         np.add.at(v, np.cumsum(T["idx"][s].astype(np.int64)), np.stack([pull(c) for c in "xyz"], 1) * scale * k)
 
     sex, tall = p["sex"], p["tall"]
-    body = f"{sex}-young-averagemuscle-averageweight"
-    add(f"macrodetails/caucasian-{sex}-young", 1)
-    add(f"macrodetails/universal-{body}", 1)
     k = tall * 2 - 1
-    add(f"macrodetails/height/{body}-{'max' if k > 0 else 'min'}height", abs(k))
+    old = p.get("old", 0)
+    for age, share in (("young", 1 - old), ("old", old)):
+        if share:
+            body = f"{sex}-{age}-averagemuscle-averageweight"
+            add(f"macrodetails/caucasian-{sex}-{age}", share)
+            add(f"macrodetails/universal-{body}", share)
+            add(f"macrodetails/height/{body}-{'max' if k > 0 else 'min'}height", abs(k) * share)
     # голова подростка, подогнанная по размеру и месту, подмешивается к взрослой: крупнее глаза, легче челюсть и нос
     add(f"macrodetails/caucasian-{sex}-child", 1, young)
     add(f"macrodetails/universal-{sex}-child-averagemuscle-averageweight", 1, young)
@@ -88,7 +93,7 @@ def shaped(p):
     skull = m[:13380] == 1
     a, b = young[:13380][skull], v[:13380][skull]
     size = np.sqrt(((b - b.mean(0)) ** 2).sum() / ((a - a.mean(0)) ** 2).sum())
-    v += ((young - a.mean(0)) * size + b.mean(0) - v) * (m * m * (3 - 2 * m) * YOUTH[sex])[:, None]
+    v += ((young - a.mean(0)) * size + b.mean(0) - v) * (m * m * (3 - 2 * m) * YOUTH[sex] * (1 - old))[:, None]
     calm = {"eyebrows/eyebrows-angle-up": 0.85 if sex == "female" else 0.35}  # без нахмуренных бровей
     for name, q in {**SMILE, **SOFT, **calm, **p.get("face", {})}.items():
         add(name, q)
@@ -564,8 +569,8 @@ def complexion(atlas, name, flat, index, tv, pos, v, p, under):
         tache = ease((0.36 - X) / 0.12) * ease((mouth[1] + 0.2 - Y) / 0.06) * ease((Y - mouth[1] + 0.08) / 0.08) * front
         bare = ball(0, mouth[1] - 0.17, 0.13, 0.045) * 0.55  # под нижней губой реже
         zone *= ease((0.86 - X) / 0.1) * ease((Z - eye[2] + 1.15) / 0.25)  # без ушей и шеи сзади
-        zone = np.maximum(zone * (1 - bare), tache) * (1 - np.clip(lips[..., 0] * 1.6, 0, 1))
-        k = np.clip(zone * beard * (0.86 + 0.3 * noise), 0, 0.94)[..., None]
+        zone = np.maximum(zone * (1 - bare) * beard, tache * p.get("tache", beard)) * (1 - np.clip(lips[..., 0] * 1.6, 0, 1))
+        k = np.clip(zone * (0.86 + 0.3 * noise), 0, 0.94)[..., None]
         skin = skin * (1 - k) + (root * 0.92 + 6) * (1 + 0.25 * noise[..., None]) * k
     side = np.maximum(ease((X - 0.42) / 0.16), 1 - front)  # лоб остаётся чистым, корни видны только на висках и затылке
     side = side * ease((Y - mouth[1]) / 0.2)  # шея под стрижкой чистая
@@ -978,7 +983,7 @@ for i, (name, p) in enumerate(PEOPLE.items()):
             path = os.path.join(out, f"walk_{name}.glb")
             file.save(path)
             log(f"{path}: {os.path.getsize(path) / 1e6:.2f} МБ")
-            if "--walk" in sys.argv:  # сидящих гостей не трогаем
+            if "--walk" in sys.argv or not p.get("seated", True):  # сидящих гостей не трогаем
                 continue
     put, joints = placed("sit", p["look"])
     for detail_ in ("near", "far"):
