@@ -1,4 +1,4 @@
-import { GOLD, HEROES, type Hero } from "@/lib/walk";
+import { GOLD, HEROES, type Hero } from "@/lib/heroes";
 
 /**
  * Общая прогулка: что телефон и сервер (server/online/relay.mjs) пишут друг другу. Все числа целые, чтобы сообщения были короткими.
@@ -16,6 +16,11 @@ export const SALAM = 6;
 /** Где человек и в какой он позе. sit, low, pray, hold, kneel — от 0 до 1; seat — номер стула в SEATS или −1, out — насколько он отодвинут, м */
 export type Pose = { x: number; z: number; feet: number; yaw: number; sit: number; low: number; pray: number; hold: number; kneel: number; air: boolean; seat: number; out: number };
 
+/** Сервер прогулки принимает высоту не ниже −1 м, поэтому нижний этаж едет к нему на шесть метров выше: сцена и прыжок так высоко не достают */
+const BELOW = 6;
+const up = (feet: number) => (feet < -0.9 ? feet + BELOW : feet);
+const down = (feet: number) => (feet > 2 ? feet - BELOW : feet);
+
 const cm = (v: number) => Math.round(v * 100);
 const digit = (v: number) => Math.min(9, Math.max(0, Math.round(v * 9)));
 /** пятая цифра позы: в воздухе ли человек (0 или 1) и насколько опустился на колени (четверти) */
@@ -23,7 +28,7 @@ const fifth = (p: Pose) => (p.air ? 1 : 0) + 2 * Math.min(4, Math.max(0, Math.ro
 
 /** Время отправки и поза: восемь целых чисел, как их проверяет сервер */
 export const pack = (at: number, p: Pose): number[] => [
-  Math.round(at), cm(p.x), cm(p.z), cm(p.feet), cm(Math.atan2(Math.sin(p.yaw), Math.cos(p.yaw))),
+  Math.round(at), cm(p.x), cm(p.z), cm(up(p.feet)), cm(Math.atan2(Math.sin(p.yaw), Math.cos(p.yaw))),
   digit(p.sit) + digit(p.low) * 10 + digit(p.pray) * 100 + digit(p.hold) * 1000 + fifth(p) * 10000,
   p.seat, cm(p.out),
 ];
@@ -31,7 +36,7 @@ export const pack = (at: number, p: Pose): number[] => [
 export const unpack = ([at, x, z, feet, yaw, body, seat, out]: number[]): { at: number; pose: Pose } => {
   const part = (n: number) => (Math.floor(body / n) % 10) / 9;
   const top = Math.floor(body / 10000);
-  return { at, pose: { x: x / 100, z: z / 100, feet: feet / 100, yaw: yaw / 100, sit: part(1), low: part(10), pray: part(100), hold: part(1000), kneel: Math.floor(top / 2) / 4, air: top % 2 === 1, seat, out: out / 100 } };
+  return { at, pose: { x: x / 100, z: z / 100, feet: down(feet / 100), yaw: yaw / 100, sit: part(1), low: part(10), pray: part(100), hold: part(1000), kneel: Math.floor(top / 2) / 4, air: top % 2 === 1, seat, out: out / 100 } };
 };
 
 export type Card = [id: number, hero: Hero, name: string, state: number[] | null, wear?: number];

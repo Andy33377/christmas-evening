@@ -1,31 +1,23 @@
-import { HALL, PILLARS, ROOMS, SEATS, SIZES, STAGE, TABLES } from "./hall-layout";
-import { BRETHREN, chairYaw, CORRIDOR, SWITCHES, TITHE, toWorld, VENUE } from "./venue";
+import { HALL, PILLARS, SEATS, SIZES, STAGE, TABLES } from "./hall-layout";
+import { PARTS, PLACES, PLANS, type Box, type Part, type Room } from "./rooms";
+import { chairYaw, CORRIDOR, SWITCHES, TITHE, toWorld, VENUE } from "./venue";
 
 /**
- * Прогулка по залу и коридору от первого лица: где можно пройти и на какой высоте пол.
- * Человек — круг радиуса RADIUS, препятствия — повёрнутые прямоугольники. Всё в метрах сцены (см. venue.ts).
+ * Прогулка по церкви от первого лица: где можно пройти, на какой высоте пол, где двери, выключатели и стулья.
+ * Человек — круг радиуса WALK.radius, препятствия — повёрнутые прямоугольники. Всё в метрах сцены (см. venue.ts).
+ * Этажи различает feet — высота ступней: пол зала 0, внизу около −3 м.
  */
-type Block = { x: number; z: number; hw: number; hd: number; cos: number; sin: number };
+type Block = { x: number; z: number; hw: number; hd: number; cos: number; sin: number; /** пол, на котором стоит препятствие */ y: number; tall: boolean; part: Part };
 export type Spot = { x: number; z: number };
-
-/** Персонажи на выбор: человек решает сам, по данным гостя ничего не угадывается */
-export const HEROES = ["a", "b", "c", "d", "e", "f"] as const;
-/** g — тот же парень в жёлтом свитере, только для ников из GOLD_HERO_USERNAMES (организатор) */
-export const GOLD = "g" as const;
-export type Hero = (typeof HEROES)[number] | typeof GOLD;
-/** Какой файл фигуры у персонажа: жёлтый свитер перекрашивается на телефоне из парня «a» */
-export const heroModel = (h: Hero): (typeof HEROES)[number] => (h === GOLD ? "a" : h);
-/** Персонажи, между которыми человек переключается сам */
-export const heroesFor = (gold: boolean): Hero[] => (gold ? [GOLD, ...HEROES.slice(1)] : [...HEROES]);
 
 /** Рост глаз стоя, пригнувшись и сидя; скорости, м/с: спокойный шаг, лёгкий бег, крадучись; climb — ступенька без прыжка; прыжок около 60 см */
 export const WALK = { eye: 1.65, low: 1.15, seated: 1.2, speed: 1.3, run: 2.3, sneak: 0.7, radius: 0.2, climb: 0.25, jump: 3.6, gravity: 11 };
 
 const W = HALL.width / 200;
 const D = HALL.height / 200;
-const block = (x: number, z: number, w: number, d: number, deg = 0): Block => {
+const block = (x: number, z: number, w: number, d: number, deg = 0, y = 0, part: Part = "hall", tall = false): Block => {
   const a = (deg * Math.PI) / 180;
-  return { x, z, hw: w / 2, hd: d / 2, cos: Math.cos(a), sin: Math.sin(a) };
+  return { x, z, hw: w / 2, hd: d / 2, cos: Math.cos(a), sin: Math.sin(a), y, tall, part };
 };
 
 const stage = { ...toWorld(STAGE.x + STAGE.width / 2, STAGE.y + STAGE.height / 2), hw: STAGE.width / 200, hd: STAGE.height / 200 };
@@ -33,116 +25,305 @@ const front = stage.z + stage.hd;
 const back = stage.z - stage.hd;
 const { width: upperW, depth: upperD } = VENUE.stageUpper;
 
-// --- коридор за задней стеной (размеры — CORRIDOR в venue.ts, мебель — как в build_corridor.py) ---
+// --- где можно ходить ---
 const { door, arch, lobby } = CORRIDOR;
 const Z0 = D + CORRIDOR.wall;
 const Z1 = Z0 + CORRIDOR.length;
 const Z2 = Z1 + arch.wall;
-type Zone = { x0: number; x1: number; z0: number; z1: number };
-const HALL_ZONE: Zone = { x0: -W, x1: W, z0: -D, z1: D };
+/** solid — настоящий пол комнаты; у проёмов и лестниц пол задают отдельные полосы */
+type Zone = Box & { y0: number; y1: number; c: number; solid: boolean; part: Part };
 const span = (w: number) => ({ x0: door.x - w / 2, x1: door.x + w / 2 });
-/** Проёмы заходят в соседние помещения с запасом: порог не мешает пройти */
-const CORRIDOR_ZONES: Zone[] = [
-  { ...span(door.w), z0: D - 1, z1: Z0 + 1 },
-  { x0: CORRIDOR.x0, x1: CORRIDOR.x1, z0: Z0, z1: Z1 },
-  { ...span(arch.w), z0: Z1 - 1, z1: Z2 + 1 },
-  { x0: lobby.x0, x1: lobby.x1, z0: Z2, z1: Z2 + lobby.length },
+const flat = { y0: 0, y1: 0, solid: true };
+const inBox = (b: Box, { x, z }: Spot, gap = 0) => x >= b.x0 + gap && x <= b.x1 - gap && z >= b.z0 + gap && z <= b.z1 - gap;
+const ZONES: Zone[] = [
+  { x0: -W, x1: W, z0: -D, z1: D, y0: 0, y1: 0.62, c: VENUE.wallHeight, solid: true, part: "hall" },
+  // коридор: проёмы заходят в соседние помещения с запасом, порог не мешает пройти
+  { ...span(door.w), z0: D - 1, z1: Z0 + 1, ...flat, c: door.h, part: "corridor" },
+  { x0: CORRIDOR.x0, x1: CORRIDOR.x1, z0: Z0, z1: Z1, ...flat, c: CORRIDOR.height, part: "corridor" },
+  { ...span(arch.w), z0: Z1 - 1, z1: Z2 + 1, ...flat, c: arch.h, part: "corridor" },
+  { x0: lobby.x0, x1: lobby.x1, z0: Z2, z1: Z2 + lobby.length, ...flat, c: CORRIDOR.height - 0.2, part: "corridor" },
+  ...PARTS.flatMap((part) => PLANS[part].zones.map((q) => ({ ...q, part, solid: PLANS[part].rooms.some((r) => inBox(q, { x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2 })) }))),
 ];
-const CORRIDOR_BLOCKS: Block[] = [
-  block(door.x - door.w / 2 - 0.08, Z0 + 0.34, 0.12, 0.64), // открытые створки
-  block(door.x + door.w / 2 + 0.08, Z0 + 0.34, 0.12, 0.64),
-  block(CORRIDOR.x0 + 0.52, Z0 + 0.12, 1.04, 0.24), // угловые вешалки
-  block(CORRIDOR.x0 + 0.12, Z0 + 0.58, 0.24, 1.16),
-  block(CORRIDOR.x0 + 0.4, Z1 - 0.12, 0.8, 0.24),
-  block(CORRIDOR.x0 + 0.12, Z1 - 0.52, 0.24, 1.04),
-  block(CORRIDOR.x1 - 0.3, Z0 + 1.875, 0.6, 1.4), // скамья
-  block(CORRIDOR.x1 - 0.3, Z0 + 2.98, 0.6, 0.45), // пальма
-  block(CORRIDOR.x1 - 0.08, Z0 + CORRIDOR.mirror.z, 0.16, CORRIDOR.mirror.w + 0.3), // зеркало
-  block(CORRIDOR.x1 - 0.22, Z0 + 5.05, 0.44, 0.5),
-  block(CORRIDOR.x1 - 0.2, Z0 + 5.72, 0.4, 0.34),
-];
-/** Коридор открыт, только когда загрузилась его модель */
-let open = false;
-export const openCorridor = (yes: boolean) => void (open = yes);
-const zones = () => (open ? [HALL_ZONE, ...CORRIDOR_ZONES] : [HALL_ZONE]);
-const within = ({ x, z }: Spot, gap: number) => zones().some((q) => x >= q.x0 + gap && x <= q.x1 - gap && z >= q.z0 + gap && z <= q.z1 - gap);
+const FLOORS = PARTS.flatMap((part) => PLANS[part].floors.map((q) => ({ ...q, part })));
 
-// братская: стены с открытой дверью, створка у задней стены и стол со стульями (как в build_venue.py)
-const rect = (x0: number, x1: number, z0: number, z1: number) => block((x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0);
-const hut = ROOMS.filter((r) => !r.open).map((r) => toWorld(r.x, r.y))[0];
-const hutDoor = { from: D - BRETHREN.door.back - BRETHREN.door.w / 2, to: D - BRETHREN.door.back + BRETHREN.door.w / 2 };
-const HUT_WALLS: Block[] = [
-  rect(hut.x, W, hut.z, hut.z + BRETHREN.wall),
-  rect(hut.x, hut.x + BRETHREN.wall, hut.z, hutDoor.from),
-  rect(hut.x, hut.x + BRETHREN.wall, hutDoor.to, D),
-];
-const HUT_THINGS: Block[] = [
-  rect(hut.x + BRETHREN.wall, hut.x + BRETHREN.door.w, hutDoor.to - 0.06, hutDoor.to),
-  rect(W - BRETHREN.table.right - BRETHREN.table.w / 2, W, hut.z, D),
-];
+/** Части церкви, чьи модели уже загружены: в остальные не войти. Зал открыт всегда */
+const opened = new Set<Part>(["hall"]);
+export const openPart = (part: Part) => void opened.add(part);
+export const isOpen = (part: Part) => opened.has(part);
+/** Зона этажа, на котором человек стоит */
+const here = (q: Zone, feet: number) => opened.has(q.part) && feet > q.y0 - 0.6 && feet < q.y1 + 1.2;
+const within = (p: Spot, gap: number, feet: number) => ZONES.some((q) => here(q, feet) && inBox(q, p, gap));
 
+// --- препятствия, которые не двигаются ---
 const BLOCKS: Block[] = [
   ...TABLES.map((t) => ({ t, p: toWorld(t.x, t.y) })).map(({ t, p }) => block(p.x, p.z, SIZES.table.w / 100, SIZES.table.h / 100, t.rotation)),
-  ...SEATS.map((s) => ({ s, p: toWorld(s.x, s.y) })).map(({ s, p }) => block(p.x, p.z, s.width / 100, s.height / 100, s.rotation)),
-  ...PILLARS.map((p) => toWorld(p.x + p.size / 2, p.y + p.size / 2)).map((p) => block(p.x, p.z, 0.44, 0.44)),
-  ...ROOMS.filter((r) => r.open).map((r) => ({ r, p: toWorld(r.x + r.width / 2, r.y + r.height / 2) })).map(({ r, p }) => block(p.x, p.z, r.width / 100, r.height / 100)),
-  ...HUT_WALLS,
-  ...HUT_THINGS,
+  ...PILLARS.map((p) => toWorld(p.x + p.size / 2, p.y + p.size / 2)).map((p) => block(p.x, p.z, 0.44, 0.44, 0, 0, "hall", true)),
   block(TITHE.x, TITHE.z, TITHE.w, TITHE.d),
   // на сцене: верхняя ступень со снегом и ёлками, рояль с банкеткой, стол с книгами, кафедра, мониторы (как в build_venue.py)
-  block(stage.x, back + upperD / 2 + 0.15, upperW + 0.5, upperD + 0.3),
-  block(stage.x - 3.85, stage.z + 0.65, 1.5, 2.3),
+  block(stage.x, back + upperD / 2 + 0.15, upperW + 0.5, upperD + 0.3, 0, 0, "hall", true),
+  block(stage.x - 3.85, stage.z + 0.65, 1.5, 2.3, 0, 0, "hall", true),
   block(stage.x + 2.9, stage.z + 1.25, 0.42, 0.42),
   block(stage.x + 4.35, stage.z + 0.3, 1.1, 1.3),
   block(stage.x, front - 0.42, 0.66, 0.42),
   ...[-4.3, -1.75, 1.75, 4.1].map((x) => block(stage.x + x, front - 0.43, 0.6, 0.42)),
+  // коридор (мебель — как в build_corridor.py): угловые вешалки, скамья, пальма, зеркало, тумба, кулер
+  ...(
+    [
+      [CORRIDOR.x0 + 0.52, Z0 + 0.12, 1.04, 0.24],
+      [CORRIDOR.x0 + 0.12, Z0 + 0.58, 0.24, 1.16],
+      [CORRIDOR.x0 + 0.4, Z1 - 0.12, 0.8, 0.24],
+      [CORRIDOR.x0 + 0.12, Z1 - 0.52, 0.24, 1.04],
+      [CORRIDOR.x1 - 0.3, Z0 + 1.875, 0.6, 1.4],
+      [CORRIDOR.x1 - 0.3, Z0 + 2.98, 0.6, 0.45],
+      [CORRIDOR.x1 - 0.08, Z0 + CORRIDOR.mirror.z, 0.16, CORRIDOR.mirror.w + 0.3],
+      [CORRIDOR.x1 - 0.22, Z0 + 5.05, 0.44, 0.5],
+      [CORRIDOR.x1 - 0.2, Z0 + 5.72, 0.4, 0.34],
+    ] as const
+  ).map(([x, z, w, d]) => block(x, z, w, d, 0, 0, "corridor")),
+  ...PARTS.flatMap((part) => PLANS[part].blocks.map((b) => block(b.x, b.z, b.w, b.d, b.deg, b.y, part, !!b.tall))),
 ];
 
-const ALL_BLOCKS = [...BLOCKS, ...CORRIDOR_BLOCKS];
+/** Препятствия по клеткам в метр: рядом с человеком их единицы, а во всей церкви — сотни */
+const cell = (x: number, z: number) => Math.floor(x) * 1000 + Math.floor(z);
+const near = new Map<number, Block[]>();
+for (const b of BLOCKS) {
+  const [rx, rz] = [Math.abs(b.hw * b.cos) + Math.abs(b.hd * b.sin) + 0.3, Math.abs(b.hw * b.sin) + Math.abs(b.hd * b.cos) + 0.3];
+  for (let i = Math.floor(b.x - rx); i <= Math.floor(b.x + rx); i++)
+    for (let j = Math.floor(b.z - rz); j <= Math.floor(b.z + rz); j++) {
+      const k = i * 1000 + j;
+      if (!near.has(k)) near.set(k, []);
+      near.get(k)!.push(b);
+    }
+}
+const NONE: Block[] = [];
+const standing = (b: Block, feet: number) => opened.has(b.part) && Math.abs(feet - b.y) < 1.2;
+const hits = (b: Block, { x, z }: Spot, r: number) => {
+  const [dx, dz] = [x - b.x, z - b.z];
+  const ox = Math.max(0, Math.abs(dx * b.cos + dz * b.sin) - b.hw);
+  const oz = Math.max(0, Math.abs(dz * b.cos - dx * b.sin) - b.hd);
+  return ox * ox + oz * oz < r * r;
+};
+
+// --- двери ---
+export type Door = { key: string; part: Part; id: string; hinge: Spot; y: number; w: number; h: number; shut: number; ajar: number; open: boolean; /** середина проёма */ at: Spot };
+export const DOORS: Door[] = PARTS.flatMap((part) =>
+  PLANS[part].doors.map((d) => ({
+    key: `${part}.${d.pair ?? d.id}`, part, id: d.id, hinge: { x: d.x, z: d.z }, y: d.y, w: d.w, h: d.h, shut: d.shut, ajar: d.open, open: !!d.on,
+    at: { x: d.x + (Math.cos(d.shut) * d.w) / (d.pair ? 1 : 2), z: d.z - (Math.sin(d.shut) * d.w) / (d.pair ? 1 : 2) },
+  })),
+);
+const leaf = (d: Door): Block => {
+  const a = d.open ? d.ajar : d.shut;
+  return { x: d.hinge.x + (Math.cos(a) * d.w) / 2, z: d.hinge.z - (Math.sin(a) * d.w) / 2, hw: d.w / 2, hd: 0.03, cos: Math.cos(a), sin: -Math.sin(a), y: d.y, tall: true, part: d.part };
+};
+let leaves = DOORS.map(leaf);
+/** Дверь открыта, если открыта хотя бы одна створка */
+export const doorOpen = (key: string) => DOORS.some((d) => d.key === key && d.open);
+export function setDoor(key: string, open: boolean) {
+  for (const d of DOORS) if (d.key === key) d.open = open;
+  leaves = DOORS.map(leaf);
+}
+
+// --- стулья, которые можно двигать ---
+/** tip — упавший стул: 0 стоит, 1 лежит на спинке, 2 — вперёд, 3 и 4 — на боку. pull — на сколько он отодвигается, чтобы сесть */
+export type Loose = Spot & { id: string; part: Part; kind: string; y: number; yaw: number; w: number; d: number; tip: number; pull: number; home: Spot & { yaw: number } };
+const PULL = 0.48;
+export const LOOSE: Loose[] = [
+  ...SEATS.map((s) => ({ s, p: toWorld(s.x, s.y), yaw: chairYaw(s) })).map(({ s, p, yaw }) => ({ id: s.id, part: "hall" as Part, kind: "hall", ...p, y: 0, yaw, w: s.width / 100, d: s.height / 100, tip: 0, pull: PULL, home: { ...p, yaw } })),
+  // в планах yaw 0 — сиденьем к +z, у людей и стульев зала — к −z
+  ...PARTS.flatMap((part) => PLANS[part].chairs.map((c, i) => ({ id: `${part}:${i}`, part, kind: c.kind, x: c.x, z: c.z, y: c.y, yaw: c.yaw + Math.PI, w: c.w, d: c.d, tip: 0, pull: 0, home: { x: c.x, z: c.z, yaw: c.yaw + Math.PI } }))),
+];
+const looseById = new Map(LOOSE.map((c) => [c.id, c]));
+export const looseChair = (id: string) => looseById.get(id);
+/** Высота стула: столько места он занимает, когда упал */
+const TALL_CHAIR = 0.84;
+/** Куда упал: направление в осях стула (x — вправо, z — к спинке) */
+const FALL: Record<number, [number, number]> = { 1: [0, 1], 2: [0, -1], 3: [1, 0], 4: [-1, 0] };
+/** Из осей стула в зал: спинка смотрит на (sin yaw, cos yaw) */
+const outward = (yaw: number, lx: number, lz: number) => ({ x: lx * Math.cos(yaw) + lz * Math.sin(yaw), z: -lx * Math.sin(yaw) + lz * Math.cos(yaw) });
+const seatBlock = (c: Pick<Loose, "x" | "z" | "yaw" | "tip" | "w" | "d" | "y" | "part">): Block => {
+  const [cos, sin] = [Math.cos(c.yaw), -Math.sin(c.yaw)];
+  let [x, z, w, d] = [c.x, c.z, c.w, c.d];
+  if (c.tip) {
+    const [lx, lz] = FALL[c.tip];
+    const off = (lx ? c.w : c.d) / 2 + TALL_CHAIR / 2;
+    const o = outward(c.yaw, lx * off, lz * off);
+    [x, z] = [x + o.x, z + o.z];
+    if (lx) w = TALL_CHAIR;
+    else d = TALL_CHAIR;
+  }
+  return { x, z, hw: w / 2, hd: d / 2, cos, sin, y: c.y, tall: false, part: c.part };
+};
+const seatBlocks = new Map(LOOSE.map((c) => [c.id, seatBlock(c)]));
+/** Стулья, которые сдвинулись с прошлого кадра: сцена переставляет только их */
+export const shifted = new Set<Loose>();
+let stuck: (id: string) => boolean = () => false;
+/** На занятых стульях сидят люди: такие не толкнуть */
+export const pinChairs = (taken: (id: string) => boolean) => void (stuck = taken);
+export function putChair(c: Loose, to: Partial<Pick<Loose, "x" | "z" | "yaw" | "tip">>) {
+  Object.assign(c, to);
+  seatBlocks.set(c.id, seatBlock(c));
+  shifted.add(c);
+}
+/** Стул не на своём месте */
+export const astray = (c: Loose) => c.tip > 0 || Math.hypot(c.x - c.home.x, c.z - c.home.z) > 0.06 || Math.abs(Math.sin((c.yaw - c.home.yaw) / 2)) > 0.06;
+
+/** Всё как было: двери, стулья, закрыты все помещения, кроме зала */
+export function resetWalk() {
+  opened.clear();
+  opened.add("hall");
+  DOORS.forEach((d) => (d.open = !!PLANS[d.part].doors.find((p) => p.id === d.id)!.on));
+  leaves = DOORS.map(leaf);
+  for (const c of LOOSE) if (astray(c)) putChair(c, { ...c.home, tip: 0 });
+  stuck = () => false;
+}
+
+/** Углы повёрнутого прямоугольника */
+const corners = (b: Block): Spot[] => [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([i, j]) => ({ x: b.x + i * b.hw * b.cos - j * b.hd * b.sin, z: b.z + i * b.hw * b.sin + j * b.hd * b.cos }));
+/** Насколько глубоко один прямоугольник вошёл в другой, м; 0 — не касаются */
+function overlap(a: Block, b: Block): number {
+  let least = Infinity;
+  for (const q of [a, b])
+    for (const [ux, uz] of [[q.cos, q.sin], [-q.sin, q.cos]]) {
+      const half = (o: Block) => o.hw * Math.abs(o.cos * ux + o.sin * uz) + o.hd * Math.abs(-o.sin * ux + o.cos * uz);
+      const gap = half(a) + half(b) - Math.abs((a.x - b.x) * ux + (a.z - b.z) * uz);
+      if (gap <= 0) return 0;
+      least = Math.min(least, gap);
+    }
+  return least;
+}
+/** Можно ли поставить стул так: не глубже в стену или стол, чем он уже стоит, и не с лестницы */
+function fits(now: Block, next: Block): boolean {
+  if (corners(next).some((p) => !within(p, 0.01, next.y) || Math.abs(floorAt(p, next.y) - next.y) > 0.04)) return false;
+  const around = new Set([next, ...corners(next)].flatMap((p) => near.get(cell(p.x, p.z)) ?? NONE));
+  for (const b of [...around, ...leaves]) {
+    if (!standing(b, next.y)) continue;
+    const deep = overlap(next, b);
+    if (deep > 0.004 && deep > overlap(now, b) + 0.001) return false;
+  }
+  return true;
+}
+/** Человек me толкает стул на (dx, dz), from — откуда пришёлся толчок: стул едет, поворачивается и задевает соседние. false — упёрся */
+function shove(c: Loose, dx: number, dz: number, me: Spot, from: Spot = me, depth = 0): boolean {
+  if (stuck(c.id) || !opened.has(c.part) || depth > 3) return false;
+  const now = seatBlocks.get(c.id)!;
+  // толчок сбоку от середины разворачивает стул
+  const [rx, rz] = [from.x - now.x, from.z - now.z];
+  const twist = Math.max(-0.09, Math.min(0.09, (rz * dx - rx * dz) * 3.5));
+  for (const spin of [twist, 0]) {
+    const next = seatBlock({ ...c, x: c.x + dx, z: c.z + dz, yaw: c.yaw + spin });
+    if (!fits(now, next) || (hits(next, me, WALK.radius) && !hits(now, me, WALK.radius))) continue;
+    const ok = LOOSE.every((o) => {
+      if (o === c || o.part !== c.part || Math.abs(o.x - next.x) > 1.6 || Math.abs(o.z - next.z) > 1.6) return true;
+      const b = seatBlocks.get(o.id)!;
+      const deep = overlap(next, b);
+      if (deep < 0.004 || deep <= overlap(now, b) + 0.001) return true;
+      return shove(o, dx, dz, me, next, depth + 1);
+    });
+    if (!ok) continue;
+    putChair(c, { x: c.x + dx, z: c.z + dz, yaw: c.yaw + spin });
+    return true;
+  }
+  return false;
+}
+/** С разбега стул падает в ту сторону, куда его толкнули, если там есть место */
+function topple(c: Loose, dx: number, dz: number, me: Spot): boolean {
+  if (c.tip || stuck(c.id) || !opened.has(c.part)) return false;
+  const [lx, lz] = [dx * Math.cos(c.yaw) - dz * Math.sin(c.yaw), dx * Math.sin(c.yaw) + dz * Math.cos(c.yaw)];
+  const tip = Math.abs(lz) > Math.abs(lx) ? (lz > 0 ? 1 : 2) : lx > 0 ? 3 : 4;
+  const next = seatBlock({ ...c, tip });
+  if (hits(next, me, WALK.radius) || !fits(seatBlocks.get(c.id)!, next) || LOOSE.some((o) => o !== c && o.part === c.part && overlap(next, seatBlocks.get(o.id)!) > 0.03)) return false;
+  putChair(c, { tip });
+  return true;
+}
+
+/** Комната, в которой находится точка */
+export const roomAt = ({ x, z }: Spot, feet: number, gap = 0): Room | undefined => PLACES.find((r) => opened.has(r.part) && inBox(r, { x, z }, -gap) && feet > r.y - 0.7 && feet < r.y + r.h - 0.3);
+/** Часть церкви, где стоит человек */
+export const partAt = (at: Spot, feet: number): Part => ZONES.find((q) => here(q, feet) && q.solid && inBox(q, at))?.part ?? ZONES.find((q) => here(q, feet) && inBox(q, at))?.part ?? "hall";
 
 /** Насколько высоко может подняться камера: в дверях и под аркой ниже, чем в зале */
-export function ceilingAt({ z }: Spot): number {
-  if (z <= D) return VENUE.wallHeight - 0.25;
-  if (z < Z0) return door.h - 0.15;
-  if (z < Z1) return CORRIDOR.height - 0.2;
-  return z < Z2 ? arch.h - 0.25 : CORRIDOR.height - 0.45;
+export function ceilingAt(at: Spot, feet = 0): number {
+  let low = Infinity;
+  for (const q of ZONES) if (here(q, feet) && inBox(q, at)) low = Math.min(low, q.c - 0.22);
+  return low === Infinity ? feet + 2.2 : low;
 }
 
-/** Высота пола: зал, ступенька перед сценой, сцена */
-export function floorAt({ x, z }: Spot): number {
-  const dx = Math.abs(x - stage.x);
-  if (dx <= stage.hw && z <= front) return VENUE.stageHeight;
-  if (dx <= 2.8 && z <= front + 0.34) return VENUE.stageHeight / 2;
-  return 0;
+/** Высота пола под человеком, чьи ступни на высоте feet: то, что выше полуметра над ними, — уже другой этаж или стол */
+export function floorAt(at: Spot, feet = 0): number {
+  const { x, z } = at;
+  const reach = feet + 0.5;
+  if (feet > -0.55 && inBox(ZONES[0], at)) {
+    const dx = Math.abs(x - stage.x);
+    if (dx <= stage.hw && z <= front) return VENUE.stageHeight;
+    return dx <= 2.8 && z <= front + 0.34 ? VENUE.stageHeight / 2 : 0;
+  }
+  let best = -Infinity;
+  for (const f of FLOORS) if (f.y > best && f.y <= reach && opened.has(f.part) && inBox(f, at)) best = f.y;
+  let spare = -Infinity;
+  for (const q of ZONES) {
+    if (q.y0 > reach || !here(q, feet) || !inBox(q, at)) continue;
+    if (q.solid) best = Math.max(best, q.y0);
+    else spare = Math.max(spare, q.y0);
+  }
+  return best > -Infinity ? best : spare > -Infinity ? spare : 0;
 }
 
-export function free({ x, z }: Spot): boolean {
+/** Помещается ли человек: chairs и doors — считать ли стулья и створки (дядя Коля двери открывает сам) */
+export function free(at: Spot, feet = 0, { chairs = true, doors = true } = {}): boolean {
   const r = WALK.radius;
-  if (!within({ x, z }, r)) return false;
-  return (open ? ALL_BLOCKS : BLOCKS).every((b) => {
-    const [dx, dz] = [x - b.x, z - b.z];
-    const ox = Math.max(0, Math.abs(dx * b.cos + dz * b.sin) - b.hw);
-    const oz = Math.max(0, Math.abs(dz * b.cos - dx * b.sin) - b.hd);
-    return ox * ox + oz * oz >= r * r;
-  });
+  if (!within(at, r, feet)) return false;
+  for (const b of near.get(cell(at.x, at.z)) ?? NONE) if (standing(b, feet) && hits(b, at, r)) return false;
+  if (doors) for (const b of leaves) if (standing(b, feet) && hits(b, at, r)) return false;
+  return !chairs || !inTheWay(at, feet);
+}
+/** Стул, который мешает пройти */
+function inTheWay(at: Spot, feet: number): Loose | undefined {
+  for (const c of LOOSE) {
+    if (Math.abs(c.x - at.x) > 1.5 || Math.abs(c.z - at.z) > 1.5 || !opened.has(c.part) || Math.abs(feet - c.y) > 0.75) continue;
+    if (hits(seatBlocks.get(c.id)!, at, WALK.radius)) return c;
+  }
 }
 
+/** Сколько стульев сдвинулось за последний move: толкать их тяжелее, чем идти */
+export const pushing = { count: 0 };
 /**
  * Шаг с обходом: если прямо не пройти, человек скользит вдоль препятствия. feet — высота ступней: в прыжке можно
- * оказаться там, куда шагом не подняться. Спуститься можно с любой высоты.
+ * оказаться там, куда шагом не подняться. Спуститься можно с любой высоты. force — с какой скоростью человек налетает
+ * на стулья: 0 — обходит их, иначе толкает, а с разбега роняет.
  */
-export function move(from: Spot, dx: number, dz: number, feet = floorAt(from)): Spot {
+export function move(from: Spot, dx: number, dz: number, feet = floorAt(from), force = 0): Spot {
   const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.05));
+  pushing.count = 0;
   let at = from;
   for (let i = 0; i < steps; i++) {
     const [sx, sz] = [dx / steps, dz / steps];
+    if (force > 0) {
+      const ahead = { x: at.x + sx, z: at.z + sz };
+      for (let k = 0; k < 3; k++) {
+        const c = inTheWay(ahead, feet);
+        // стул, внутри которого человек уже стоит, он не толкает, а выходит из него
+        if (!c || !(force > 1.75 && topple(c, sx, sz, at)) && !shove(c, sx, sz, at)) break;
+        pushing.count++;
+      }
+    }
     const next = [0, 0.5, -0.5, 1, -1, 1.35, -1.35]
       .map((a) => ({ x: at.x + (sx * Math.cos(a) - sz * Math.sin(a)) * Math.cos(a), z: at.z + (sx * Math.sin(a) + sz * Math.cos(a)) * Math.cos(a) }))
-      .find((p) => free(p) && floorAt(p) - feet <= WALK.climb);
+      .find((p) => free(p, feet) && floorAt(p, feet) - feet <= WALK.climb);
     if (!next) break;
     at = next;
-    feet = Math.max(feet, floorAt(at));
+    feet = Math.max(feet, floorAt(at, feet));
   }
+  return at;
+}
+/** Ближайшее свободное место: закрытая дверь или придвинутый стул могли оказаться прямо на человеке */
+export function escape(at: Spot, feet: number): Spot {
+  if (free(at, feet)) return at;
+  for (let r = 0.05; r < 1.2; r += 0.05)
+    for (let a = 0; a < 16; a++) {
+      const p = { x: at.x + Math.cos((a * Math.PI) / 8) * r, z: at.z + Math.sin((a * Math.PI) / 8) * r };
+      if (free(p, feet) && Math.abs(floorAt(p, feet) - feet) <= WALK.climb) return p;
+    }
   return at;
 }
 
@@ -156,38 +337,81 @@ export const turn = (view: { yaw: number; pitch: number }, dx: number, dy: numbe
   pitch: Math.min(limit, Math.max(-limit, view.pitch - dy * TURN)),
 });
 
-const facing = (thing: Spot, reach: number) => (at: Spot, yaw: number): boolean => {
+const facing = (thing: Spot, reach: number, least = 0.6) => (at: Spot, yaw: number): boolean => {
   const [dx, dz] = [thing.x - at.x, thing.z - at.z];
   const d = Math.hypot(dx, dz);
-  return d < reach && (-dx * Math.sin(yaw) - dz * Math.cos(yaw)) / d > 0.6;
+  return d < reach && (-dx * Math.sin(yaw) - dz * Math.cos(yaw)) / d > least;
 };
-/** Человек стоит у выключателей и смотрит в их сторону */
+/** Человек стоит у выключателей зала и смотрит в их сторону */
 export const atSwitches = facing(SWITCHES, 1.7);
 /** То же у ящика для десятины */
 export const atTithe = facing(TITHE, 1.7);
 
-export type Chair = Spot & { id: string; yaw: number };
-const CHAIRS: Chair[] = SEATS.map((s) => ({ id: s.id, ...toWorld(s.x, s.y), yaw: chairYaw(s) }));
+/** Ближайшее из того, на что человек смотрит */
+function ahead<T>(at: Spot, yaw: number, things: Iterable<T>, where: (t: T) => Spot, reach: number, least: number): T | null {
+  let best: T | null = null;
+  let score = Infinity;
+  for (const t of things) {
+    const p = where(t);
+    const [dx, dz] = [p.x - at.x, p.z - at.z];
+    const d = Math.hypot(dx, dz) || 1e-6;
+    if (d > reach) continue;
+    const look = (-dx * Math.sin(yaw) - dz * Math.cos(yaw)) / d;
+    if (look < least || d * (2 - look) >= score) continue;
+    best = t;
+    score = d * (2 - look);
+  }
+  return best;
+}
+/** Дверь перед человеком: видна створка или сам проём. handle — где у неё ручка */
+export type DoorAhead = { key: string; open: boolean; handle: Spot & { y: number } };
+export function doorAhead(at: Spot, yaw: number, feet: number): DoorAhead | null {
+  const level = DOORS.filter((d) => opened.has(d.part) && Math.abs(feet - d.y) < 1);
+  const handle = (d: Door) => {
+    const a = d.open ? d.ajar : d.shut;
+    return { x: d.hinge.x + Math.cos(a) * (d.w - 0.08), z: d.hinge.z - Math.sin(a) * (d.w - 0.08) };
+  };
+  const seen = level.flatMap((d) => [{ d, p: d.at }, { d, p: handle(d) }, { d, p: { x: (handle(d).x + d.hinge.x) / 2, z: (handle(d).z + d.hinge.z) / 2 } }]);
+  const d = ahead(at, yaw, seen, (q) => q.p, 1.35, 0.5)?.d;
+  return d ? { key: d.key, open: doorOpen(d.key), handle: { ...handle(d), y: d.y + Math.min(1, d.h - 0.2) } } : null;
+}
+const spotsOf = (kind: string) => PARTS.flatMap((part) => PLANS[part].spots.filter((s) => s.kind === kind).map((s) => ({ ...s, part })));
+const LOCKED = spotsOf("locked");
+/** Запертая дверь перед человеком */
+export const lockedAhead = (at: Spot, yaw: number, feet: number) => ahead(at, yaw, LOCKED.filter((s) => opened.has(s.part) && Math.abs(feet - s.y) < 1), (s) => s, 1.25, 0.55);
+const KEYS = PARTS.flatMap((part) => PLANS[part].switches.map((s, i) => ({ ...s, part, id: `${part}:${i}` })));
+export type WallSwitch = (typeof KEYS)[number];
+/** Выключатель в комнате, до которого можно дотянуться */
+export const switchAhead = (at: Spot, yaw: number, feet: number): WallSwitch | null => ahead(at, yaw, KEYS.filter((s) => opened.has(s.part) && Math.abs(feet + 1.05 - s.y) < 1), (s) => s, 1.35, 0.55);
+/** Где стоят метла и кресло у компьютера */
+export const [BROOM] = spotsOf("broom");
+export const [DESK] = spotsOf("pc");
+
+/** Стул, на который можно сесть. loose — его можно двигать; у лавок и диванов его нет */
+export type Chair = Spot & { id: string; yaw: number; y: number; pull: number; tip: number; loose: Loose | null };
+const PEWS: Chair[] = [...spotsOf("seat"), ...spotsOf("pc")].map((s, i) => ({ id: `${s.kind}:${i}`, x: s.x, z: s.z, y: s.y, yaw: s.yaw + Math.PI, pull: 0, tip: 0, loose: null, part: s.part }));
+export const deskChair = (c: Chair) => c.id.startsWith("pc:");
 
 /** Стул, на который человек смотрит с расстояния вытянутой руки; yaw — куда повёрнута голова (0 — к сцене) */
-export function chairAhead(at: Spot, yaw: number, vacant: (id: string) => boolean): Chair | null {
+export function chairAhead(at: Spot, yaw: number, vacant: (id: string) => boolean, feet = 0): Chair | null {
   let best: Chair | null = null;
   let least = Infinity;
-  for (const c of CHAIRS) {
+  const look = (c: Spot & { id: string; y: number }, make: () => Chair) => {
     const [dx, dz] = [c.x - at.x, c.z - at.z];
     const d = Math.hypot(dx, dz);
     const facing = (-dx * Math.sin(yaw) - dz * Math.cos(yaw)) / d;
     const score = d * (2 - facing);
     // вплотную хватает и стула сбоку, издалека на него надо смотреть
-    if (d > 1.2 || facing < (d < 0.85 ? -0.1 : 0.55) || score >= least || !vacant(c.id)) continue;
-    best = c;
+    if (d > 1.2 || Math.abs(feet - c.y) > 0.75 || facing < (d < 0.85 ? -0.1 : 0.55) || score >= least || !vacant(c.id)) return;
+    best = make();
     least = score;
-  }
+  };
+  for (const c of LOOSE) if (opened.has(c.part)) look(c, () => ({ id: c.id, x: c.x, z: c.z, y: c.y, yaw: c.yaw, pull: c.pull, tip: c.tip, loose: c }));
+  for (const c of PEWS) if (opened.has((c as Chair & { part: Part }).part)) look(c, () => c);
   return best;
 }
 
-/** На сколько отодвигается стул, м, и сколько длится вся посадка, с */
-const PULL = 0.48;
+/** Сколько длится вся посадка, с */
 export const SIT_SECONDS = 1.9;
 const ease = (k: number, a: number, b: number) => {
   const t = Math.min(1, Math.max(0, (k - a) / (b - a)));
@@ -196,39 +420,35 @@ const ease = (k: number, a: number, b: number) => {
 
 /**
  * Посадка за стол, k от 0 до 1: стул отодвигается, человек обходит его сбоку, садится и придвигается к столу.
+ * К стулу, перед которым свободно, человек подходит спереди и просто садится.
  * out — на сколько стул отодвинут, sit — насколько человек сел, hold — рука на спинке.
  */
-export function sitting(at: Spot, chair: Chair, k: number): Spot & { out: number; sit: number; hold: number } {
-  const out = PULL * (ease(k, 0.04, 0.32) - ease(k, 0.78, 1));
+export function sitting(at: Spot, chair: Pick<Chair, "x" | "z" | "yaw" | "pull">, k: number): Spot & { out: number; sit: number; hold: number } {
+  const { pull } = chair;
+  const out = pull * (ease(k, 0.04, 0.32) - ease(k, 0.78, 1));
   const [bx, bz] = [Math.sin(chair.yaw), Math.cos(chair.yaw)]; // от стола назад
   const [dx, dz] = [at.x - chair.x, at.z - chair.z];
   const [side, behind] = [dx * bz - dz * bx, dx * bx + dz * bz];
   const go = ease(k, 0.24, 0.68);
   // кто стоит за спинкой, отступает вместе со стулом
-  const yieldBack = Math.abs(side) < 0.45 && behind > 0 ? Math.max(0, PULL * ease(k, 0.04, 0.32) + 0.42 - behind) : 0;
+  const yieldBack = pull && Math.abs(side) < 0.45 && behind > 0 ? Math.max(0, pull * ease(k, 0.04, 0.32) + 0.42 - behind) : 0;
   const from = { x: at.x + bx * yieldBack, z: at.z + bz * yieldBack };
   const s = side < 0 ? -0.62 : 0.62;
-  const by = { x: chair.x + bz * s + bx * 0.3, z: chair.z - bx * s + bz * 0.3 };
+  const [across, along] = pull ? [s, 0.3] : behind > 0 ? [s * 1.3, -0.35] : [side * 0.3, -0.5];
+  const by = { x: chair.x + bz * across + bx * along, z: chair.z - bx * across + bz * along };
   const to = { x: chair.x + bx * out, z: chair.z + bz * out };
   const mix = (q: "x" | "z") => (1 - go) ** 2 * from[q] + 2 * go * (1 - go) * by[q] + go * go * to[q];
-  return { x: mix("x"), z: mix("z"), out, sit: ease(k, 0.56, 0.82), hold: ease(k, 0, 0.08) * (1 - ease(k, 0.24, 0.4)) };
+  return { x: mix("x"), z: mix("z"), out, sit: ease(k, 0.56, 0.82), hold: pull ? ease(k, 0, 0.08) * (1 - ease(k, 0.24, 0.4)) : 0 };
 }
 
-/** Высокие препятствия: сквозь них камера не смотрит. Столы и стулья ниже её, ими она не ограничена */
-const TALL: Block[] = [
-  ...PILLARS.map((p) => toWorld(p.x + p.size / 2, p.y + p.size / 2)).map((p) => block(p.x, p.z, 0.5, 0.5)),
-  // пульт низкий, камера смотрит поверх него
-  ...HUT_WALLS,
-  block(stage.x, back + upperD / 2, upperW, upperD),
-  block(stage.x - 3.85, stage.z + 0.65, 1.5, 2.3),
-];
-
-/** Сколько метров по направлению (dx, dz — единичный вектор) свободно для камеры за спиной, не больше max */
-export function clearance({ x, z }: Spot, dx: number, dz: number, max: number): number {
+/** Сколько метров по направлению (dx, dz — единичный вектор) свободно для камеры за спиной, не больше max: столы и стулья ниже её, мешают только стены, колонны и створки */
+export function clearance({ x, z }: Spot, dx: number, dz: number, max: number, feet = 0): number {
   const gap = 0.16;
   for (let d = 0.1; d <= max; d += 0.06) {
-    const [px, pz] = [x + dx * d, z + dz * d];
-    if (!within({ x: px, z: pz }, gap) || TALL.some((b) => Math.abs(px - b.x) < b.hw + gap && Math.abs(pz - b.z) < b.hd + gap)) return Math.max(0, d - 0.06);
+    const p = { x: x + dx * d, z: z + dz * d };
+    if (!within(p, gap, feet)) return Math.max(0, d - 0.06);
+    for (const b of near.get(cell(p.x, p.z)) ?? NONE) if (b.tall && standing(b, feet) && hits(b, p, gap)) return Math.max(0, d - 0.06);
+    for (const b of leaves) if (standing(b, feet) && hits(b, p, 0.1)) return Math.max(0, d - 0.06);
   }
   return max;
 }

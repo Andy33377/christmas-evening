@@ -1,6 +1,6 @@
 import { censor } from "../../../server/online/censor.mjs";
 import { tmaFetch } from "@/lib/telegram/webapp-client";
-import { GOLD, type Hero } from "@/lib/walk";
+import { GOLD, type Hero } from "@/lib/heroes";
 import { BASE_HERO, isHero, PHRASES, pack, unpack, type Card, type FromRelay, type Pose } from "./protocol";
 import { Track } from "./track";
 

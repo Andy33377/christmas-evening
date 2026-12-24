@@ -3,8 +3,9 @@ import { FLAT } from "@/lib/hands";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
-import { GOLD, heroModel, type Hero } from "@/lib/walk";
+import { GOLD, heroModel, type Hero } from "@/lib/heroes";
 import { dimmable } from "./lamps";
+import { roomTinted } from "./room-light";
 import { living } from "./shaders";
 import { GEAR } from "@/lib/shop/items";
 import { createGear, type Gear, type RingSpot } from "./gear";
@@ -64,7 +65,7 @@ function dress(old: THREE.Material, gold = false): THREE.Material {
   if (transparent) Object.assign(m, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
   else Object.assign(m, { alphaTest: 0.4, alphaToCoverage: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor }); // пряди волос с мягким краем
   living(m);
-  return dimmable(m);
+  return roomTinted(dimmable(m));
 }
 
 const meshesOf = (o: THREE.Object3D | undefined) => {

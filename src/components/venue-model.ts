@@ -4,6 +4,7 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { STAGE } from "@/lib/hall-layout";
 import { dimmable } from "./lamps";
+import { createFittings, type Fittings } from "./venue-rooms";
 import { HALL_GLSL, hallLight } from "./shaders";
 import { layoutHash, toWorld, VENUE } from "@/lib/venue";
 
@@ -19,8 +20,8 @@ export type VenueModel = {
   top: THREE.Object3D[];
   /** хвоя на стене и колоннах: сверху видна только та, что на стене */
   garlands: THREE.Material[];
-  /** закрытые створки двери в коридор: видны, пока коридор не загружен */
-  shut: THREE.Object3D | null;
+  /** двери и стулья, которые можно двигать */
+  fit: Fittings;
   tiles: Tiles;
   chair: THREE.BufferGeometry;
   /** облегчённый стул для дальнего плана */
@@ -265,7 +266,10 @@ export async function loadVenue(): Promise<VenueModel | null> {
   const settingFar = sample(root, "setting_far", 0.7);
   const glass = sample(root, "glass", 1.2);
   const lectern = root.getObjectByName("GLASS_LECTERN");
+  const fit = createFittings("hall", root, tiles, dimmable);
   flatten(root, tiles);
+  // картинкам нужен общий лист, он приходит с остальными помещениями (dressHall)
+  for (const o of root.children) if (o.name.startsWith("ART")) o.visible = false;
   lectern?.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     o.geometry.computeVertexNormals();
@@ -277,5 +281,5 @@ export async function loadVenue(): Promise<VenueModel | null> {
   for (const n of ["INNER", "TRIM_INNER"]) root.getObjectByName(n)?.traverse((o) => o instanceof THREE.Mesh && inner.push(o.material));
   const garlands: THREE.Material[] = [];
   root.getObjectByName("FOLIAGE_TOP")?.traverse((o) => o instanceof THREE.Mesh && garlands.push(o.material));
-  return { root, tiles, shut: root.getObjectByName("DOOR_SHUT") ?? null, chair, chairFar: chairFar ?? chair, setting, settingFar, glass, square, weave: tiles.weave, inner, top: root.children.filter((o) => ["TOP", "LIGHTS_TOP"].includes(o.name)), garlands };
+  return { root, tiles, fit, chair, chairFar: chairFar ?? chair, setting, settingFar, glass, square, weave: tiles.weave, inner, top: root.children.filter((o) => ["TOP", "LIGHTS_TOP"].includes(o.name)), garlands };
 }

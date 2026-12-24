@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Armchair, ArrowBigUp, ChevronsDown, ChevronsUp, Grip, HandCoins, HandsFolded, Lightbulb, LightbulbOff, MessageCircle, PersonStanding, Smartphone, type LucideIcon } from "lucide-react";
-import { LAMPS } from "@/lib/venue";
+import { Armchair, ArrowBigUp, ChevronsDown, ChevronsUp, DoorClosed, DoorOpen, Grip, HandCoins, HandsFolded, Lightbulb, LightbulbOff, MessageCircle, PersonStanding, Smartphone, type LucideIcon } from "lucide-react";
 import { haptic } from "@/lib/telegram/webapp-client";
 
 /**
@@ -10,13 +9,15 @@ import { haptic } from "@/lib/telegram/webapp-client";
  * копится до ближайшего кадра: поворот головы (px вправо и вниз), приближение камеры (во сколько раз), прыжок, сесть
  * или встать, начать или закончить молитву (стоя или на коленях), предложить обняться или согласиться, сказать фразу (её номер) или своё сообщение, нажатая кнопка света, звёзды положены в ящик и нажатие на экран (доли экрана, 0…1): им можно щёлкнуть выключателем.
  */
-export type WalkInput = { side: number; ahead: number; run: boolean; low: boolean; lookX: number; lookY: number; zoom: number; jump: boolean; act: boolean; pray: boolean; kneel: boolean; hug: boolean; yes: number | null; lamp: number | null; say: number | string | null; gave: boolean; tap: { x: number; y: number } | null };
-export const stillInput = (): WalkInput => ({ side: 0, ahead: 0, run: false, low: false, lookX: 0, lookY: 0, zoom: 1, jump: false, act: false, pray: false, kneel: false, hug: false, yes: null, lamp: null, say: null, gave: false, tap: null });
-/** Что предложить у стула: сесть, встать или ничего */
-export type ChairAct = "sit" | "stand" | null;
+export type WalkInput = { side: number; ahead: number; run: boolean; low: boolean; lookX: number; lookY: number; zoom: number; jump: boolean; act: boolean; pray: boolean; kneel: boolean; hug: boolean; yes: number | null; lamp: number | null; door: boolean; say: number | string | null; gave: boolean; tap: { x: number; y: number } | null };
+export const stillInput = (): WalkInput => ({ side: 0, ahead: 0, run: false, low: false, lookX: 0, lookY: 0, zoom: 1, jump: false, act: false, pray: false, kneel: false, hug: false, yes: null, lamp: null, door: false, say: null, gave: false, tap: null });
+/** Что предложить у стула: сесть, встать, поднять упавший или ничего */
+export type ChairAct = "sit" | "stand" | "lift" | null;
+/** Дверь перед человеком: что с ней можно сделать; locked — заперта */
+export type DoorAct = "open" | "close" | "locked" | null;
 
-/** Горят ли ряды светильников; null — выключатели далеко */
-export type LampState = boolean[] | null;
+/** Клавиши выключателя, у которого стоит человек: что гасят и горит ли; null — выключатели далеко */
+export type LampState = { name: string; on: boolean }[] | null;
 
 const REACH = 46;
 const TAP_PX = 8;
@@ -50,7 +51,7 @@ function PadButton({ label, Icon, onPress, pressed, className = "", text }: { la
 }
 
 /** Управление как в играх от первого лица: джойстик слева, обзор пальцем, кнопки справа; на компьютере — мышь и клавиши. */
-export function WalkPad({ onInput, chair, lights, praying, together, chatting, onChat, onActions, tithe, onTithe, busy, aim }: { onInput: (change: (input: WalkInput) => void) => void; chair: ChairAct; lights: LampState; praying: boolean; /** открыть круг действий */ onActions: () => void; /** в зале есть связь с другими людьми */ together: boolean; chatting: boolean; onChat: (open: boolean) => void; /** рядом ящик для десятины */ tithe: boolean; onTithe: () => void; /** открыто окно чата или десятины: кнопки под ним спрятаны */ busy: boolean; aim: boolean }) {
+export function WalkPad({ onInput, chair, door, lights, praying, together, chatting, onChat, onActions, tithe, onTithe, busy, aim }: { onInput: (change: (input: WalkInput) => void) => void; chair: ChairAct; door: DoorAct; lights: LampState; praying: boolean; /** открыть круг действий */ onActions: () => void; /** в зале есть связь с другими людьми */ together: boolean; chatting: boolean; onChat: (open: boolean) => void; /** рядом ящик для десятины */ tithe: boolean; onTithe: () => void; /** открыто окно чата или десятины: кнопки под ним спрятаны */ busy: boolean; aim: boolean }) {
   const base = useRef<HTMLDivElement>(null);
   const knob = useRef<HTMLDivElement>(null);
   const touches = useRef(new Map<number, Touch>());
@@ -83,6 +84,7 @@ export function WalkPad({ onInput, chair, lights, praying, together, chatting, o
     if (low) crouch(false);
     send({ pray: true });
   };
+  const swing = () => send({ door: true });
   const lamp = (i: number) => {
     haptic("tap");
     send({ lamp: i });
@@ -218,8 +220,8 @@ export function WalkPad({ onInput, chair, lights, praying, together, chatting, o
   const grab = (e: React.MouseEvent<HTMLDivElement>) => {
     if (busy) return; // кнопка окна исчезла под курсором, и щелчок достался залу: мышь нужна окну
     if (e.target !== e.currentTarget || (e.nativeEvent as PointerEvent).pointerType !== "mouse") return;
-    if (document.pointerLockElement === e.currentTarget) return chair || lights || tithe ? interact() : undefined;
-    if (dragged.current > 6 || lights || tithe) return;
+    if (document.pointerLockElement === e.currentTarget) return chair || door || lights || tithe ? interact() : undefined;
+    if (dragged.current > 6 || lights || door || tithe) return;
     try {
       void Promise.resolve(e.currentTarget.requestPointerLock?.()).catch(() => {});
     } catch {}
@@ -237,15 +239,16 @@ export function WalkPad({ onInput, chair, lights, praying, together, chatting, o
         <div ref={knob} className="absolute inset-0 m-auto h-12 w-12 rounded-full bg-ivory/75" />
       </div>
       {lights && !busy && (
-        <div role="group" aria-label="Свет в зале" className="fade absolute inset-x-0 top-[calc(var(--safe-top)+72px)] mx-auto flex w-fit gap-2">
-          {LAMPS.groups.map(({ name }, i) => (
-            <PadButton key={name} label={`Свет: ${name.toLowerCase()}`} text={name} Icon={lights[i] ? Lightbulb : LightbulbOff} pressed={lights[i]} onPress={() => lamp(i)} className="h-12 px-3.5" />
+        <div role="group" aria-label="Свет" className="fade absolute inset-x-0 top-[calc(var(--safe-top)+72px)] mx-auto flex w-fit max-w-[calc(100%-24px)] flex-wrap justify-center gap-2">
+          {lights.map(({ name, on }, i) => (
+            <PadButton key={name} label={`Свет: ${name.toLowerCase()}`} text={name} Icon={on ? Lightbulb : LightbulbOff} pressed={on} onPress={() => lamp(i)} className="h-12 px-3.5" />
           ))}
         </div>
       )}
       {/* кнопки стоят два на два: столбиком они не помещаются, когда телефон набок */}
       <div className={`pointer-events-none absolute bottom-[calc(var(--safe-bottom)+22px)] short:bottom-[calc(var(--safe-bottom)+8px)] right-[calc(var(--safe-right)+16px)] flex flex-col items-end gap-3 *:pointer-events-auto ${quiet}`}>
-        {chair && <PadButton label={chair === "sit" ? "Сесть на стул" : "Встать"} text={chair === "sit" ? "Сесть" : "Встать"} Icon={chair === "sit" ? Armchair : PersonStanding} onPress={act} className="fade h-12 px-5" />}
+        {door && chair !== "stand" && <PadButton label={door === "close" ? "Закрыть дверь" : "Открыть дверь"} text={door === "close" ? "Закрыть" : "Открыть"} Icon={door === "close" ? DoorClosed : DoorOpen} onPress={swing} className="fade h-12 px-5" />}
+        {chair && <PadButton label={{ sit: "Сесть на стул", stand: "Встать", lift: "Поднять стул" }[chair]} text={{ sit: "Сесть", stand: "Встать", lift: "Поднять" }[chair]} Icon={chair === "stand" ? PersonStanding : Armchair} onPress={act} className="fade h-12 px-5" />}
         {tithe && !chair && <PadButton label="Положить десятину" text="Десятина" Icon={HandCoins} onPress={give} className="fade h-12 px-5" />}
         {praying && <PadButton label="Закончить молитву" text="Аминь" Icon={HandsFolded} onPress={pray} className="fade h-12 px-5" />}
         <div className="grid grid-cols-2 place-items-center gap-3">
@@ -272,7 +275,7 @@ export function WalkPad({ onInput, chair, lights, praying, together, chatting, o
           ) : (
             <>
               <span className="pointer-fine:hidden">Слева идти, справа смотреть. Джойстик до упора вперёд — бег</span>
-              <span className="hidden pointer-fine:inline">Щёлкните, чтобы смотреть мышью. WASD — идти, Shift — бег, пробел — прыжок, C — пригнуться, E — сесть или щёлкнуть выключателем, F — помолиться, Q — действия, T — чат</span>
+              <span className="hidden pointer-fine:inline">Щёлкните, чтобы смотреть мышью. WASD — идти, Shift — бег, пробел — прыжок, C — пригнуться, E — сесть, открыть дверь или щёлкнуть выключателем, F — помолиться, Q — действия, T — чат</span>
             </>
           )}
         </p>
