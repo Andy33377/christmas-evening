@@ -53,8 +53,7 @@ R6.finish(sand, ceil, [(0.92, beige), (HB, white)], bands_of={"S": [(HB, beige)]
 V.finish(concrete, ceil, [(HB, bark)])
 Y.finish(None, ceil, [(2.62, bark)], (0.08, mat("skirt_grey", 0xb9b7b1)))
 for s in (M.N, M.S, B.N, B.W):
-    for a, b in s.free(TILE):
-        s.slab(a, b, TILE - 0.012, TILE + 0.012, 0, 0.012, cap)
+    trim(s, TILE - 0.012, TILE + 0.012, 0.012, cap)
 
 # площадка: радиатор, швабры, железная дверь под маршем
 def white_leaf(w, h, s):
@@ -111,6 +110,21 @@ with M.N.on(3.4, 1.72):
     canvas("teal1", 0.42, 0.56)
 with M.N.on(-0.45, 1.72):
     canvas("teal2", 0.42, 0.56)
+# к празднику: гирлянды под потолком, доска объявлений, картины
+for s_, u0, u1 in ((M.N, 1.7, 5.6), (M.S, -0.8, 3.4)):
+    bow_garland(s_, u0, u1, 2.14, 0.1, 0.05, 46, 0.04, 0.15)
+with M.N.on(2.35, 1.7):
+    corkboard(1.0, 0.72, C.oak)
+    for x_, y_, n_, w_ in ((-0.31, 0.05, "schedule", 0.3), (0.03, 0.03, "notice", 0.25), (0.33, 0.06, "calendar", 0.26)):
+        with place(x_, y_, 0.026):
+            art(n_, w_)
+with M.S.on(1.1, 1.72):
+    canvas("worlds", 0.46, None, 0.02, C.oak, 0.022)
+with M.S.on(2.0, 1.72):
+    canvas("journey", 0.86, None, 0.02, C.oak, 0.022)
+with B.N.on(7.0, 1.72):
+    canvas("landing", 0.62, None, 0.02, C.oak, 0.022)
+bow_garland(B.N, 6.1, 8.0, 2.14, 0.12, 0.05, 46, 0.04, 0.15)
 with place(4.75, F0, 8.03, 0):  # фанерный щит у стены
     v = [(-0.75, 0), (0.75, 0), (0.75, 0.5), (0.5, 0.62), (0.32, 0.95), (0.1, 1.02), (-0.12, 0.92), (-0.4, 0.66), (-0.75, 0.6)]
     put(recalc(add("DECOR", "ply", [P(x, y, z + (1.02 - y) * 0.16) for z in (0, 0.02) for x, y in v], [tuple(range(9)), tuple(range(17, 8, -1))] + [(k, k + 9, (k + 1) % 9 + 9, (k + 1) % 9) for k in range(9)], mat("plywood", 0xd8bd92))))
@@ -315,6 +329,18 @@ for x, z, n in ((-13.0, 13.35, 5), (-12.4, 13.4, 4)):
     with place(x, YF, z, math.pi):
         stack(n, office, 0.09)
 frame(Y.S, -11.33, -10.47, 2.06, C.plastic, 0.06)
+# молодёжный зал: картины, гирлянды вдоль стен, растение в углу
+for u, n_ in ((-6.3, "teal0"), (-5.75, "teal1"), (-5.2, "teal2")):
+    with Y.S.on(u, 1.72):
+        canvas(n_, 0.44, 0.58)
+with Y.N.on(-7.0, 1.75):
+    canvas("journey", 1.3, None, 0.02, C.oak, 0.024)
+with Y.N.on(-11.4, 1.75):
+    canvas("ourclass", 0.5, None, 0.02, C.oak, 0.022)
+for s_, u0, u1 in ((Y.N, -13.2, -5.6), (Y.S, -9.8, -4.8)):
+    bow_garland(s_, u0, u1, 2.44, 0.12, 0.05, 40, 0.045, 0.16)
+with V.S.on(-1.55, 1.75):
+    canvas("welcome", 0.42, None, 0.02, C.oak, 0.022)
 
 
 def chair_store(r, k):

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Armchair, ArrowBigUp, ChevronsDown, ChevronsUp, DoorClosed, DoorOpen, Grab, Grip, HandCoins, HandsFolded, Lightbulb, LightbulbOff, MessageCircle, MonitorPlay, PersonStanding, Smartphone, Zap, type LucideIcon } from "lucide-react";
+import { Armchair, ArrowBigUp, CarFront, ChevronsDown, ChevronsUp, DoorClosed, DoorOpen, Grab, Grip, HandCoins, HandsFolded, Lightbulb, LightbulbOff, Megaphone, MessageCircle, MonitorPlay, PersonStanding, Smartphone, Zap, type LucideIcon } from "lucide-react";
 import { haptic } from "@/lib/telegram/webapp-client";
 
 /**
@@ -12,7 +12,7 @@ import { haptic } from "@/lib/telegram/webapp-client";
 export type WalkInput = { side: number; ahead: number; run: boolean; low: boolean; lookX: number; lookY: number; zoom: number; jump: boolean; act: boolean; pray: boolean; kneel: boolean; hug: boolean; yes: number | null; /** подарить вещь или сделать предложение */ gift: number | null; /** ответ на подарок */ reply: { from: number; yes: boolean } | null; lamp: number | null; door: boolean; /** захлопнуть дверь с размаху */ slam: boolean; /** взять стул в руки или поставить */ take: boolean; say: number | string | null; gave: boolean; use: boolean; tap: { x: number; y: number } | null };
 export const stillInput = (): WalkInput => ({ side: 0, ahead: 0, run: false, low: false, lookX: 0, lookY: 0, zoom: 1, jump: false, act: false, pray: false, kneel: false, hug: false, yes: null, gift: null, reply: null, lamp: null, door: false, slam: false, take: false, say: null, gave: false, use: false, tap: null });
 /** Что предложить у стула: сесть (и взять его в руки, если он не прибит), встать, поднять упавший, поставить или ничего */
-export type ChairAct = "sit" | "bench" | "stand" | "lift" | "put" | null;
+export type ChairAct = "sit" | "bench" | "stand" | "put" | null;
 /** Дверь перед человеком: что с ней можно сделать */
 export type DoorAct = "open" | "close" | null;
 
@@ -51,7 +51,7 @@ export function PadButton({ label, Icon, onPress, pressed, className = "", text 
 }
 
 /** Управление как в играх от первого лица: джойстик слева, обзор пальцем, кнопки справа; на компьютере — мышь и клавиши. */
-export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, together, chatting, onChat, onActions, tithe, onTithe, thing, racing, news, busy, aim }: { onInput: (change: (input: WalkInput) => void) => void; chair: ChairAct; door: DoorAct; /** сидит за компьютером с камерами */ desk: boolean; onWatch: () => void; lights: LampState; praying: boolean; /** открыть круг действий */ onActions: () => void; /** в зале есть связь с другими людьми */ together: boolean; chatting: boolean; onChat: (open: boolean) => void; /** рядом ящик для десятины */ tithe: boolean; onTithe: () => void; /** вещь рядом: что с ней можно сделать */ thing: { label: string; Icon: LucideIcon } | null; /** идёт игра на время: сверху её часы */ racing: boolean; /** там же видна награда: подсказка подождёт */ news: boolean; /** открыто окно чата или десятины: кнопки под ним спрятаны */ busy: boolean; aim: boolean }) {
+export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, together, chatting, onChat, onActions, tithe, onTithe, thing, racing, news, busy, aim, driving = false }: { /** за рулём: вместо прыжка — сигнал, вместо остального — выйти */ driving?: boolean; onInput: (change: (input: WalkInput) => void) => void; chair: ChairAct; door: DoorAct; /** сидит за компьютером с камерами */ desk: boolean; onWatch: () => void; lights: LampState; praying: boolean; /** открыть круг действий */ onActions: () => void; /** в зале есть связь с другими людьми */ together: boolean; chatting: boolean; onChat: (open: boolean) => void; /** рядом ящик для десятины */ tithe: boolean; onTithe: () => void; /** вещь рядом: что с ней можно сделать */ thing: { label: string; Icon: LucideIcon } | null; /** идёт игра на время: сверху её часы */ racing: boolean; /** там же видна награда: подсказка подождёт */ news: boolean; /** открыто окно чата или десятины: кнопки под ним спрятаны */ busy: boolean; aim: boolean }) {
   const base = useRef<HTMLDivElement>(null);
   const knob = useRef<HTMLDivElement>(null);
   const touches = useRef(new Map<number, Touch>());
@@ -103,7 +103,7 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
   const chat = () => together && openWindow(() => onChat(!chatting));
   const give = () => openWindow(onTithe);
   const watch = () => openWindow(onWatch);
-  const actions = () => openWindow(onActions);
+  const actions = () => !driving && openWindow(onActions);
   const touch = () => {
     haptic("tap");
     send({ use: true });
@@ -259,6 +259,7 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
       )}
       {/* кнопки стоят два на два: столбиком они не помещаются, когда телефон набок */}
       <div className={`pointer-events-none absolute bottom-[calc(var(--safe-bottom)+22px)] short:bottom-[calc(var(--safe-bottom)+8px)] right-[calc(var(--safe-right)+16px)] flex flex-col items-end gap-3 *:pointer-events-auto ${quiet}`}>
+        {driving && <PadButton label="Выйти из машины" text="Выйти" Icon={CarFront} onPress={act} className="fade h-12 px-5" />}
         {near && <PadButton label={near.label} text={near.label} Icon={near.Icon} onPress={touch} className="fade h-12 px-5" />}
         {door && chair !== "stand" && chair !== "put" && (
           <div className="flex gap-2">
@@ -269,11 +270,11 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
         {desk && <PadButton label="Смотреть камеры" text="Камеры" Icon={MonitorPlay} onPress={watch} className="fade h-12 px-5" />}
         {chair && !near && (
           <div className="flex gap-2">
-            {(chair === "sit" || chair === "lift") && <PadButton label="Взять стул" text="Взять" Icon={Grab} onPress={take} className="fade h-12 px-4" />}
+            {chair === "sit" && <PadButton label="Взять стул" text="Взять" Icon={Grab} onPress={take} className="fade h-12 px-4" />}
             {chair === "put" ? (
               <PadButton label="Поставить стул" text="Поставить" Icon={Armchair} onPress={take} className="fade h-12 px-5" />
             ) : (
-              <PadButton label={chair === "stand" ? "Встать" : chair === "lift" ? "Поднять стул" : "Сесть на стул"} text={chair === "stand" ? "Встать" : chair === "lift" ? "Поднять" : "Сесть"} Icon={chair === "stand" ? PersonStanding : Armchair} onPress={act} className="fade h-12 px-5" />
+              <PadButton label={chair === "stand" ? "Встать" : "Сесть на стул"} text={chair === "stand" ? "Встать" : "Сесть"} Icon={chair === "stand" ? PersonStanding : Armchair} onPress={act} className="fade h-12 px-5" />
             )}
           </div>
         )}
@@ -281,9 +282,15 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
         {praying && <PadButton label="Закончить молитву" text="Аминь" Icon={HandsFolded} onPress={pray} className="fade h-12 px-5" />}
         <div className="grid grid-cols-2 place-items-center gap-3">
           {together && <PadButton label="Чат" Icon={MessageCircle} pressed={chatting} onPress={chat} className="h-13 w-13" />}
-          <PadButton label="Действия" Icon={Grip} onPress={actions} className="col-start-2 h-13 w-13" />
-          <PadButton label="Пригнуться" Icon={ChevronsDown} pressed={low} onPress={() => crouch(!low)} className="h-13 w-13" />
-          <PadButton label="Прыгнуть" Icon={ArrowBigUp} onPress={jump} className="h-17 w-17" />
+          {driving ? (
+            <PadButton label="Посигналить" Icon={Megaphone} onPress={jump} className="col-start-2 h-17 w-17" />
+          ) : (
+            <>
+              <PadButton label="Действия" Icon={Grip} onPress={actions} className="col-start-2 h-13 w-13" />
+              <PadButton label="Пригнуться" Icon={ChevronsDown} pressed={low} onPress={() => crouch(!low)} className="h-13 w-13" />
+              <PadButton label="Прыгнуть" Icon={ArrowBigUp} onPress={jump} className="h-17 w-17" />
+            </>
+          )}
         </div>
       </div>
       {/* телефон держат вертикально: повёрнутый сразу убирает подсказку */}

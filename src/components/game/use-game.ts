@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DAILIES, EXTRA, isDaily, levelOf, SECRET, STORY, TEAM, titleOf, type Quest } from "@/lib/game/rules";
+import { DAILIES, EXTRA, isDaily, levelOf, pointsOf, SECRET, STORY, TEAM, titleOf, TRY_OUT, type Quest } from "@/lib/game/rules";
+import { ERRANDS, quests } from "@/lib/game/errands";
 import type { GameState, QuizCard, Reward } from "@/lib/game/service";
 import { haptic, tmaFetch } from "@/lib/telegram/webapp-client";
 
@@ -18,7 +19,7 @@ const ERRORS: Record<string, string> = {
 };
 const NEWS_MS = 3600;
 const NONE: News[] = [];
-const QUESTS: readonly Quest[] = [...STORY, ...EXTRA, ...TEAM, ...SECRET];
+const QUESTS: readonly Quest[] = [...STORY, ...EXTRA, ...TEAM, ...SECRET, ...TRY_OUT, ...quests(ERRANDS)];
 
 /** Что написать о награде: для дела — название задания, для пяти частей — сколько уже есть */
 function newsTitle(rewards: Reward[], done: ReadonlySet<string>): string {
@@ -134,8 +135,9 @@ export function useGame(enabled: boolean, /** перед глазами меню
 
   return useMemo(() => {
     const xp = state?.player?.xp ?? 0;
+    const done = new Set<string>(state?.done);
     const at = levelOf(xp);
-    return { state, player: state?.player ?? null, done: new Set(state?.done), daily: new Set(state?.daily), xp, ...at, title: titleOf(at.level), news: hold ? NONE : news, save, finish, question, answer };
+    return { state, player: state?.player ?? null, done, daily: new Set(state?.daily), xp, /** сколько баллов можно потратить */ points: pointsOf(xp, done), ...at, title: titleOf(at.level), news: hold ? NONE : news, save, finish, question, answer };
   }, [state, news, hold, save, finish, question, answer]);
 }
 export type Game = ReturnType<typeof useGame>;
@@ -144,4 +146,4 @@ export type Game = ReturnType<typeof useGame>;
 export const nextStep = (game: Game): Quest | null => STORY.find((q) => !q.parts.every((p) => game.done.has(p))) ?? null;
 
 /** Там, где игры нет: зал в админке */
-export const NO_GAME: Game = { state: null, player: null, done: new Set(), daily: new Set(), xp: 0, ...levelOf(0), title: "", news: [], save: async () => null, finish: async () => false, question: async () => null, answer: async () => null };
+export const NO_GAME: Game = { state: null, player: null, done: new Set(), daily: new Set(), xp: 0, points: 0, ...levelOf(0), title: "", news: [], save: async () => null, finish: async () => false, question: async () => null, answer: async () => null };

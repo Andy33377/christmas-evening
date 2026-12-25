@@ -60,7 +60,7 @@ async function phone(id: number, before?: (walk: typeof import("@/lib/walk")) =>
 }
 type Phone = Awaited<ReturnType<typeof phone>>;
 const chair = (p: Phone, i = 3) => p.walk.LOOSE[i];
-const spot = (p: Phone, i = 3) => { const { x, z, yaw, y, tip } = chair(p, i); return [x, z, yaw, y].map((v) => Math.round(v * 50) / 50 + 0).concat(tip); };
+const spot = (p: Phone, i = 3) => { const { x, z, yaw, y } = chair(p, i); return [x, z, yaw, y].map((v) => Math.round(v * 50) / 50 + 0); };
 
 describe("одна церковь на всех", () => {
   it("дверь, свет, слайд и огни: изменил один — видят все, и тот, кто вошёл позже", async () => {
@@ -104,14 +104,14 @@ describe("одна церковь на всех", () => {
     expect(seen).not.toContain(true);
   });
 
-  it("стулья одни на всех: сдвинутый едет, уроненный лежит, вошедший позже видит то же", async () => {
+  it("стулья одни на всех: сдвинутый едет, вошедший позже видит то же", async () => {
     const [a, b] = [await phone(1), await phone(2)];
     a.walk.putChair(chair(a), { x: chair(a).x + 0.4, z: chair(a).z + 0.3, yaw: chair(a).yaw + 0.5 });
-    a.walk.putChair(chair(a, 40), { tip: 2 });
+    a.walk.putChair(chair(a, 40), { x: chair(a, 40).x + 0.3 });
     await expect.poll(() => spot(b)).toEqual(spot(a));
-    await expect.poll(() => chair(b, 40).tip).toBe(2);
+    await expect.poll(() => spot(b, 40)).toEqual(spot(a, 40));
     const c = await phone(3);
-    expect([spot(c), chair(c, 40).tip]).toEqual([spot(a), 2]);
+    expect([spot(c), spot(c, 40)]).toEqual([spot(a), spot(a, 40)]);
     // поставили на место — у остальных он ровно на своём месте, без сантиметров от округления
     b.walk.putChair(chair(b), { ...chair(b).home });
     await expect.poll(() => [chair(a).x, chair(a).z, chair(c).x]).toEqual([chair(a).home.x, chair(a).home.z, chair(a).home.x]);
@@ -126,6 +126,19 @@ describe("одна церковь на всех", () => {
     for (const p of [b, c]) expect(Math.hypot(chair(p).x - chair(a).x, chair(p).z - chair(a).z)).toBeLessThan(0.015);
   });
 
+  it("все ушли — к следующему приходу стулья снова в рядах", async () => {
+    const a = await phone(1);
+    a.walk.putChair(chair(a), { x: chair(a).x + 0.4 });
+    await new Promise((r) => setTimeout(r, 300));
+    a.stop();
+    await new Promise((r) => setTimeout(r, 200));
+    const b = await phone(2);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(b.walk.astray(chair(b))).toBe(false);
+    const c = await phone(3);
+    expect(c.walk.astray(chair(c))).toBe(false);
+  });
+
   it("стул в чужих руках не взять; вышел с ним — стул встаёт на пол", async () => {
     const [a, b] = [await phone(1), await phone(2)];
     a.online.send({ ...STAND, x: 1.6, z: 1.8 });
@@ -136,7 +149,7 @@ describe("одна церковь на всех", () => {
     a.walk.takeChair(chair(a, 60));
     a.stop();
     await expect.poll(() => b.loads.size).toBe(0);
-    await expect.poll(() => spot(b)).toEqual([1.6, 1.18, 0, 0, 0]);
+    await expect.poll(() => spot(b)).toEqual([1.6, 1.18, 0, 0]);
     const c = await phone(3);
     b.walk.takeChair(chair(b, 60));
     c.walk.takeChair(chair(c, 60));
@@ -147,11 +160,11 @@ describe("одна церковь на всех", () => {
   it("связь моргнула у одного: его двери и стулья остаются как были", async () => {
     const a = await phone(1, (walk) => {
       walk.setDoor(walk.DOORS[4].key, true);
-      walk.putChair(walk.LOOSE[3], { tip: 1 });
+      walk.putChair(walk.LOOSE[3], { z: walk.LOOSE[3].z + 0.3 });
     });
     const b = await phone(2);
-    await expect.poll(() => [b.walk.doorOpen(b.walk.DOORS[4].key), chair(b).tip]).toEqual([true, 1]);
-    expect(chair(a).tip).toBe(1);
+    await expect.poll(() => [b.walk.doorOpen(b.walk.DOORS[4].key), spot(b)]).toEqual([true, spot(a)]);
+    expect(a.walk.astray(chair(a))).toBe(true);
   });
 
   it("музыка и бубенцы командой доходят до всех, и до того, кто начал", async () => {

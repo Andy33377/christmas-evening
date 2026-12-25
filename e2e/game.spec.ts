@@ -133,6 +133,36 @@ for (const [name, x, z, button, act] of [
     await expect.poll(() => sql(`SELECT 1 AS ok FROM "PlayerAward" WHERE "key"=$1`, [`deed:${deed}`]), { timeout: 10_000 }).toEqual([{ ok: 1 }]);
   });
 
+test("поручение: взять из списка, отложить, взять снова и выполнить по шагам", async ({ page, request }) => {
+  test.setTimeout(120_000);
+  await save(request, 301, "Андрей");
+  await startAt(page, -1.9, -3.4);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openSeating(page, 301, { mode: "3d" });
+  await ready(page);
+  await enterHall(page, null);
+  const strip = page.getByRole("group", { name: "Поручение: Проверьте микрофоны" });
+  const take = async () => {
+    await page.getByRole("button", { name: /^Задания/ }).click();
+    const panel = page.getByRole("dialog", { name: "Задания и рейтинг" });
+    await panel.getByRole("button", { name: "Помощь в церкви: показать все" }).click();
+    await panel.getByRole("button", { name: "Начать: Проверьте микрофоны" }).click();
+    await expect(strip).toContainText("0 из 2");
+  };
+  await take();
+  await page.getByRole("button", { name: "Отложить поручение" }).click();
+  await expect(strip).toBeHidden();
+  await take();
+  const act = page.getByRole("button", { name: "Раз, два, три", exact: true });
+  await act.click();
+  await expect(strip).toContainText("1 из 2");
+  await expect(act).toBeHidden();
+  await holdUntil(page, ["KeyD"], act);
+  await act.click();
+  await expect(strip).toBeHidden();
+  await expect.poll(() => sql(`SELECT "xp" FROM "PlayerAward" WHERE "key"='deed:mics'`), { timeout: 10_000 }).toEqual([{ xp: 20 }]);
+});
+
 test("викторина и рейтинг открываются прямо из меню", async ({ page, request }) => {
   await save(request, 301, "Андрей");
   await save(request, 305, "Звезда", "d");

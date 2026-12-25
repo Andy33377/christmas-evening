@@ -1,6 +1,8 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { DOORS, knocks, LOOSE, type Loose } from "@/lib/walk";
-import { PLANS, type Part } from "@/lib/rooms";
+import { HALL } from "@/lib/hall-layout";
+import { LINKS, PLACES, PLANS, type Part } from "@/lib/rooms";
 import { chairMatrix } from "./loose-chair";
 import { roomLit } from "./room-light";
 import { detail, flatten, load, loadTile, reliefBody, type Tiles } from "./venue-model";
@@ -108,8 +110,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(dot(vColor.rgb, vec3(.34, .5, 
 function finish(m: THREE.MeshBasicMaterial, name: string, t: Tiles, x: Extra): boolean {
   const kind = /\b([A-Z0-9]+)_/.exec(name)?.[1];
   const plaster = (key: string, depth: number, cavity: number, size: [number, number]) => detail(m, key, t.plaster, reliefBody(size, depth, cavity, 0.03));
-  if (kind === "PAINT") plaster("r-paint", 0.28, 0.12, [0.7, 1.75]);
-  else if (kind === "BARK") plaster("r-bark", 0.7, 0.3, [0.3, 0.75]);
+  if (kind === "PAINT") plaster("r-paint", 0.15, 0.06, [0.55, 1.5]);
+  else if (kind === "BARK") plaster("r-bark", 0.42, 0.18, [0.3, 0.75]);
   else if (kind === "TILE30") detail(m, "r-tile30", x.marble, veins(1.7, 1.1) + tiled(0.3, 0.3, 0.004, 0.62));
   else if (kind === "WTILE") detail(m, "r-wtile", x.marble, veins(1.3, 0.9) + tiled(0.3, 0.2, 0.0035, 0.66));
   else if (kind === "TILE33") detail(m, "r-tile33", x.marble, veins(0.9, 1.6) + tiled(0.33, 0.33, 0.006, 0.55, { tone: 0.12 }));
@@ -129,6 +131,7 @@ function finish(m: THREE.MeshBasicMaterial, name: string, t: Tiles, x: Extra): b
     m.alphaTest = 0.4;
     detail(m, "r-frost", t.weave, FROST);
   } else if (kind === "SNOW") detail(m, "r-snow", t.weave, SNOW);
+  else if (kind === "MIRROR") detail(m, "r-mirror", t.grain, "");
   else if (kind === "WOOD") detail(m, "r-wood", t.grain, GRAIN);
   else if (kind === "ART") {
     m.map = x.art;
@@ -194,7 +197,63 @@ export type Fittings = {
   step(ms: number, chairs: Iterable<Loose>): boolean;
   /** створки: по нажатию на них дверь открывается и закрывается */
   hits: { key: string; mesh: THREE.Object3D }[];
+  /** дверь целиком: створка и притвор; tunnel — откосы на случай, когда комната двери спрятана */
+  doors: { key: string; o: THREE.Object3D; tunnel: THREE.Object3D | null }[];
 };
+
+/** За сколько миллисекунд дверь распахивается */
+const SWING = 620;
+/** Калитки и дверца пульта: вокруг них нет косяков */
+const OPEN_AIR = /^(yard\.(gate|wicket)|hall\.booth)$/;
+/**
+ * Притвор: планки за створкой закрывают щели у косяков. Иначе в закрытую дверь видно соседнюю комнату.
+ * Оси — как у закрытой створки: x от петли, z — куда она не открывается.
+ */
+function stops(door: (typeof DOORS)[number], half: number, color: THREE.Color): THREE.BufferGeometry {
+  const back = door.ajar > door.shut ? 1 : -1;
+  const { w, h } = door;
+  const bar = (x0: number, x1: number, y0: number, y1: number) => new THREE.BoxGeometry(x1 - x0, y1 - y0, 0.014).translate((x0 + x1) / 2, (y0 + y1) / 2, back * (half + 0.009));
+  const pair = DOORS.some((d) => d !== door && d.key === door.key);
+  const far = door.key === "entry.entry" ? 0.11 : 0.05; // у входной двери косяк дальше от створки
+  return tinted([bar(-far, 0.022, 0, h + 0.06), bar(0.022, w + (pair ? 0.01 : 0.05), h - 0.016, h + 0.06), ...(pair ? [] : [bar(w - 0.022, w + 0.05, 0, h - 0.016)])], color);
+}
+
+function tinted(parts: THREE.BufferGeometry[], color: THREE.Color): THREE.BufferGeometry {
+  const g = mergeGeometries(parts)!;
+  const n = g.attributes.position.count;
+  g.setAttribute("color", new THREE.BufferAttribute(Float32Array.from({ length: n * 3 }, (_, i) => color.toArray()[i % 3]), 3));
+  g.deleteAttribute("uv");
+  g.deleteAttribute("normal");
+  return g;
+}
+
+/**
+ * Откосы проёма между частями церкви. Свои откосы нарисованы в одной из комнат; когда она спрятана, вокруг закрытой двери зияла пустота.
+ * Лежат в толще стены, от створки до соседней комнаты.
+ */
+function tunnel(door: (typeof DOORS)[number], color: THREE.Color): THREE.BufferGeometry | null {
+  const other = LINKS.find((l) => l.door === door.key)?.parts.find((p) => p !== door.part);
+  if (!other) return null;
+  const [sin, cos] = [Math.sin(door.shut), Math.cos(door.shut)];
+  /** сколько от створки до соседней комнаты в эту сторону; 0 — её там нет */
+  const reach = (s: number) => {
+    for (let q = 0; q < 0.7; q += 0.01) {
+      const [x, z] = [door.at.x + sin * s * q, door.at.z + cos * s * q];
+      const there = other === "hall" ? Math.abs(x) < HALL.width / 200 && Math.abs(z) < HALL.height / 200 : PLACES.some((r) => r.part === other && x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1);
+      if (there) return q - 0.012;
+    }
+    return 0;
+  };
+  const [front, back] = [reach(1), reach(-1)];
+  if (front + back < 0.04) return null;
+  const twin = DOORS.find((d) => d !== door && d.key === door.key);
+  const [x0, x1, y1] = [-0.045, twin ? door.w + 0.01 : door.w + 0.045, door.h + 0.05];
+  const [z0, z1, mid] = [-back, front, (front - back) / 2];
+  const side = (x: number) => new THREE.PlaneGeometry(z1 - z0, y1).rotateY(Math.PI / 2).translate(x, y1 / 2, mid);
+  const flat = (y: number) => new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(Math.PI / 2).translate((x0 + x1) / 2, y, mid);
+  const ring = (a: number, b: number, c: number, d: number) => new THREE.PlaneGeometry(b - a, d - c).translate((a + b) / 2, (c + d) / 2, 0);
+  return tinted([side(x0), ...(twin ? [] : [side(x1), ring(x1, x1 + 0.3, 0, y1)]), flat(y1), flat(0.004), ring(x0 - 0.3, x0, 0, y1), ring(x0 - 0.3, x1 + (twin ? 0 : 0.3), y1, y1 + 0.3)], color);
+}
 
 /** Снять с модели створки и стулья и поставить их по плану. lamp — чем гаснет их цвет: лампами зала или светом комнаты */
 export function createFittings(part: Part, root: THREE.Object3D, tiles: Tiles, lamp: (m: THREE.MeshBasicMaterial) => THREE.MeshBasicMaterial): Fittings {
@@ -207,8 +266,9 @@ export function createFittings(part: Part, root: THREE.Object3D, tiles: Tiles, l
     mesh.material = lamp(m);
     return mesh;
   };
-  const leaves: { door: (typeof DOORS)[number]; pivot: THREE.Group; /** скорость, когда хлопают, рад/с */ v: number; /** уже стукнула о косяк */ rang: boolean }[] = [];
+  const leaves: { door: (typeof DOORS)[number]; pivot: THREE.Group; /** куда и откуда идёт створка, мс */ to: number; from: number; t: number; /** скорость, когда хлопают, рад/с */ v: number; /** уже стукнула о косяк */ rang: boolean }[] = [];
   const hits: Fittings["hits"] = [];
+  const doors: Fittings["doors"] = [];
   for (const door of DOORS.filter((d) => d.part === part)) {
     const node = root.getObjectByName(`DOOR_${door.id}`);
     const mesh = node && make(node, "door", tiles.grain, GRAIN);
@@ -217,24 +277,46 @@ export function createFittings(part: Part, root: THREE.Object3D, tiles: Tiles, l
     pivot.position.set(door.hinge.x, door.y, door.hinge.z);
     pivot.rotation.y = door.open ? door.ajar : door.shut;
     pivot.add(mesh);
-    root.add(pivot);
+    const whole = new THREE.Group();
+    whole.add(pivot);
+    root.add(whole);
+    const fitted: Fittings["doors"][number] = { key: door.key, o: whole, tunnel: null };
+    doors.push(fitted);
+    const twin = DOORS.find((d) => d !== door && d.key === door.key);
+    // створки двойной двери сходятся вплотную
+    if (twin && !OPEN_AIR.test(door.key)) mesh.scale.x = (Math.hypot(twin.hinge.x - door.hinge.x, twin.hinge.z - door.hinge.z) / 2 - 0.0015) / door.w;
+    const tint = mesh.geometry.attributes.color;
+    if (!OPEN_AIR.test(door.key) && tint) {
+      const color = new THREE.Color(0, 0, 0);
+      for (let i = 0; i < tint.count; i++) color.add(new THREE.Color(tint.getX(i), tint.getY(i), tint.getZ(i)));
+      color.multiplyScalar(0.85 / tint.count);
+      const plain = lamp(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false }));
+      const jamb = tunnel(door, color);
+      if (jamb) fitted.tunnel = new THREE.Mesh(jamb, plain);
+      for (const o of [new THREE.Mesh(stops(door, 0.03, color), plain), ...(fitted.tunnel ? [fitted.tunnel] : [])]) {
+        o.position.copy(pivot.position);
+        o.rotation.y = door.shut;
+        whole.add(o);
+      }
+      if (fitted.tunnel) fitted.tunnel.visible = false;
+    }
     // плакаты на двери в модели висят на своих местах — дальше они ходят вместе со створкой
     const hung = root.getObjectByName(`ART_door_${door.id}`);
     if (hung) {
       pivot.updateMatrixWorld(true);
       pivot.attach(hung);
     }
-    leaves.push({ door, pivot, v: 0, rang: false });
+    leaves.push({ door, pivot, to: pivot.rotation.y, from: pivot.rotation.y, t: 0, v: 0, rang: false });
     hits.push({ key: door.key, mesh });
   }
 
-  const sets = new Map<Loose, { set: THREE.InstancedMesh; i: number; lean: number }>();
+  const sets = new Map<Loose, { set: THREE.InstancedMesh; i: number }>();
   const mine = LOOSE.filter((c) => c.part === part && c.kind !== "hall");
   const flip = new THREE.Matrix4().makeRotationY(Math.PI); // в модели стул смотрит в +z, в lib/walk.ts — в −z
   const at = new THREE.Matrix4();
   const put = (c: Loose) => {
     const s = sets.get(c)!;
-    s.set.setMatrixAt(s.i, chairMatrix(at, c, s.lean).multiply(flip));
+    s.set.setMatrixAt(s.i, chairMatrix(at, c).multiply(flip));
     s.set.instanceMatrix.needsUpdate = true;
   };
   for (const kind of new Set(mine.map((c) => c.kind))) {
@@ -246,7 +328,7 @@ export function createFittings(part: Part, root: THREE.Object3D, tiles: Tiles, l
     const set = new THREE.InstancedMesh(mesh.geometry, mesh.material, same.length);
     const color = new THREE.Color();
     same.forEach((c, i) => {
-      sets.set(c, { set, i, lean: c.tip ? 1 : 0 });
+      sets.set(c, { set, i });
       // в модели один стул каждого вида, а светло на их местах по-разному
       set.setColorAt(i, color.setRGB(light[i * 3] ?? 1, light[i * 3 + 1] ?? 1, light[i * 3 + 2] ?? 1, THREE.LinearSRGBColorSpace));
       put(c);
@@ -254,10 +336,10 @@ export function createFittings(part: Part, root: THREE.Object3D, tiles: Tiles, l
     set.frustumCulled = false; // стулья разъезжаются, рамка устарела бы
     root.add(set);
   }
-  const falling = new Set<Loose>();
 
   return {
     hits,
+    doors,
     step(ms, chairs) {
       let moving = false;
       for (const l of leaves) {
@@ -273,7 +355,7 @@ export function createFittings(part: Part, root: THREE.Object3D, tiles: Tiles, l
           if (Math.sign(to - next) === Math.sign(left) && Math.abs(to - next) > 0.004) pivot.rotation.y = next;
           else {
             pivot.rotation.y = to - Math.sign(left) * 0.045;
-            Object.assign(l, { v: 0, rang: true });
+            Object.assign(l, { v: 0, rang: true, to: NaN });
             door.slam = false;
             knock("slam");
           }
@@ -281,9 +363,10 @@ export function createFittings(part: Part, root: THREE.Object3D, tiles: Tiles, l
           continue;
         }
         l.v = 0;
-        // створка трогается сразу и мягко доходит до упора
-        const next = pivot.rotation.y + left * (1 - Math.exp(-ms / 130));
-        pivot.rotation.y = Math.abs(to - next) < 0.004 ? to : next;
+        // створка трогается мягко, чтобы человек успел отойти, и мягко доходит до упора
+        if (l.to !== to) Object.assign(l, { to, from: pivot.rotation.y, t: 0 });
+        l.t += ms / (SWING * Math.max(0.45, Math.abs(to - l.from) / Math.abs(door.ajar - door.shut)));
+        pivot.rotation.y = l.t >= 1 ? to : l.from + (to - l.from) * THREE.MathUtils.smoothstep(l.t, 0, 1);
         if (pivot.rotation.y !== to) moving = true;
         else {
           if (!l.rang) knock("latch");
@@ -293,15 +376,7 @@ export function createFittings(part: Part, root: THREE.Object3D, tiles: Tiles, l
       for (const c of chairs) {
         const s = sets.get(c);
         if (!s) continue;
-        if (c.tip ? s.lean < 1 : s.lean > 0) falling.add(c);
         put(c);
-      }
-      for (const c of falling) {
-        const s = sets.get(c)!;
-        s.lean = c.tip ? Math.min(1, s.lean + (ms / 330) * (0.35 + s.lean * 1.6)) : 0;
-        put(c);
-        if (s.lean !== (c.tip ? 1 : 0)) moving = true;
-        else if (falling.delete(c) && c.tip && ms < 1000) knocks.push({ x: c.x, z: c.z, y: c.y, kind: "chair" });
       }
       return moving;
     },

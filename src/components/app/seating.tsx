@@ -13,6 +13,7 @@ import { SEATS } from "@/lib/hall-layout";
 import { confirmAction, haptic, openProfile, tmaFetch } from "@/lib/telegram/webapp-client";
 import { formatEventTime, openingLabel } from "@/lib/time";
 import { VENUE } from "@/lib/venue";
+import type { Deed } from "@/lib/game/rules";
 import { heroesFor, type Hero } from "@/lib/heroes";
 import { useMusic } from "./music";
 import type { Me } from "./types";
@@ -95,6 +96,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
   const [raceKey, setRaceKey] = useState(0);
   const [ownEyes, setOwnEyes] = useState(true);
   const [rushKey, setRushKey] = useState(0);
+  const [errand, setErrand] = useState<{ id: Deed; key: number } | null>(null);
   /** кто ещё в зале; null — связи с другими нет */
   const [company, setCompany] = useState<Present[] | null>(null);
   const [people, setPeople] = useState(false);
@@ -153,6 +155,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
     setCard(null);
     setPrepared(null);
     setChosen(null);
+    setErrand(null);
   };
   const switchMode = (next: Mode) => {
     haptic("select");
@@ -266,6 +269,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
           game={game}
           raceKey={raceKey}
           rushKey={rushKey}
+          errand={errand}
           ownEyes={ownEyes}
           onCompany={setCompany}
           resetKey={resetKey}
@@ -385,6 +389,14 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
           tab={panel}
           onTab={setPanel}
           onClose={() => setPanel(null)}
+          onErrand={
+            walking
+              ? (id) => {
+                  setPanel(null);
+                  setErrand({ id, key: (errand?.key ?? 0) + 1 });
+                }
+              : undefined
+          }
           onRace={
             walking
               ? () => {

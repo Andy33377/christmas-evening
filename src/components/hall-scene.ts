@@ -6,7 +6,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { HALL, PILLARS, ROOMS, SEATS, SIZES, STAGE, TABLES } from "@/lib/hall-layout";
 import { chairYaw, NURSERY, toWorld, VENUE, settingPose } from "@/lib/venue";
 import { LINKS, PLACES, type Part } from "@/lib/rooms";
-import { doorOpen, inSight, knocks, looseChair, LOOSE, shifted, type Loose } from "@/lib/walk";
+import { doorOpen, inSight, looseChair, LOOSE, shifted, type Car } from "@/lib/walk";
 import { createLevel, Field, type Level } from "./field";
 import type { Avatar, Guest } from "./people";
 import type { SeatVisual } from "./seat-map";
@@ -15,7 +15,7 @@ import { createSwitches, dimmable, type Switches } from "./lamps";
 import { createHaze } from "./shaders";
 import { createGlazing, type Glazing } from "./venue-windows";
 import type { Corridor } from "./venue-corridor";
-import { chairMatrix } from "./loose-chair";
+import { chairMatrix, stepRocks } from "./loose-chair";
 import { createReflections } from "./room-gloss";
 import { roomLights } from "./room-light";
 import { dressHall, type Dressing, type Extra, type Fittings, type PartModel } from "./venue-rooms";
@@ -395,7 +395,11 @@ export type HallScene = {
   /** фактуры, общие для помещений: ими отделаны и картины в зале */
   useExtra: (x: Extra) => Dressing | null;
   /** подвинуть двери, стулья и свет комнат; true — ещё меняются */
-  stepRooms: (ms: number) => boolean;
+  stepRooms: (ms: number, /** машины и люди на дороге: их пропускают */ road?: readonly { x: number; z: number }[]) => boolean;
+  /** машины, которые едут мимо по улице */
+  traffic: () => Car[];
+  /** человек сел в машину: его самого не видно */
+  hideAvatar: () => void;
   /** створки дверей под нажатие */
   leaves: () => Fittings["hits"];
   /** экран компьютера в братской */
@@ -474,7 +478,7 @@ export function createHallScene(): HallScene {
   const cards = new THREE.InstancedMesh(box(0.26, 0.2, 0.02, 0, 0.6, 0.02), dimmable(new THREE.MeshStandardMaterial({ color: 0xe9d9b3, roughness: 0.8 })), SEATS.length);
   const seatHits = new THREE.InstancedMesh(box(0.6, 1.15, 0.66, 0, 0.6, 0), hitMat, SEATS.length);
   const spots = SEATS.map((s) => ({ ...toWorld(s.x, s.y), yaw: chairYaw(s), id: s.id }));
-  const chairs = new Field(spots, 0.5, 0.75, () => chairLevels);
+  const chairs = new Field([...spots], 0.5, 0.95, () => chairLevels);
   spots.forEach((s, i) => {
     poseAt(chairs.matrices, i, s.x, 0, s.z, s.yaw);
     place(seatHits, i, s.x, 0, s.z, s.yaw);
@@ -635,10 +639,25 @@ export function createHallScene(): HallScene {
     }
     nave.visible = open.has("hall");
     for (const [part, { root }] of parts) root.visible = open.has(part);
+    for (const j of joints) {
+      j.o.visible = isInside && j.parts.some((p) => open.has(p)); // снаружи проёмы закрыты глухими дверями
+      if (j.tunnel) j.tunnel.visible = !open.has(j.own);
+    }
   };
   /** створка ещё закрывается: пока щель видна, комнату за ней убирать рано */
   let swinging = false;
-  const leans = new Map<Loose, number>();
+  /** двери между частями церкви: их видно с обеих сторон, даже когда соседняя часть спрятана */
+  const joints: { o: THREE.Object3D; tunnel: THREE.Object3D | null; /** чья дверь */ own: Part; parts: [Part, Part] }[] = [];
+  const doorways = new THREE.Group();
+  scene.add(doorways);
+  const join = (own: Part, fit: Fittings) => {
+    for (const { key, o, tunnel } of fit.doors) {
+      const link = LINKS.find((l) => l.door === key);
+      if (!link) continue;
+      doorways.add(o);
+      joints.push({ o, tunnel, own, parts: link.parts });
+    }
+  };
   let corridor: Corridor | null = null;
   const gloss = createReflections();
   const switches = createSwitches();
@@ -689,13 +708,14 @@ export function createHallScene(): HallScene {
       corridor = c;
       c.root.visible = false;
       parts.set("corridor", { root: c.root, fit: c.fit });
+      join("corridor", c.fit);
       cover(c.root, { SHUT_ENTRY: "entry", SHUT_SIDE: "ground" });
       scene.add(c.root);
       // в зеркале виден только коридор и сам человек, даже если смотреть своими глазами; зал рисовать второй раз незачем
       const draw = c.mirror.onBeforeRender;
       c.mirror.onBeforeRender = (...args) => {
         const shown = scene.children.map((o) => o.visible);
-        for (const o of scene.children) if (o !== c.root && !(o as THREE.Light).isLight) o.visible = false;
+        for (const o of scene.children) if (o !== c.root && o !== doorways && !(o as THREE.Light).isLight) o.visible = false;
         const entry = parts.get("entry")?.root;
         const mine = [...(avatar ? [avatar.root, shade] : []), ...(entry ? [entry] : [])];
         for (const o of mine) o.visible = true;
@@ -711,6 +731,7 @@ export function createHallScene(): HallScene {
       root.visible = false;
       if (part === "yard") root.add((street = createYardLife(cars)).group);
       parts.set(part, { root, fit });
+      join(part, fit);
       screen = pc ?? screen;
       scene.add(root);
     },
@@ -720,7 +741,7 @@ export function createHallScene(): HallScene {
         const root = parts.get(room.part)?.root;
         if (!root || room.part === "hall") return null;
         const shown = scene.children.map((o) => o.visible);
-        for (const o of scene.children) o.visible = (o as THREE.Light).isLight || o === root;
+        for (const o of scene.children) o.visible = (o as THREE.Light).isLight || o === root || o === doorways;
         const mirror = corridor?.mirror.visible;
         if (corridor) corridor.mirror.visible = false;
         return () => {
@@ -728,25 +749,25 @@ export function createHallScene(): HallScene {
           if (corridor) corridor.mirror.visible = !!mirror;
         };
       }),
-    stepRooms(ms) {
+    traffic: () => (parts.get("yard")?.root.visible ? (street?.cars() ?? []) : []),
+    hideAvatar() {
+      shade.visible = false;
+      if (avatar) avatar.root.visible = false;
+    },
+    stepRooms(ms, road = []) {
       let moving = roomLights.step(ms);
       if (moving) gloss.refresh();
-      if (parts.get("yard")?.root.visible) street?.step(ms, [afoot]);
+      if (parts.get("yard")?.root.visible) street?.step(ms, [afoot, ...road]);
       swinging = false;
+      if (stepRocks(ms)) moving = true;
       for (const { fit } of parts.values()) if (fit.step(ms, shifted)) moving = swinging = true;
       // стулья зала рисуются все вместе с остальными, поэтому двигаются отдельно
-      const fresh = new Set([...shifted].filter((c) => c.kind === "hall"));
+      const fresh = [...shifted].filter((c) => c.kind === "hall");
       shifted.clear();
-      for (const c of new Set([...fresh, ...leans.keys()])) {
-        const was = leans.get(c) ?? 0;
-        const lean = c.tip ? Math.min(1, was + (ms / 330) * (0.35 + was * 1.6)) : 0;
-        if (lean === was && !fresh.has(c)) continue;
-        chairMatrix(chairAt, c, lean).toArray(chairs.matrices, HALL_CHAIRS.get(c)! * 16);
-        chairs.touch();
-        if (lean) leans.set(c, lean);
-        else leans.delete(c);
-        moving ||= lean !== was;
-        if (lean === 1 && was < 1 && ms < 1000) knocks.push({ x: c.x, z: c.z, y: c.y, kind: "chair" });
+      for (const c of fresh) {
+        const i = HALL_CHAIRS.get(c)!;
+        chairMatrix(chairAt, c).toArray(chairs.matrices, i * 16);
+        chairs.move(i, c.x, c.z, c.y);
       }
       return moving;
     },
@@ -809,7 +830,7 @@ export function createHallScene(): HallScene {
     pullChair(id, out) {
       const c = looseChair(id);
       if (c?.kind !== "hall") return;
-      chairMatrix(chairAt, c, 0, out).toArray(chairs.matrices, HALL_CHAIRS.get(c)! * 16);
+      chairMatrix(chairAt, c, out).toArray(chairs.matrices, HALL_CHAIRS.get(c)! * 16);
       chairs.touch();
     },
     useGuests(guests) {

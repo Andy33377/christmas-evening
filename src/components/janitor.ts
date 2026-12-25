@@ -28,6 +28,10 @@ export type Janitor = {
   wait(secs: number): void;
   /** где он стоит и свободна ли у него рука */
   where(): { x: number; z: number; feet: number } | null;
+  /** где он, даже если его отсюда не видно; null — ещё не пришёл */
+  place(): { x: number; z: number; feet: number } | null;
+  /** остановиться и сказать это человеку: слова слышны только на этом телефоне */
+  tell(text: string): void;
   /** ему протянули руку; false — он занят */
   salam(): boolean;
   /** ему дарят вещь или делают предложение: слушает и отвечает; false — руки заняты */
@@ -97,6 +101,8 @@ export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D
   let headed = createHeading();
   let speech: THREE.Sprite | null = null;
   let said: unknown = null;
+  /** до какого времени висят слова, сказанные только этому человеку, мс */
+  let telling = 0;
   const at = new THREE.Vector3();
   const [low, high, dir] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   const hands = { L: new THREE.Vector3(), R: new THREE.Vector3(), k: { L: 0, R: 0 } };
@@ -146,13 +152,18 @@ export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D
       }
       if (!kolya) return false;
       const { me } = kolya;
-      if (me.says !== said) {
+      if (telling && performance.now() > telling) {
+        telling = 0;
+        hush();
+        said = undefined;
+      }
+      if (!telling && me.says !== said) {
         said = me.says;
         hush();
         if (me.says) group.add((speech = caption(me.says.text, true)));
       }
       const carries = source?.load();
-      if (carries) putChair(carries, { x: me.at.x - Math.sin(me.yaw) * 0.52, z: me.at.z - Math.cos(me.yaw) * 0.52, yaw: me.yaw, y: me.feet, tip: 0 }, true);
+      if (carries) putChair(carries, { x: me.at.x - Math.sin(me.yaw) * 0.52, z: me.at.z - Math.cos(me.yaw) * 0.52, yaw: me.yaw, y: me.feet }, true);
       at.set(me.at.x, me.feet + 1, me.at.z);
       const far = Math.hypot(me.at.x - camera.position.x, me.at.z - camera.position.z, Math.max(0, Math.abs(me.feet + 1.2 - camera.position.y) - 1));
       const visible = far > 0.45 && hall.sees(at, 1.3) && hall.shows(at);
@@ -228,6 +239,13 @@ export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D
     drop: () => own?.drop(),
     wait: (secs) => void own?.listen(secs),
     where: () => (kolya && group.visible ? { ...kolya.me.at, feet: kolya.me.feet } : null),
+    place: () => (kolya ? { ...kolya.me.at, feet: kolya.me.feet } : null),
+    tell(text) {
+      kolya?.listen(6);
+      hush();
+      group.add((speech = caption(text, true)));
+      telling = performance.now() + 3500 + text.length * 55;
+    },
     salam: () => !!kolya?.salam(),
     offered(next) {
       if (!kolya?.listen(6)) return false;
@@ -249,6 +267,7 @@ export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D
       line = -1;
       headed = createHeading();
       said = null;
+      telling = 0;
       hush();
       group.visible = false;
       deal = null;

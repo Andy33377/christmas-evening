@@ -287,7 +287,7 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
   /** Стул, который он держит, — перед ним */
   const hold = (c: Loose) => {
     const p = { x: me.at.x - Math.sin(me.yaw) * 0.52, z: me.at.z - Math.cos(me.yaw) * 0.52 };
-    putChair(c, { ...p, yaw: me.yaw, tip: 0, y: me.feet }, true);
+    putChair(c, { ...p, yaw: me.yaw, y: me.feet }, true);
   };
 
   const work = (dt: number, you: Me | null) => {
@@ -301,7 +301,7 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
           lost.set(job.chair, clock);
           if (job.kind === "bring") {
             // донести нельзя — стул уже у него в руках, на пол его не бросают
-            putChair(job.chair, { ...job.chair.home, tip: 0 });
+            putChair(job.chair, job.chair.home);
             me.carry = 0;
           }
         }
@@ -354,7 +354,7 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
       if (job.left > 0) return;
       const to = beside(back(c.home, c.d / 2 + 0.38), c.y, c.home, 0.9);
       if (!to) {
-        putChair(c, { ...c.home, tip: 0 });
+        putChair(c, c.home);
         job = null;
         return;
       }
@@ -373,7 +373,7 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
     turnTo(Math.atan2(me.at.x - c.home.x, me.at.z - c.home.z), dt);
     job.left -= dt;
     if (job.left > 0) return;
-    putChair(c, { ...c.home, tip: 0 });
+    putChair(c, c.home);
     me.carry = 0;
     if (you && inTheWay(you, me.at, 5)) say("tidy", 9);
     pause = 0.4;

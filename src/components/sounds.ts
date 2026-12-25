@@ -1,8 +1,8 @@
 /**
- * Звуки прогулки: дверь хлопнула или щёлкнула замком, стул упал, ладони хлопнули. Считаются на месте из шума, файлов нет.
+ * Звуки прогулки: дверь хлопнула или щёлкнула замком, стул стукнул ножками, ладони хлопнули. Считаются на месте из шума, файлов нет.
  * Звучат только в ответ на действие самого человека или рядом с ним.
  */
-export type Sound = "slam" | "latch" | "creak" | "chair" | "clap" | "bells";
+export type Sound = "slam" | "latch" | "creak" | "chair" | "clap" | "bells" | "honk" | "sing";
 
 /** Из чего звук: удар (низкий тон, который падает), шум через фильтр, громкость и длина, с */
 type Hit = { at?: number; tone?: [number, number]; noise?: number; q?: number; gain: number; len: number };
@@ -30,6 +30,15 @@ const HITS: Record<Sound, Hit[]> = {
   bells: [[0, 1047], [0.16, 1319], [0.32, 1568], [0.5, 2093], [0.78, 1568], [0.94, 2093], [1.2, 2637]].flatMap(([at, f]) => [
     { at, tone: [f, f * 0.998] as [number, number], gain: 0.16, len: 1.1 },
     { at, tone: [f * 2.76, f * 2.75] as [number, number], gain: 0.05, len: 0.4 },
+  ]),
+  honk: [0, 0.3].flatMap((at) => [
+    { at, tone: [415, 412] as [number, number], gain: 0.3, len: 0.24 },
+    { at, tone: [523, 519] as [number, number], gain: 0.24, len: 0.24 },
+  ]),
+  // «Тихая ночь», первая строка
+  sing: [[0, 392], [0.42, 440], [0.56, 392], [0.84, 330], [1.5, 392], [1.92, 440], [2.06, 392], [2.34, 330]].flatMap(([at, f]) => [
+    { at, tone: [f, f] as [number, number], gain: 0.22, len: 0.6 },
+    { at, tone: [f * 2, f * 2] as [number, number], gain: 0.05, len: 0.4 },
   ]),
   clap: [
     { noise: 1350, q: 0.9, gain: 0.5, len: 0.045 },

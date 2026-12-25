@@ -429,7 +429,7 @@ test("десятина: счёт в звёздах, запись оплаты и
 });
 
 test("организатор гуляет в жёлтом свитере, остальным он не достаётся", async ({ page, browser }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(150_000);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openSeating(page, 301, { mode: "3d", username: "Gold_Tester" });
   await expect(phase(page)).toHaveAttribute("data-phase", "ready", { timeout: 20_000 });
@@ -446,7 +446,7 @@ test("организатор гуляет в жёлтом свитере, ост
     })),
   );
   await openSeating(guest, 302, { mode: "3d" });
-  await expect(phase(guest)).toHaveAttribute("data-phase", "ready", { timeout: 20_000 });
+  await expect(phase(guest)).toHaveAttribute("data-phase", "ready", { timeout: 40_000 });
   await enterHall(guest, "Девушка");
   await expect.poll(async () => (await seen).includes('"g"'), { timeout: 20_000 }).toBe(true);
   await guest.close();

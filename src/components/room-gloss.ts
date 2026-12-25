@@ -30,6 +30,7 @@ const SHINE: Record<string, [number, number, number]> = {
   "r-laminate": [0.035, 0.42, 2.4],
   "r-boards": [0.03, 0.34, 2.8],
   "r-wood": [0.035, 0.36, 2.6],
+  "r-mirror": [0.92, 0, 0],
   door: [0.045, 0.42, 2.2],
   seat: [0.02, 0.22, 3.4],
   oak: [0.03, 0.3, 2.4],

@@ -68,19 +68,19 @@ for y in (0.45, 0.85, 1.25, 1.65, 2.05):  # посуда на полках
             x += 0.26
 with place((-2.95 + P0) / 2, 0, 14.4):
     solid(1.4, 0.5)
+lamp(pan, (-2.95 + P0) / 2, 13.75, 24, 0.12)
+with pan.W.on(13.45):  # мешки с мукой и крупой, ящик с яблоками
+    for x_, c, h_ in ((-0.2, 0xd9cdb2, 0.5), (0.2, 0xc4ab80, 0.42)):
+        put(grid("DECOR", "sack", 16, 7, lambda i, j, x_=x_, h_=h_: P(x_ + 0.17 * math.cos(i * 6.2832) * (1 - 0.75 * j ** 4), h_ * j, 0.16 + 0.13 * math.sin(i * 6.2832) * (1 - 0.75 * j ** 4)), mat(f"sack_{c:x}", c)))
+    solid(0.76, 0.32, 0, 0.16)
 bx(0.02, 0.62, 0.42, P0 + 0.012, 2.45, 13.4, C.greyoak)  # крышка вентиляции на выступе
 
 # рейка над панелями и потолочный плинтус
 for s in (D.N, D.S, D.W, D.E):
-    for a, b in s.free(1.05):
-        if s is D.S:
-            a = max(a, P0)
-        if s is D.W:
-            b = min(b, P1)
-        if b - a > 0.05:
-            s.slab(a, b, 1.04, 1.085, 0, 0.022, cap)
-            s.slab(a, b, 0, 0.06, 0, 0.018, cap)
-bx(P0 + 2.95, 0.045, 0.022, (P0 - 2.95) / 2, 1.0625, P1 - 0.011, cap)
+    for y0, y1, q in ((1.04, 1.085, 0.022), (0, 0.06, 0.018)):
+        trim(s, y0, y1, q, cap, P0 if s is D.S else None, P1 if s is D.W else None)
+for a, b in ((-2.95, door_x[0] - 0.06), (door_x[1] + 0.06, P0)):  # у двери кладовой рейка прерывается
+    bx(b - a, 0.045, 0.022, (a + b) / 2, 1.0625, P1 - 0.011, cap)
 bx(0.022, 0.045, 14.6 - P1, P0 + 0.011, 1.0625, (P1 + 14.6) / 2, cap)
 for x, z in ((-1.2, 9.4), (1.6, 9.4), (-0.2, 11.2), (1.9, 12.9), (-0.4, 13.6)):
     panel(D, x, z, 30)
@@ -256,7 +256,8 @@ def ash_leaf(w, h, s):
 
 def porch(r, k):
     lump = mat("snow_lump", 0xeef3fa)
-    planks_, sky_ = mat("fence_planks", 0x5b4636), mat("night_sky", 0x1b2a44, emit=0.35)
+    r.look[1]["bands_of"] = {"W": [(3.3, white)]}  # стена дома вокруг двери
+    planks_, sky_ = mat("fence_planks", 0x8a6a50), mat("night_sky", 0x1b2a44, emit=0.35)
     for s in (r.N, r.S, r.E):
         a, b = s.span
         n = round((b - a) / 0.14)
@@ -266,18 +267,34 @@ def porch(r, k):
         for y in (0.45, 1.45):
             s.slab(a, b, y, y + 0.08, 0.045, 0.08, planks_)
         s.slab(a, b, 1.89, 1.95, 0, 0.09, lump, 0.02)
+        for i in range(9):  # лампочки на заборе
+            t = i / 8
+            u, y = a + (b - a) * (0.04 + 0.92 * t), 1.78 - 0.1 * 4 * ((t * 2) % 1) * (1 - (t * 2) % 1)
+            v = s.xyz(u, y, 0.11)
+            bulb(v, 0.022, mat("edison", 0xffd79a, emit=1.6))
+            BULBS.append(P(*v))
         put_flat(s, [(a, 0), (b, 0), (b, r.h), (a, r.h)], 0.001, sky_)
     flat([(r.x0, r.h, r.z0), (r.x1, r.h, r.z0), (r.x1, r.h, r.z1), (r.x0, r.h, r.z1)], sky_, (r.x0 + 1, 1, r.z0 + 1))
     g = random.Random(9)
     for x, z, q in ((r.x1 - 0.3, r.z0 + 0.35, 0.42), (r.x1 - 0.35, r.z1 - 0.4, 0.5), (r.x0 + 0.5, r.z1 - 0.2, 0.3)):
         put(grid("DECOR", "drift", 14, 5, lambda i, j: P(x + q * j * math.cos(i * 6.2832), 0.004 + 0.24 * q * math.cos(j * 1.57), z + q * j * math.sin(i * 6.2832)), lump))
+    with place(r.x1 - 0.55, r.y, 9.0):  # ёлочка в снегу
+        cyl(0, 0, 0, 0.3, 0.05, C.brown, sides=8)
+        for q, (y0, r_) in enumerate(((0.22, 0.46), (0.55, 0.37), (0.86, 0.27), (1.13, 0.17))):
+            put(grid("DECOR", "fir_tier", 22, 3, lambda i, j, y0=y0, r_=r_: P(r_ * (1 - j) * math.cos(i * 6.2832) * (1 + 0.16 * math.cos(i * 6.2832 * 11)), y0 + 0.46 * j - 0.03 * (1 - j) * math.cos(i * 6.2832 * 11), r_ * (1 - j) * math.sin(i * 6.2832) * (1 + 0.16 * math.cos(i * 6.2832 * 11))), mat("fir_porch", 0x3d6b48)))
+            for i in range(5 - q):
+                w_ = i * 2 * math.pi / (5 - q) + q * 0.7
+                p_ = (r_ * 0.86 * math.cos(w_), y0 + 0.08, r_ * 0.86 * math.sin(w_))
+                bulb(p_, 0.03, (C.red, mat("edison", 0xffd79a, emit=1.6), C.yellow)[(i + q) % 3], 2)
+        solid(0.6, 0.6)
     with r.S.on(r.x0 + 0.5, 0, 0.1):  # лопата для снега
         pipe([(0, 0.3, 0.12), (0.04, 1.45, 0.02)], 0.014, C.oak, 5)
         bx(0.36, 0.34, 0.02, 0, 0.17, 0.14, C.blue, 0.01, cut=0)
     with r.W.on(9.55, 2.3):
         bx(0.12, 0.16, 0.1, 0, 0, 0.05, C.dark, 0.01, cut=0)
         bulb((0, -0.1, 0.08), 0.045, lamp_on)
-    light("POINT", "porch_lamp", P(r.x0 + 0.25, 2.1, 9.55), 26, 0xffd9a8, shadow_soft_size=0.06)
+    light("POINT", "porch_lamp", P(r.x0 + 0.25, 2.1, 9.55), 48, 0xffd9a8, shadow_soft_size=0.06)
+    light("AREA", "porch_moon", P((r.x0 + r.x1) / 2, r.h - 0.1, (r.z0 + r.z1) / 2), 22, 0xa9c4ff, P((r.x0 + r.x1) / 2, 0, (r.z0 + r.z1) / 2), size=1.8)
 
 
 snow = surf("snow_porch", 0xe8eef6, "SNOW")

@@ -26,14 +26,19 @@ const BELOW = 6;
 export const up = (feet: number) => (feet < -0.9 ? feet + BELOW : feet);
 export const down = (feet: number) => (feet > 2 ? feet - BELOW : feet);
 
+/** За рулём: вместо номера стула идёт этот номер и номер машины. Сервер и старые телефоны видят просто сидящего */
+export const DRIVER = 900;
+
 const cm = (v: number) => Math.round(v * 100);
 const digit = (v: number) => Math.min(9, Math.max(0, Math.round(v * 9)));
 /** пятая цифра позы: в воздухе ли человек (0 или 1) и насколько опустился на колени (четверти) */
 const fifth = (p: Pose) => (p.air ? 1 : 0) + 2 * Math.min(4, Math.max(0, Math.round(p.kneel * 4)));
 
 /** Время отправки и поза: восемь целых чисел, как их проверяет сервер */
+/** Дальше 30 м от зала сервер координаты не принимает: в самом конце улицы человека видят на этой границе */
+const edge = (v: number) => Math.max(-30, Math.min(30, v));
 export const pack = (at: number, p: Pose): number[] => [
-  Math.round(at), cm(p.x), cm(p.z), cm(up(p.feet)), cm(Math.atan2(Math.sin(p.yaw), Math.cos(p.yaw))),
+  Math.round(at), cm(edge(p.x)), cm(edge(p.z)), cm(up(p.feet)), cm(Math.atan2(Math.sin(p.yaw), Math.cos(p.yaw))),
   digit(p.sit) + digit(p.low) * 10 + digit(p.pray) * 100 + digit(p.hold) * 1000 + fifth(p) * 10000,
   p.seat, cm(p.out),
 ];

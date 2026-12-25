@@ -28,7 +28,7 @@ export type Shared = {
   clear(): void;
 };
 
-export function createShared({ things, others, locals, onDoor, onMoved, onTaken, onRush }: { things: HallThings; others: Others; locals: Janitor[]; /** дверь открыл кто-то другой */ onDoor: (at: { x: number; y: number; z: number }) => void; /** вещи сдвинули не здесь: человека могло задеть */ onMoved: () => void; /** стул, который человек взял, уже несёт другой */ onTaken: () => void; /** бубенцы командой: номер, значение и кто это сделал */ onRush: (key: number, value: number | null, who: number) => void }): Shared {
+export function createShared({ things, others, locals, onDoor, onMoved, onTaken, onRush }: { things: HallThings; others: Others; locals: Janitor[]; /** дверь открыл кто-то другой */ onDoor: (at: { x: number; y: number; z: number }, key: string) => void; /** вещи сдвинули не здесь: человека могло задеть */ onMoved: () => void; /** стул, который человек взял, уже несёт другой */ onTaken: () => void; /** бубенцы командой: номер, значение и кто это сделал */ onRush: (key: number, value: number | null, who: number) => void }): Shared {
   const flags = new Map<number, Flag>(
     [
       ...doorFlags,
@@ -61,7 +61,7 @@ export function createShared({ things, others, locals, onDoor, onMoved, onTaken,
     if (f.read() === v || (f.door && f.read() !== 1 && v !== 1)) return;
     f.write(v);
     if (f.door && !fresh) {
-      if (v === 1) onDoor({ ...f.door.at, y: f.door.y + 1 });
+      if (v === 1) onDoor({ ...f.door.at, y: f.door.y + 1 }, f.door.key);
       onMoved();
     }
   };
@@ -74,7 +74,7 @@ export function createShared({ things, others, locals, onDoor, onMoved, onTaken,
     if (!c || c === heldChair() || (!fresh && who === online?.me)) return;
     if (c !== kolyas) free(c);
     const to = unpackChair(c, at);
-    if (fresh || to.tip !== c.tip || Math.hypot(to.x - c.x, to.z - c.z) > FAR) {
+    if (fresh || Math.hypot(to.x - c.x, to.z - c.z) > FAR) {
       going.delete(c);
       putChair(c, to, true);
       if (!fresh) onMoved();
@@ -120,7 +120,7 @@ export function createShared({ things, others, locals, onDoor, onMoved, onTaken,
           const has = new Map(m.f?.map(([, key, v]) => [key, v]));
           for (const key of flags.keys()) write(key, has.get(key) ?? null, true);
           const moved = new Set(m.c?.map(([, i]) => i));
-          for (const c of LOOSE) if (!moved.has(chairNumber(c)) && astray(c)) putChair(c, { ...c.home, tip: 0 }, true);
+          for (const c of LOOSE) if (!moved.has(chairNumber(c)) && astray(c)) putChair(c, c.home, true);
           movedHere.clear();
           onMoved();
         }

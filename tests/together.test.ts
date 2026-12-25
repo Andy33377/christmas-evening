@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DEEDS, isDeed, SECRET, STORY, EXTRA, TEAM } from "@/lib/game/rules";
+import { DEEDS, isDeed, SECRET, STORY, EXTRA, TEAM, TRY_OUT } from "@/lib/game/rules";
 import { RUSH, togetherNow, type Guest } from "@/lib/game/together";
 import { RACE } from "@/lib/game/things";
 import { SEATS } from "@/lib/hall-layout";
+import { ERRANDS, quests } from "@/lib/game/errands";
 
 const at = (x: number, more: Partial<Guest> = {}): Guest => ({ x, z: 0, feet: 0, pray: 0, seat: -1, ...more });
 
@@ -25,8 +26,8 @@ describe("задания вместе", () => {
     expect(togetherNow(at(0, { seat: 900 }), sit([901, 902, 903]))).toEqual([]); // скамьи — не стол
   });
   it("у каждого задания есть награда, номера бубенцов не пересекаются с другими вещами", () => {
-    for (const q of [...STORY, ...EXTRA, ...TEAM, ...SECRET]) for (const p of q.parts) expect(isDeed(p)).toBe(true);
-    expect(new Set([...STORY, ...EXTRA, ...TEAM, ...SECRET].flatMap((q) => q.parts)).size).toBe(Object.keys(DEEDS).length);
+    for (const q of [...STORY, ...EXTRA, ...TEAM, ...SECRET, ...TRY_OUT, ...quests(ERRANDS)]) for (const p of q.parts) expect(isDeed(p)).toBe(true);
+    expect(new Set([...STORY, ...EXTRA, ...TEAM, ...SECRET, ...TRY_OUT, ...quests(ERRANDS)].flatMap((q) => q.parts)).size).toBe(Object.keys(DEEDS).length);
     expect(RUSH.bell).toBeGreaterThan(RUSH.start);
     expect(RUSH.bell + RACE.bells.length).toBeLessThan(1000);
   });

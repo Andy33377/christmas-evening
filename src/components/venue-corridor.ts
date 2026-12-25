@@ -66,7 +66,7 @@ diffuseColor.rgb *= pow(fibre, 2.2);
 diffuseColor.rgb += vec3(1., .93, .82) * (.05 * smoothstep(.1, .8, wr.y) + .1 * pow(1. - max(dot(wo, we), 0.), 4.)) * fibre;`;
 
 export async function loadCorridor(tiles: Tiles): Promise<Corridor | null> {
-  const [root, marble, brick] = await Promise.all([load("corridor"), loadTile("marble", true), loadTile("brick")]);
+  const [root, marble, brick, art] = await Promise.all([load("corridor"), loadTile("marble", true), loadTile("brick"), loadTile("rooms-art", true, true)]);
   root.updateMatrixWorld(true);
   if (root.getObjectByName("STONE_HALLWAY")?.userData.corridor !== corridorHash()) return null;
   for (const t of [marble, brick]) t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -76,6 +76,8 @@ export async function loadCorridor(tiles: Tiles): Promise<Corridor | null> {
     else if (/METRO/.test(name)) detail(m, "metro", tiles.weave, glazed(0.3, 0.1, 0.0045, 0.22, 0.05));
     else if (/PLAIN/.test(name)) detail(m, "paint", tiles.weave, "diffuseColor.rgb *= 1. + (texture2D(tile, flatUv / .5).b - .5) * .05;");
     else if (/WOOD/.test(name)) detail(m, "oak", tiles.grain, WOOD);
+    else if (/MIRROR/.test(name)) detail(m, "r-mirror", tiles.grain, "");
+    else if (/ART/.test(name)) Object.assign(m, { map: art, transparent: true, polygonOffset: true, polygonOffsetFactor: -1 });
     else return false;
     return true;
   });
