@@ -18,6 +18,13 @@ const label = (seatId: string) => {
   return s ? `стол ${s.tableNumber}, место ${s.seatNumber}` : seatId;
 };
 
+/** «Стол 3: 1, 2, 5; стол 4: 7» */
+const places = (ids: string[]) => {
+  const by = new Map<number, number[]>();
+  for (const s of SEATS) if (ids.includes(s.id)) by.set(s.tableNumber, [...(by.get(s.tableNumber) ?? []), s.seatNumber]);
+  return [...by].map(([t, n]) => `Стол ${t}: ${n.sort((a, b) => a - b).join(", ")}`).join("; ");
+};
+
 export function StateSwitch() {
   const { overview, run } = useAdmin();
   return (
@@ -88,7 +95,7 @@ function TableReserve({ table, seats, note, setNote, showNote }: { table: number
       <p className="mb-2 text-sm text-soft">
         Весь стол {table}: свободно {free}, в резерве {reserved}, занято {mine.length - free - reserved}
       </p>
-      {showNote && free > 0 && <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={80} placeholder="Для кого (необязательно)" className="mb-2" />}
+      {showNote && free > 0 && <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={80} placeholder="Для кого: имя и фамилия" className="mb-2" />}
       <div className="flex flex-wrap gap-2">
         {free > 0 && (
           <Btn
@@ -156,6 +163,12 @@ export function SeatingSection() {
   };
   const titles = useMemo(() => Object.fromEntries(data.seats.flatMap((s) => (s.name ? [[s.id, s.name]] : s.note ? [[s.id, `Резерв: ${s.note}`]] : []))), [data]);
 
+  const reserves = useMemo(() => {
+    const by = new Map<string, string[]>();
+    for (const s of data.seats) if (s.status === "reserved") by.set(s.note ?? "", [...(by.get(s.note ?? "") ?? []), s.id]);
+    return [...by].sort(([a], [b]) => Number(!a) - Number(!b) || a.localeCompare(b, "ru"));
+  }, [data]);
+
   const onSeatTap = (id: string) => {
     if (multi) {
       const status = data.seats.find((x) => x.id === id)?.status;
@@ -212,13 +225,14 @@ export function SeatingSection() {
               <>
                 <p className="font-semibold">Выбрано мест: {multi.size}</p>
                 <p className="mb-3 mt-1 text-sm text-soft">Нажимайте на стулья на схеме. Ещё одно нажатие снимает выбор.</p>
-                {picked("free").length > 0 && <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={80} placeholder="Для кого (необязательно)" className="mb-2" />}
+                {multi.size > 0 && <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={80} placeholder="Для кого: имя и фамилия" className="mb-2" />}
                 <div className="flex flex-wrap gap-2">
                   {picked("free").length > 0 && (
                     <Btn kind="main" onClick={() => reserveMany(picked("free"), true)}>
                       Занять места ({picked("free").length})
                     </Btn>
                   )}
+                  {picked("reserved").length > 0 && note.trim() && <Btn onClick={() => reserveMany(picked("reserved"), true)}>Подписать резерв ({picked("reserved").length})</Btn>}
                   {picked("reserved").length > 0 && <Btn onClick={() => reserveMany(picked("reserved"), false)}>Снять резерв ({picked("reserved").length})</Btn>}
                   <Btn onClick={() => setMulti(null)}>Отмена</Btn>
                 </div>
@@ -258,7 +272,7 @@ export function SeatingSection() {
                 )}
                 {seat.status === "free" && (
                   <div className="mt-2 flex flex-wrap gap-2">
-                    <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={80} placeholder="Для кого (необязательно)" className="flex-1 basis-40" />
+                    <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={80} placeholder="Для кого: имя и фамилия" className="flex-1 basis-40" />
                     <Btn kind="main" onClick={() => run(() => api(`seats/${seat.id}`, "POST", { note }), "Место зарезервировано")}>
                       Зарезервировать
                     </Btn>
@@ -266,11 +280,17 @@ export function SeatingSection() {
                 )}
                 {seat.status === "reserved" && (
                   <>
-                    <p className="mb-3 font-semibold">Резерв{seat.note ? `: ${seat.note}` : ""}</p>
+                    <p className="mb-3 font-semibold">Резерв{seat.note ? `: ${seat.note}` : ". Для кого, не указано"}</p>
+                    <div className="mb-2 flex flex-wrap gap-2">
+                      <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={80} placeholder={seat.note ? "Новая подпись" : "Для кого: имя и фамилия"} className="flex-1 basis-40" />
+                      <Btn kind="main" disabled={!note.trim()} onClick={async () => (await run(() => api(`seats/${seat.id}`, "POST", { note }), "Подпись сохранена")) && setNote("")}>
+                        Сохранить
+                      </Btn>
+                    </div>
                     <Btn onClick={() => run(() => api(`seats/${seat.id}`, "DELETE"), "Резерв снят")}>Снять резерв</Btn>
                   </>
                 )}
-                <TableReserve table={geo.tableNumber} seats={data.seats} note={note} setNote={setNote} showNote={seat.status !== "free"} />
+                <TableReserve table={geo.tableNumber} seats={data.seats} note={note} setNote={setNote} showNote={seat.status === "taken"} />
               </>
             ) : (
               <>
@@ -286,6 +306,30 @@ export function SeatingSection() {
               </>
             )}
           </Card>
+
+          {reserves.length > 0 && (
+            <Card title="Зарезервировали" hint={`${data.showNames ? "Гости видят подпись, когда нажимают на место." : "Гости подпись не видят: в настройках выключены «Имена на местах»."} Нажмите на строку, чтобы изменить.`}>
+              <ul className="max-h-[40vh] divide-y divide-line overflow-auto text-sm">
+                {reserves.map(([who, ids]) => (
+                  <li key={who}>
+                    <button
+                      type="button"
+                      className="w-full py-2.5 text-left hover:bg-ivory/5"
+                      onClick={() => {
+                        setMoving(null);
+                        setSelected(null);
+                        setNote(who);
+                        setMulti(new Set(ids));
+                      }}
+                    >
+                      <span className={`block wrap-anywhere ${who ? "font-medium" : "text-soft"}`}>{who || "Без подписи"}</span>
+                      <span className="block text-[13px] text-soft">{places(ids)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
 
           <Card title="Забронировали">
             <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Поиск по имени и фамилии" className="mb-2" />

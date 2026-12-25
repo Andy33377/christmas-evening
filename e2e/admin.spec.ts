@@ -146,11 +146,17 @@ test("администратор занимает несколько мест с
   for (const id of ["T01-S01", "T01-S02", "T01-S03"]) await page.locator(`[data-seat='${id}'] rect`).last().click();
   await expect(page.getByText("Выбрано мест: 3")).toBeVisible();
   await page.locator("[data-seat='T01-S03'] rect").last().click();
-  await page.getByPlaceholder("Для кого (необязательно)").fill("Семья");
+  await page.getByPlaceholder("Для кого: имя и фамилия").fill("Семья");
   await page.screenshot({ path: "test-results/multi-seats.png" });
   await page.getByRole("button", { name: "Занять места (2)" }).click();
   await expect(page.getByText("Занято мест: 2")).toBeVisible();
   expect(await sql(`SELECT id FROM "Seat" WHERE reserved AND "reserveNote"='Семья' ORDER BY id`)).toEqual([{ id: "T01-S01" }, { id: "T01-S02" }]);
+  // в списке видно, для кого; подпись меняется у всех этих мест разом
+  await page.getByRole("button", { name: /Семья.*Стол 1: 1, 2/ }).click();
+  await page.getByPlaceholder("Для кого: имя и фамилия").fill("Семья Петровых");
+  await page.getByRole("button", { name: "Подписать резерв (2)" }).click();
+  await expect(page.getByRole("button", { name: /Семья Петровых.*Стол 1: 1, 2/ })).toBeVisible();
+  await page.screenshot({ path: "test-results/reserves.png", fullPage: true });
 });
 
 test("рассылка всем, кто открывал бота: себе, потом всем, повтор того же текста не уходит", async ({ page }) => {
@@ -353,7 +359,7 @@ test("весь стол резервируется одним нажатием, 
   await page.waitForTimeout(400);
   await page.locator("[data-seat='T01-S01'] rect").last().click();
   await expect(page.getByText("Весь стол 1: свободно 11, в резерве 0, занято 1")).toBeVisible();
-  await page.getByPlaceholder("Для кого (необязательно)").first().fill("Команда");
+  await page.getByPlaceholder("Для кого: имя и фамилия").first().fill("Команда");
   await page.getByRole("button", { name: "Зарезервировать весь стол" }).click();
   await expect(page.getByText("Стол 1: в резерве 11, занятые места (1) остались за людьми")).toBeVisible();
   expect(await sql(`SELECT count(*)::int AS n FROM "Seat" WHERE "tableNumber"=1 AND reserved AND "reserveNote"='Команда'`)).toEqual([{ n: 11 }]);

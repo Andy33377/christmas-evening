@@ -22,7 +22,7 @@ export function SettingsSection() {
           <StateSwitch />
         </div>
         <OpenToAllLine />
-        <Line Icon={UserRound} title="Имена на местах" text="Гости видят, кто занял место, и могут ему написать">
+        <Line Icon={UserRound} title="Имена на местах" text="Гости видят, кто занял место и для кого резерв">
           <Switch label="Имена на местах" on={overview.showNames} onChange={(on) => run(() => api("state", "PATCH", { showNames: on }), on ? "Имена видны участникам" : "Имена скрыты")} />
         </Line>
       </Group>

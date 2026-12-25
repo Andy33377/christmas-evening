@@ -177,7 +177,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
     haptic("tap");
     setAsked(s?.status === "taken" && s.name ? id : null);
     if (s?.status === "taken" && !s.name) setInfo(`${where} — уже зарезервировано`);
-    if (s?.status === "reserved") setInfo(`${where} — резерв организатора`);
+    if (s?.status === "reserved") setInfo(`${where} — ${s.reservedFor ? `зарезервировано: ${s.reservedFor}` : "резерв организатора"}`);
     if (s?.status === "mine") setInfo(`${where} — ваше место`);
     // До открытия рассадки выбор нужен, чтобы посмотреть вид с места; кнопки бронирования при этом нет
     if (booking) return;

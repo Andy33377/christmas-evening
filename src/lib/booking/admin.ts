@@ -110,14 +110,14 @@ export async function unreserveSeat(adminId: number, seatId: string): Promise<Re
   });
 }
 
-/** Несколько выбранных мест разом: занятые людьми остаются за людьми. Возвращает, сколько мест изменилось. */
+/** Несколько выбранных мест разом: занятые людьми остаются за людьми, у резерва меняется подпись. Возвращает, сколько мест изменилось. */
 export async function setReserved(adminId: number, seatIds: string[], reserved: boolean, note?: string): Promise<Result<"unknown_seat"> & { changed?: number; taken?: number }> {
   const ids = [...new Set(seatIds)];
   if (!ids.length || !ids.every(isKnownSeatId)) return { ok: false, error: "unknown_seat" };
   return prisma.$transaction(async (tx) => {
     await lockSeats(tx, ids);
     const { count } = await tx.seat.updateMany({
-      where: { id: { in: ids }, reserved: !reserved, booking: null },
+      where: { id: { in: ids }, booking: null, ...(!reserved && { reserved: true }) },
       data: { reserved, reserveNote: reserved ? note?.trim() || null : null },
     });
     await audit(tx, adminId, reserved ? "reserve_seats" : "unreserve_seats", { seatIds: ids, note: note ?? null, changed: count });

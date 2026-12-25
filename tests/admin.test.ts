@@ -108,6 +108,9 @@ describe("admin operations", () => {
     const ids = ["T03-S01", "T03-S02", "T04-S05"];
     expect(await setReserved(ADMIN_ID, ids, true, "Семья")).toEqual({ ok: true, changed: 2, taken: 1 });
     expect(await prisma.seat.count({ where: { reserved: true, reserveNote: "Семья" } })).toBe(2);
+    // подпись можно дописать или исправить потом, гостя это не касается
+    expect(await setReserved(ADMIN_ID, ids, true, "Петровы")).toEqual({ ok: true, changed: 2, taken: 1 });
+    expect(await prisma.seat.count({ where: { reserved: true, reserveNote: "Петровы" } })).toBe(2);
     expect(await setReserved(ADMIN_ID, ids, false)).toEqual({ ok: true, changed: 2, taken: 1 });
     expect(await prisma.seat.count({ where: { reserved: true } })).toBe(0);
     expect(await prisma.booking.count()).toBe(1);

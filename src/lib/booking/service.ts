@@ -93,8 +93,8 @@ export type PublicSeatMap = {
   opensAt: string | null;
   /** организатор разрешил гостям видеть, кто где сидит, и писать друг другу */
   names: boolean;
-  /** name и username — только у занятых чужих мест и только при names */
-  seats: { id: string; status: PublicSeatStatus; name?: string; username?: string }[];
+  /** name и username (занятые чужие места) и reservedFor (для кого резерв) — только при names */
+  seats: { id: string; status: PublicSeatStatus; name?: string; username?: string; reservedFor?: string }[];
   counts: { total: number; free: number; taken: number; reserved: number };
   myBooking: null | {
     seatId: string;
@@ -119,6 +119,7 @@ export async function getPublicSeatMap(telegramId: number, { withNames = false }
       select: {
         id: true,
         reserved: true,
+        reserveNote: true,
         booking: { select: { user: { select: { telegramId: true, firstName: true, lastName: true, username: true } } } },
       },
       orderBy: { id: "asc" },
@@ -143,6 +144,7 @@ export async function getPublicSeatMap(telegramId: number, { withNames = false }
       const { firstName, lastName, username } = s.booking!.user;
       return { id: s.id, status, name: `${firstName} ${lastName}`, ...(username && { username }) };
     }
+    if (status === "reserved" && showNames && s.reserveNote) return { id: s.id, status, reservedFor: s.reserveNote };
     return { id: s.id, status };
   });
 

@@ -96,7 +96,7 @@ describe("bookSeat", () => {
 });
 
 describe("public seat map", () => {
-  it("shows my seat after reload; names only with withNames, never Telegram IDs or reserve notes", async () => {
+  it("shows my seat after reload; names and reserve notes only with withNames and showNames, never Telegram IDs", async () => {
     await bookSeat(person(1, "T01-S01"));
     await bookSeat({ ...person(2, "T01-S02"), firstName: "Секрет", lastName: "Секретов" });
     await reserveSeat(ADMIN_ID, "T01-S03", "Семья Тайных");
@@ -112,13 +112,15 @@ describe("public seat map", () => {
     expect(JSON.stringify(map)).not.toMatch(/Секрет|Тайных/);
 
     // организатор не включил показ имён — их не видит даже участник канала
-    expect(JSON.stringify(await getPublicSeatMap(1, { withNames: true }))).not.toContain("Секретов");
+    expect(JSON.stringify(await getPublicSeatMap(1, { withNames: true }))).not.toMatch(/Секретов|Тайных/);
     await prisma.eventSettings.update({ where: { id: 1 }, data: { showNames: true } });
 
     const named = await getPublicSeatMap(1, { withNames: true });
     expect(named.seats.find((s) => s.id === "T01-S02")?.name).toBe("Секрет Секретов");
     expect(named.seats.find((s) => s.id === "T01-S01")?.name).toBeUndefined(); // своё место — в myBooking
-    expect(JSON.stringify(named)).not.toMatch(/Тайных|"telegramId"|"2"/);
+    expect(named.seats.find((s) => s.id === "T01-S03")).toEqual({ id: "T01-S03", status: "reserved", reservedFor: "Семья Тайных" });
+    expect(JSON.stringify(await getPublicSeatMap(1))).not.toContain("Тайных");
+    expect(JSON.stringify(named)).not.toMatch(/"telegramId"|"2"/);
   });
 });
 
