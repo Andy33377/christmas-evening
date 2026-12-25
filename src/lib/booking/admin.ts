@@ -110,6 +110,21 @@ export async function unreserveSeat(adminId: number, seatId: string): Promise<Re
   });
 }
 
+/** Несколько выбранных мест разом: занятые людьми остаются за людьми. Возвращает, сколько мест изменилось. */
+export async function setReserved(adminId: number, seatIds: string[], reserved: boolean, note?: string): Promise<Result<"unknown_seat"> & { changed?: number; taken?: number }> {
+  const ids = [...new Set(seatIds)];
+  if (!ids.length || !ids.every(isKnownSeatId)) return { ok: false, error: "unknown_seat" };
+  return prisma.$transaction(async (tx) => {
+    await lockSeats(tx, ids);
+    const { count } = await tx.seat.updateMany({
+      where: { id: { in: ids }, reserved: !reserved, booking: null },
+      data: { reserved, reserveNote: reserved ? note?.trim() || null : null },
+    });
+    await audit(tx, adminId, reserved ? "reserve_seats" : "unreserve_seats", { seatIds: ids, note: note ?? null, changed: count });
+    return { ok: true, changed: count, taken: ids.length - count } as const;
+  });
+}
+
 /** Весь стол сразу: резервируются свободные места, занятые остаются за людьми. */
 export async function reserveTable(adminId: number, tableNumber: number, note?: string): Promise<Result<"unknown_table"> & { reserved?: number; taken?: number }> {
   const ids = SEATS.filter((s) => s.tableNumber === tableNumber).map((s) => s.id);

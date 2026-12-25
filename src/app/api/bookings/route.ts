@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
 
   const result = await bookSeat({ telegramId: user.id, username: user.username, ...parsed.data });
   if (result.ok) return json(result);
-  const status = { not_open: 409, already_booked: 409, taken: 409, reserved: 409, unknown_seat: 404 }[result.error];
+  const status = { not_open: 409, already_booked: 409, name_taken: 409, taken: 409, reserved: 409, unknown_seat: 404 }[result.error];
   return fail(status, result.error);
 }
 

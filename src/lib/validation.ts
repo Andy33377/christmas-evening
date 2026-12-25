@@ -32,6 +32,14 @@ export const playerActionSchema = z.discriminatedUnion("action", [
 export const seatIdSchema = z.string().regex(/^T\d{2}-S\d{2}$/);
 export const stateSchema = z.object({ state: z.enum(["WAITING", "OPEN", "CLOSED"]) });
 export const moveSchema = z.object({ seatId: seatIdSchema });
+export const seatsSchema = z.object({ seatIds: z.array(seatIdSchema).min(1).max(200), reserved: z.boolean(), note: z.string().trim().max(80).optional() });
+export const broadcastSchema = z.discriminatedUnion("action", [
+  // подпись к картинке в Telegram — до 1024 знаков
+  z.object({ action: z.literal("test"), body: z.string().trim().min(1).max(1000) }),
+  z.object({ action: z.literal("start"), body: z.string().trim().min(1).max(1000) }),
+  z.object({ action: z.literal("send") }),
+  z.object({ action: z.literal("cancel") }),
+]);
 export const reserveSchema = z.object({ note: z.string().trim().max(80).optional() });
 
 const registration = z.enum(["PENDING", "CONFIRMED", "CANCELLED"]);

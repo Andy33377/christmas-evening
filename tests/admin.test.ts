@@ -10,6 +10,7 @@ import {
   reserveSeat,
   reserveTable,
   setBookingState,
+  setReserved,
   unreserveSeat,
   unreserveTable,
 } from "@/lib/booking/admin";
@@ -51,7 +52,7 @@ describe("admin operations", () => {
 
   it("refuses to move onto an occupied or reserved seat", async () => {
     const a = await book(1, "T01-S01");
-    await book(2, "T01-S02");
+    await book(2, "T01-S02", "Мария");
     await reserveSeat(ADMIN_ID, "T01-S03");
     expect(await moveBooking(ADMIN_ID, a.id, "T01-S02")).toEqual({ ok: false, error: "taken" });
     expect(await moveBooking(ADMIN_ID, a.id, "T01-S03")).toEqual({ ok: false, error: "reserved" });
@@ -100,6 +101,17 @@ describe("admin operations", () => {
     expect(await unreserveTable(ADMIN_ID, 2)).toEqual({ ok: true });
     expect(await prisma.seat.count({ where: { reserved: true } })).toBe(0);
     expect(await reserveTable(ADMIN_ID, 99)).toEqual({ ok: false, error: "unknown_table" });
+  });
+
+  it("несколько мест сразу: занятые гостями не трогает, резерв снимается так же", async () => {
+    await book(1, "T03-S02");
+    const ids = ["T03-S01", "T03-S02", "T04-S05"];
+    expect(await setReserved(ADMIN_ID, ids, true, "Семья")).toEqual({ ok: true, changed: 2, taken: 1 });
+    expect(await prisma.seat.count({ where: { reserved: true, reserveNote: "Семья" } })).toBe(2);
+    expect(await setReserved(ADMIN_ID, ids, false)).toEqual({ ok: true, changed: 2, taken: 1 });
+    expect(await prisma.seat.count({ where: { reserved: true } })).toBe(0);
+    expect(await prisma.booking.count()).toBe(1);
+    expect(await setReserved(ADMIN_ID, ["T99-S01"], true)).toEqual({ ok: false, error: "unknown_seat" });
   });
 
   it("never lets a reserve and a booking land on the same seat at once", async () => {

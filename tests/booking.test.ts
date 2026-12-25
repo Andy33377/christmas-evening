@@ -2,12 +2,13 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { bookSeat, cancelOwnBooking, getPublicSeatMap, syncUsername } from "@/lib/booking/service";
 import { reserveSeat, setBookingState } from "@/lib/booking/admin";
+import { SEATS } from "@/lib/hall-layout";
 import { ADMIN_ID, resetDb } from "./helpers/db";
 
 const person = (telegramId: number, seatId: string) => ({
   telegramId,
   firstName: "Иван",
-  lastName: "Петров",
+  lastName: `Петров${"абвгдежзиклмнопрстуфхцчшщэюя"[telegramId % 28]}${"абвгдежзиклмнопрстуфхцчшщэюя"[Math.floor(telegramId / 28) % 28]}`, // у каждого своя фамилия
   seatId,
 });
 
@@ -54,6 +55,21 @@ describe("bookSeat", () => {
     expect(await bookSeat(person(1, "T01-S01"))).toEqual({ ok: false, error: "not_open" });
     await setBookingState(ADMIN_ID, "CLOSED");
     expect(await bookSeat(person(1, "T01-S01"))).toEqual({ ok: false, error: "not_open" });
+  });
+
+  it("на одно имя и фамилию — одно место, даже с другого аккаунта и в другом написании", async () => {
+    expect((await bookSeat({ telegramId: 1, firstName: "Пётр", lastName: "Иванов", seatId: "T01-S01" })).ok).toBe(true);
+    for (const [firstName, lastName] of [["Пётр", "Иванов"], ["петр", " ИВАНОВ"], ["Иванов", "Петр"]])
+      expect(await bookSeat({ telegramId: 2, firstName, lastName, seatId: "T01-S02" })).toEqual({ ok: false, error: "name_taken" });
+    expect((await bookSeat({ telegramId: 2, firstName: "Павел", lastName: "Иванов", seatId: "T01-S02" })).ok).toBe(true);
+    await cancelOwnBooking(1);
+    expect((await bookSeat({ telegramId: 3, firstName: "Пётр", lastName: "Иванов", seatId: "T01-S03" })).ok).toBe(true);
+  });
+
+  it("одно имя с двадцати аккаунтов одновременно — одно место", async () => {
+    const r = await Promise.all(Array.from({ length: 20 }, (_, i) => bookSeat({ telegramId: 200 + i, firstName: "Анна", lastName: "Иванова", seatId: SEATS[i].id })));
+    expect(r.filter((x) => x.ok)).toHaveLength(1);
+    expect(r.filter((x) => !x.ok && x.error === "name_taken")).toHaveLength(19);
   });
 
   it("lets exactly one of many simultaneous requests win the same seat", async () => {
@@ -114,7 +130,7 @@ describe("кто занял место", () => {
     expect(await seat(1)).toEqual({ id: "T01-S02", status: "taken" });
     expect((await getPublicSeatMap(1, { withNames: true })).names).toBe(false);
     await prisma.eventSettings.update({ where: { id: 1 }, data: { showNames: true } });
-    expect(await seat(1)).toEqual({ id: "T01-S02", status: "taken", name: "Иван Петров", username: "Anna_Test" });
+    expect(await seat(1)).toEqual({ id: "T01-S02", status: "taken", name: `Иван ${person(2, "").lastName}`, username: "Anna_Test" });
     expect((await getPublicSeatMap(1)).seats.find((s) => s.id === "T01-S02")).toEqual({ id: "T01-S02", status: "taken" });
     expect((await getPublicSeatMap(2, { withNames: true })).myBooking?.username).toBe("Anna_Test");
   });

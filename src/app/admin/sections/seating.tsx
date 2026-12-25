@@ -122,6 +122,7 @@ export function SeatingSection() {
   const [selected, setSelected] = useState<string | null>(null);
   const [moving, setMoving] = useState<Participant | null>(null);
   const [note, setNote] = useState("");
+  const [multi, setMulti] = useState<Set<string> | null>(null); // выбор нескольких мест разом
 
   // список перезагружаем при изменении броней
   const takenKey = data.seats.filter((s) => s.status === "taken").map((s) => `${s.id}:${s.bookingId}`).join(",");
@@ -140,11 +141,29 @@ export function SeatingSection() {
     data.seats.forEach((s) => (m[s.id] = s.status));
     if (moving) m[moving.seatId] = "mine";
     if (selected && !moving) m[selected] = "selected";
+    multi?.forEach((id) => (m[id] = "selected"));
     return m;
-  }, [data, selected, moving]);
+  }, [data, selected, moving, multi]);
+  const picked = (status: string) => data.seats.filter((s) => multi?.has(s.id) && s.status === status).map((s) => s.id);
+  const reserveMany = async (seatIds: string[], reserved: boolean) => {
+    const ok = await run(
+      () => api("seats", "POST", { seatIds, reserved, note }),
+      (r: { changed: number; taken: number }) => `${reserved ? "Занято мест" : "Освобождено мест"}: ${r.changed}${r.taken ? `, пропущено: ${r.taken}` : ""}`,
+    );
+    if (!ok) return;
+    setMulti(null);
+    setNote("");
+  };
   const titles = useMemo(() => Object.fromEntries(data.seats.flatMap((s) => (s.name ? [[s.id, s.name]] : s.note ? [[s.id, `Резерв: ${s.note}`]] : []))), [data]);
 
   const onSeatTap = (id: string) => {
+    if (multi) {
+      const status = data.seats.find((x) => x.id === id)?.status;
+      if (status === "taken") return void run(() => Promise.reject(new Error("Это место занял гость. Выберите другое.")), "");
+      const next = new Set(multi);
+      if (!next.delete(id)) next.add(id);
+      return setMulti(next);
+    }
     if (moving) {
       const m = moving;
       if (data.seats.find((x) => x.id === id)?.status !== "free") return void run(() => Promise.reject(new Error("Выберите свободное место.")), "");
@@ -189,7 +208,22 @@ export function SeatingSection() {
 
         <div className="space-y-4">
           <Card>
-            {moving ? (
+            {multi ? (
+              <>
+                <p className="font-semibold">Выбрано мест: {multi.size}</p>
+                <p className="mb-3 mt-1 text-sm text-soft">Нажимайте на стулья на схеме. Ещё одно нажатие снимает выбор.</p>
+                {picked("free").length > 0 && <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={80} placeholder="Для кого (необязательно)" className="mb-2" />}
+                <div className="flex flex-wrap gap-2">
+                  {picked("free").length > 0 && (
+                    <Btn kind="main" onClick={() => reserveMany(picked("free"), true)}>
+                      Занять места ({picked("free").length})
+                    </Btn>
+                  )}
+                  {picked("reserved").length > 0 && <Btn onClick={() => reserveMany(picked("reserved"), false)}>Снять резерв ({picked("reserved").length})</Btn>}
+                  <Btn onClick={() => setMulti(null)}>Отмена</Btn>
+                </div>
+              </>
+            ) : moving ? (
               <>
                 <p className="text-sm text-soft">Перенос</p>
                 <p className="font-semibold">
@@ -239,7 +273,17 @@ export function SeatingSection() {
                 <TableReserve table={geo.tableNumber} seats={data.seats} note={note} setNote={setNote} showNote={seat.status !== "free"} />
               </>
             ) : (
-              <p className="text-sm text-soft">Выберите место на схеме или человека в списке.</p>
+              <>
+                <p className="mb-3 text-sm text-soft">Выберите место на схеме или человека в списке. Можно занять сразу несколько мест, например для семьи или команды.</p>
+                <Btn
+                  onClick={() => {
+                    setNote("");
+                    setMulti(new Set());
+                  }}
+                >
+                  Занять несколько мест
+                </Btn>
+              </>
             )}
           </Card>
 
@@ -262,6 +306,7 @@ export function SeatingSection() {
                       key={p.bookingId}
                       onClick={() => {
                         setMoving(null);
+                        setMulti(null);
                         setSelected(p.seatId);
                       }}
                       className={`cursor-pointer border-t border-line hover:bg-ivory/5 ${selected === p.seatId ? "bg-gold/10" : ""}`}

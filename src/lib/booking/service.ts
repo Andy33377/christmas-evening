@@ -3,16 +3,17 @@ import { prisma } from "@/lib/db";
 import { isKnownSeatId, SEATS, TOTAL_SEATS } from "@/lib/hall-layout";
 
 const SEAT_IDS = SEATS.map((s) => s.id);
-import { audit, effectiveState, isUniqueViolation, lockSeats, readState, upcoming, type SeatError } from "./common";
+import { audit, effectiveState, isUniqueViolation, lockSeats, nameKey, readState, upcoming, type SeatError } from "./common";
 
 export type BookInput = { telegramId: number; firstName: string; lastName: string; username?: string; seatId: string };
-export type BookError = SeatError | "not_open" | "already_booked";
+export type BookError = SeatError | "not_open" | "already_booked" | "name_taken";
 export type BookResult = { ok: true; seatId: string } | { ok: false; error: BookError };
 
 /**
  * Бронирование места. Гарантии:
  *  - строка места блокируется (FOR UPDATE) — бронь и резерв одного места не пересекутся;
  *  - уникальные индексы Booking(userId) и Booking(seatId) исключают двойные брони на уровне БД;
+ *  - на одно имя и фамилию — одно место, даже с разных аккаунтов;
  *  - повторное нажатие «Подтвердить» на то же место возвращает успех (идемпотентность).
  */
 export async function bookSeat(input: BookInput): Promise<BookResult> {
@@ -39,6 +40,12 @@ export async function bookSeat(input: BookInput): Promise<BookResult> {
       }
       if (seat.reserved) return { ok: false, error: "reserved" };
       if (await tx.booking.findUnique({ where: { seatId: input.seatId } })) return { ok: false, error: "taken" };
+
+      // блокировка по имени: два аккаунта с одним именем не пройдут проверку одновременно
+      const key = nameKey(input.firstName, input.lastName);
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+      const seated = await tx.booking.findMany({ select: { user: { select: { firstName: true, lastName: true } } } });
+      if (seated.some((b) => nameKey(b.user.firstName, b.user.lastName) === key)) return { ok: false, error: "name_taken" };
 
       // имя обновляем только при фактическом бронировании
       await tx.user.update({ where: { id: user.id }, data: { firstName: input.firstName, lastName: input.lastName, username: input.username ?? null } });

@@ -8,6 +8,7 @@ import { formatEventTime } from "@/lib/time";
 import { confirmAction } from "@/lib/telegram/webapp-client";
 import { api } from "../api";
 import { Btn, Card, Empty, Field, Input, Line, Loading, Segmented, Select, Switch, Textarea, useAdmin, useData } from "../kit";
+import { BroadcastCard } from "./broadcast";
 import { matches } from "./guests";
 
 type Channel = "BOT" | "USERBOT";
@@ -104,6 +105,7 @@ export function CommsSection() {
 
   return (
     <>
+      <BroadcastCard />
       <Segmented
         label="Канал"
         value={channel}

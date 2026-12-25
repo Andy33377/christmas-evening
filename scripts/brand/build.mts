@@ -35,6 +35,8 @@ const banners: Banner[] = [
   { name: "miniapp-640x360", w: 640, h: 360, image: facade, pos: "50% 55%", title: "Рождественский вечер", text: "26 декабря, 17:00", size: 40, veil: down },
   { name: "bot-welcome-640x360", w: 640, h: 360, image: hall, pos: "50% 40%", title: "Добро пожаловать", text: "Место в зале и Тайный друг в одном приложении", size: 38, veil: down },
   { name: "banner-seating-1280x720", w: 1280, h: 720, image: data("assets/venue/venue-preview.webp"), pos: "60% 50%", title: "Рассадка открыта", text: "Выберите место в зале\nи посмотрите вид на сцену", size: 76, veil: left },
+  // уходит людям в рассылке бота, поэтому лежит в public
+  { name: "../../public/broadcast-seats", w: 1280, h: 720, image: data("assets/venue/venue-preview.webp"), pos: "60% 50%", title: "Выберите место", text: "Рассадка скоро откроется,\nзал уже можно осмотреть", size: 76, veil: left },
   { name: "banner-friend-1280x720", w: 1280, h: 720, image: hall, pos: "0% 35%", title: "Тайный друг", text: "Откройте подарок и узнайте,\nкому вы готовите сюрприз", size: 76, veil: left, sticker: "gift" },
   { name: "cover-1920x1080", w: 1920, h: 1080, image: facade, pos: "50% 60%", title: "Рождественский вечер", text: "26 декабря 2026, 17:00\nЦерковь «Спасение», Бендеры", size: 104, veil: down },
 ];

@@ -43,6 +43,16 @@ test("пока человек вводил имя, место заняли — �
   await expect(page.getByText("Ваше место")).toHaveCount(0);
 });
 
+test("кнопка из рассылки открывает сразу рассадку; второе место на то же имя занять нельзя", async ({ page, request }) => {
+  await request.post("/api/bookings", { headers: tma(302), data: { seatId: "T03-S05", firstName: "Андрей", lastName: "Новиков" } });
+  await page.addInitScript(() => localStorage.setItem("hallMode", "2d"));
+  await openMiniApp(page, ME, { startParam: "seats" });
+  await expect(page.getByRole("heading", { name: /Рассадка/ })).toBeVisible();
+  await pickSeat(page, "T04-S04");
+  await reserve(page, "андрей", "Новиков");
+  await expect(page.getByText("На это имя и фамилию место уже занято")).toBeVisible();
+});
+
 test("двойное нажатие «Подтвердить» создаёт одну бронь", async ({ page }) => {
   await openSeating(page, ME);
   await pickSeat(page, "T04-S04");

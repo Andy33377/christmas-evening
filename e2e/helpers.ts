@@ -20,7 +20,7 @@ export async function sql(query: string, params: unknown[] = []) {
 }
 
 export async function resetDb(state: State = "OPEN") {
-  await sql(`TRUNCATE "Booking","User","Admin","AdminInvite","AuditLog","EventSettings","Seat","LoginRequest","Participant","SecretFriendRound","Announcement","MessageTemplate","TithePayment","Purchase","Player" RESTART IDENTITY CASCADE`);
+  await sql(`TRUNCATE "Booking","User","Admin","AdminInvite","AuditLog","EventSettings","Seat","LoginRequest","Participant","SecretFriendRound","Announcement","MessageTemplate","TithePayment","Purchase","Player","BotUser","Broadcast" RESTART IDENTITY CASCADE`);
   const values = SEATS.map((s, i) => `($${i * 3 + 1},$${i * 3 + 2},$${i * 3 + 3})`).join(",");
   await sql(
     `INSERT INTO "Seat"("id","tableNumber","seatNumber") VALUES ${values}`,
@@ -48,7 +48,9 @@ export const tma = (userId: number, username = "") => ({ Authorization: `tma ${i
 
 /** Вход админа на сайт без UI: создать запрос, подтвердить его в БД, забрать cookie. */
 export async function adminLogin(request: APIRequestContext, telegramId = E2E.adminId) {
-  const { nonce } = await (await request.post("/api/admin/login/start")).json();
+  // у каждого входа свой адрес: иначе весь набор упирается в лимит «20 входов в минуту»
+  const ip = `10.0.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
+  const { nonce } = await (await request.post("/api/admin/login/start", { headers: { "x-forwarded-for": ip } })).json();
   await sql(`UPDATE "LoginRequest" SET "telegramId"=$1 WHERE id=$2`, [telegramId, nonce]);
   return (await request.post("/api/admin/login/poll", { data: { nonce } })).json();
 }

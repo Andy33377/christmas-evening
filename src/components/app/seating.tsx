@@ -28,6 +28,7 @@ const BOOK_ERRORS: Record<string, string> = {
   taken: "Это место уже занято. Пожалуйста, выберите другое.",
   reserved: "Это место зарезервировано. Пожалуйста, выберите другое.",
   already_booked: "У вас уже есть забронированное место.",
+  name_taken: "На это имя и фамилию место уже занято: на человека одно место. Если вы тёзка, напишите организатору.",
   not_open: "Бронирование сейчас недоступно.",
   not_found: "Бронь уже отменена.",
   not_member: "Доступ только для участников закрытого канала.",
@@ -467,7 +468,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
                   >
                     Зарезервировать
                   </PrimaryButton>
-                  <p className="text-center text-[12px] text-soft">Одно место на человека. От него можно отказаться и выбрать другое</p>
+                  <p className="text-center text-[12px] text-soft">Одно место на одно имя и фамилию. От него можно отказаться и выбрать другое</p>
                 </>
               )}
               {canBook && filling === seat.id && (

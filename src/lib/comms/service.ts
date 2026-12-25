@@ -195,6 +195,10 @@ export async function processNext(channel: MessageChannel, send: Sender): Promis
 
 /** «стоп» от участника: больше не пишем, неотправленное отменяем. */
 export async function optOut(where: { telegramId: bigint } | { username: string } | { phone: string }): Promise<boolean> {
+  if ("telegramId" in where) {
+    await prisma.botUser.updateMany({ where, data: { optedOut: true } });
+    await prisma.broadcastMessage.updateMany({ where: { ...where, status: "QUEUED" }, data: { status: "CANCELLED", error: "отказались от сообщений" } });
+  }
   // старые записи могли сохраниться без кода страны: 77712345 или 077712345
   const local = "phone" in where ? /^373(\d{8})$/.exec(where.phone)?.[1] : undefined;
   const people = await prisma.participant.findMany({ where: "phone" in where && local ? { phone: { in: [where.phone, local, `0${local}`] } } : where, select: { id: true } });

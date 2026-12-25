@@ -7,7 +7,7 @@ import { getGroupPost, sendGroupPost } from "@/lib/group-post";
 import { eventLocalToIso, openingLabel } from "@/lib/time";
 import { ADMIN_ID, resetDb } from "./helpers/db";
 
-const guest = (telegramId: number, seatId: string) => bookSeat({ telegramId, firstName: "Иван", lastName: "Петров", seatId });
+const guest = (telegramId: number, seatId: string) => bookSeat({ telegramId, firstName: "Иван", lastName: ["Петров", "Сидоров", "Козлов", "Орлов"][telegramId % 4], seatId });
 const minutes = (n: number) => new Date(Date.now() + n * 60_000);
 
 beforeEach(async () => {

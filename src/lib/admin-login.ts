@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { resolveRole } from "@/lib/access";
+import { rememberBotUser } from "@/lib/broadcast/service";
 import { optOut } from "@/lib/comms/service";
 import { connectGroup, GROUP_LINK_ARG } from "@/lib/group-post";
 import { EVENT_CHECKIN_LABEL, EVENT_DATE_LABEL, EVENT_TIME_LABEL } from "@/lib/time";
@@ -84,6 +85,7 @@ export async function handleBotUpdate(update: Update, call: BotCall, botUsername
     return;
   }
   if (msg?.text && msg.chat.type === "private" && msg.from) {
+    await rememberBotUser(msg.from.id);
     const [command, arg = ""] = msg.text.trim().split(/\s+/, 2);
     if (/^\/?(stop|стоп)$/i.test(command)) {
       await optOut({ telegramId: BigInt(msg.from.id) });

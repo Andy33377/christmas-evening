@@ -310,6 +310,35 @@ model DeliveryAttempt {
   message   OutboxMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
 }
 
+/// Все, кто открывал бота или приложение: получатели общей рассылки
+model BotUser {
+  telegramId BigInt   @id
+  /// Написал боту «стоп»
+  optedOut   Boolean  @default(false)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+}
+
+/// Общая рассылка от бота: картинка, текст и кнопка «Занять место»
+model Broadcast {
+  id        Int                @id @default(autoincrement())
+  body      String
+  createdAt DateTime           @default(now()) @db.Timestamptz(3)
+  messages  BroadcastMessage[]
+}
+
+model BroadcastMessage {
+  id          Int           @id @default(autoincrement())
+  broadcastId Int
+  telegramId  BigInt
+  status      MessageStatus @default(QUEUED)
+  error       String?
+  updatedAt   DateTime      @updatedAt @db.Timestamptz(3)
+  broadcast   Broadcast     @relation(fields: [broadcastId], references: [id], onDelete: Cascade)
+
+  @@unique([broadcastId, telegramId])
+  @@index([status, id])
+}
+
 /// Игрок прогулки: ник и персонаж он выбирает сам перед входом в зал
 model Player {
   telegramId BigInt        @id

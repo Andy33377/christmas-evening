@@ -4,6 +4,10 @@ import { prisma } from "@/lib/db";
 
 export type Tx = Prisma.TransactionClient;
 
+/** «Пётр  Иванов» и «иванов петр» — один человек: регистр, ё, пробелы и порядок слов не важны. */
+export const nameKey = (firstName: string, lastName: string) =>
+  `${firstName} ${lastName}`.normalize("NFC").toLowerCase().replaceAll("ё", "е").split(/[^\p{L}\p{M}]+/u).filter(Boolean).sort().join(" ");
+
 export type SeatError = "unknown_seat" | "reserved" | "taken";
 export type Result<E extends string> = { ok: true } | { ok: false; error: E };
 
