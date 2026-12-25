@@ -181,7 +181,8 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
     const el = host.current!;
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+      // при плотности экрана от 2 сглаживание почти не видно, а видеокарте оно стоит заметно: на таких телефонах выключаем
+      renderer = new THREE.WebGLRenderer({ antialias: (window.devicePixelRatio || 1) < 2, powerPreference: "high-performance" });
     } catch {
       cb.current.onFail("unavailable");
       return;
@@ -199,7 +200,8 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
     /** Чёткость одна и та же в покое и в движении: иначе картинка «мылится» при каждом шаге */
-    const pace = createPace(Math.min(window.devicePixelRatio || 1, 2.5));
+    // больше 2 глаз на телефоне не различает, а пикселей при 3 вдвое больше: начинаем с 2
+    const pace = createPace(Math.min(window.devicePixelRatio || 1, 2));
     let dpr = pace.dpr;
 
     const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 260);
