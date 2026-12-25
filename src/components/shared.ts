@@ -156,6 +156,7 @@ export function createShared({ things, others, locals, onDoor, onMoved, onTaken 
         return false;
       }
       const link = online;
+      let sent = false;
       if (!able && locals.length === 2) {
         able = true;
         link.able();
@@ -168,6 +169,7 @@ export function createShared({ things, others, locals, onDoor, onMoved, onTaken 
         if (v === known.get(key) || (f.door && v !== 1 && known.get(key) !== 1)) continue;
         known.set(key, v);
         link.flag(key, v);
+        sent = true;
       }
       const held = heldChair();
       if (held !== mine) {
@@ -183,6 +185,7 @@ export function createShared({ things, others, locals, onDoor, onMoved, onTaken 
       }
       if (movedHere.size && now - sentAt >= SEND_MS) {
         sentAt = now;
+        sent = true;
         const rows = [...movedHere].slice(0, AT_ONCE);
         for (const c of rows) {
           movedHere.delete(c);
@@ -211,7 +214,7 @@ export function createShared({ things, others, locals, onDoor, onMoved, onTaken 
           onMoved();
         } else putChair(c, { x: c.x + (to.x - c.x) * k, z: c.z + (to.z - c.z) * k, y: c.y + (to.y - c.y) * k, yaw: c.yaw + round * k }, true);
       }
-      return going.size > 0 || movedHere.size > 0;
+      return sent || going.size > 0 || movedHere.size > 0;
     },
     clear() {
       going.clear();

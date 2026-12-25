@@ -176,7 +176,8 @@ export function joinHall({ hero, wear = 0, onCount, onServer, onHear, onAct, onD
     }
     if (m.o) deal(...m.o);
     if (m.g) onGift(m.g);
-    onChange();
+    // шаги дяди Коли сами по себе кадра не стоят: если он на виду, прогулка и так рисует подряд
+    if (!(m.n && Object.keys(m).length === 1)) onChange();
   };
   const deal = (from: number, to: number, item: number, state: 0 | 1 | 2) => {
     const now = performance.now();

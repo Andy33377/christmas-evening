@@ -327,13 +327,9 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       if (walker && shared.step(online, now, reduced ? 1e6 : step || 16)) more = true;
       if (online && others.step(online, now, view, walker && { ...walker.at, feet: walker.feet, free: !walker.chair && !walker.air && !walker.hug })) more = true;
       if (walker && locals.length) {
-        const since = localsAt ? (now - localsAt) / 1000 : 0;
-        localsAt = now;
-        const company = online ? others.people() : [];
-        for (const who of locals) if (who.step(since, reduced ? 0 : now / 1000, { ...walker.at, feet: walker.feet, yaw: walker.yaw }, view, company) && !reduced) more = true;
-        // дядю Колю ведёт этот телефон — остальные ждут его шагов
-        const leads = !!online?.me && online.host === online.me && online.others.size > 0;
-        if (!more && (leads || !reduced)) tickLater(leads ? 90 : 250);
+        if (stepLocals(now, view) && !reduced) more = true;
+        if (!more) tickLater(reduced ? 1000 : 250);
+        leadOn();
       }
       if (walker) renderer.shadowMap.needsUpdate = true;
       if (hall.switches.fade(reduced ? Infinity : step)) more = true;
@@ -365,6 +361,28 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
     let localsAt = 0;
     let localsAsked = false;
     let rare: ReturnType<typeof setTimeout> | undefined;
+    const stepLocals = (now: number, view: THREE.PerspectiveCamera): boolean => {
+      const since = localsAt ? (now - localsAt) / 1000 : 0;
+      localsAt = now;
+      const { at, feet, yaw } = walker!;
+      const company = online ? others.people() : [];
+      let seen = false;
+      for (const who of locals) if (who.step(since, reduced ? 0 : now / 1000, { ...at, feet, yaw }, view, company)) seen = true;
+      return seen;
+    };
+    /** Дядю Колю ведёт этот телефон, и другие ждут его шагов. Пока здесь его не видно, он идёт без картинки: кадры ради него не рисуются */
+    let leading: ReturnType<typeof setTimeout> | undefined;
+    const leadOn = () => {
+      clearTimeout(leading);
+      if (!online?.me || online.host !== online.me || !online.others.size) return;
+      leading = setTimeout(() => {
+        if (disposed || !walker || !cb.current.active) return;
+        const now = performance.now();
+        const ms = now - localsAt;
+        if (stepLocals(now, camera) || shared.step(online, now, ms)) invalidate();
+        leadOn();
+      }, 95);
+    };
     const tickLater = (ms = 250) => {
       clearTimeout(rare);
       rare = setTimeout(invalidate, ms);
@@ -1391,6 +1409,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         offerDoor(null);
         offerDesk(false);
         clearTimeout(rare);
+        clearTimeout(leading);
         locals.forEach((who) => who.reset());
         localsAt = 0;
         offerTithe(false);
@@ -1503,6 +1522,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       cheer.dispose();
       watch?.dispose();
       clearTimeout(rare);
+      clearTimeout(leading);
       resetWalk();
       clearTimeout(introTimer);
       api.current = null;
