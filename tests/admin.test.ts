@@ -4,6 +4,7 @@ import { bookSeat } from "@/lib/booking/service";
 import {
   cancelBooking,
   getBookingState,
+  cancelAllBookings,
   listParticipants,
   moveBooking,
   reserveSeat,
@@ -64,6 +65,27 @@ describe("admin operations", () => {
     expect((await prisma.seat.findUniqueOrThrow({ where: { id: "T01-S02" } })).reserveNote).toBe("Семья Петровых");
     expect(await unreserveSeat(ADMIN_ID, "T01-S02")).toEqual({ ok: true });
     expect((await prisma.seat.findUniqueOrThrow({ where: { id: "T01-S02" } })).reserved).toBe(false);
+  });
+
+  it("frees every booked seat at once, keeps reserves and logs who sat where", async () => {
+    await book(1, "T02-S05");
+    await book(2, "T07-S07", "Иван", "Петров");
+    await reserveSeat(ADMIN_ID, "T01-S01", "Гость");
+    expect(await cancelAllBookings(ADMIN_ID)).toEqual({ ok: true, cancelled: 2 });
+    expect(await prisma.booking.count()).toBe(0);
+    expect(await prisma.user.count()).toBe(2);
+    expect(await prisma.seat.count({ where: { reserved: true } })).toBe(1);
+    const log = await prisma.auditLog.findMany({ where: { action: "cancel_all_bookings" } });
+    expect(log).toHaveLength(1);
+    expect(log[0].details).toEqual({
+      bookings: [
+        { seatId: "T02-S05", userTelegramId: "1", name: "Анна Иванова" },
+        { seatId: "T07-S07", userTelegramId: "2", name: "Иван Петров" },
+      ],
+    });
+    expect((await bookSeat({ telegramId: 1, firstName: "Анна", lastName: "Иванова", seatId: "T07-S07" })).ok).toBe(true);
+    await cancelAllBookings(ADMIN_ID);
+    expect(await cancelAllBookings(ADMIN_ID)).toEqual({ ok: true, cancelled: 0 });
   });
 
   it("reserves a whole table for a team, keeping seats already taken", async () => {

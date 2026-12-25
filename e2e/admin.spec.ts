@@ -72,6 +72,36 @@ test("отмена бронирования", async ({ page }) => {
   expect(await sql(`SELECT action FROM "AuditLog"`)).toEqual([{ action: "cancel_booking" }]);
 });
 
+test("место освобождается кнопкой в списке, остальные брони остаются", async ({ page }) => {
+  await book(page, 401, "T02-S04", "Иван", "Петров");
+  await book(page, 402, "T06-S03", "Анна", "Иванова");
+  await login(page);
+  const free = page.getByRole("button", { name: "Освободить стол 2, место 4", exact: true });
+  await free.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "test-results/free-seats.png" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await free.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "test-results/free-seats-phone.png" });
+  await free.click();
+  await expect(page.getByText("Освобождено: стол 2, место 4")).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Иван Петров" })).toHaveCount(0);
+  expect(await sql(`SELECT "seatId" FROM "Booking"`)).toEqual([{ seatId: "T06-S03" }]);
+});
+
+test("все места освобождаются одной кнопкой, резерв остаётся", async ({ page, request }) => {
+  await book(page, 401, "T02-S04", "Иван", "Петров");
+  await book(page, 402, "T06-S03", "Анна", "Иванова");
+  expect((await request.delete("/api/admin/bookings")).status()).toBe(401);
+  await login(page);
+  expect((await page.request.post("/api/admin/seats/T05-S12", { data: { note: "Гость" } })).ok()).toBe(true);
+  await page.getByRole("button", { name: "Освободить все места" }).click();
+  await expect(page.getByText("Освобождено мест: 2")).toBeVisible();
+  await expect(page.getByText("Пока нет бронирований")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Освободить все места" })).toHaveCount(0);
+  expect(await sql(`SELECT count(*)::int AS n FROM "Booking"`)).toEqual([{ n: 0 }]);
+  expect(await sql(`SELECT count(*)::int AS n FROM "Seat" WHERE reserved`)).toEqual([{ n: 1 }]);
+});
+
 test("перенос участника и запрет переноса на занятое место", async ({ page }) => {
   await book(page, 401, "T06-S02", "Иван", "Петров");
   await book(page, 402, "T06-S03", "Анна", "Иванова");
