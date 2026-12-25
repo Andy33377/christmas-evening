@@ -22,6 +22,8 @@ export type Janitor = {
   dispose(): void;
 };
 
+/** Сколько миллисекунд кадра можно потратить на поиск дороги */
+const THINK_MS = 0.8;
 const LONG = 1.34;
 /** Метла: черенок и связка прутьев. Начало координат внизу, у пола, черенок смотрит вверх */
 function broom(): THREE.Mesh {
@@ -79,7 +81,12 @@ export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D
     step(dt, now, you, camera) {
       kolya ??= createKolya(self.start(), Math.random, self.who);
       // после паузы (свёрнутое приложение, долгий кадр) навёрстывает не больше секунды
-      for (let left = Math.min(dt, 1); left > 0; left -= 0.05) kolya.step(Math.min(left, 0.05), you);
+      // и дорогу ищет раз за кадр, а не на каждом шаге: иначе от долгого кадра следующий становится ещё дольше
+      let think = THINK_MS;
+      for (let left = Math.min(dt, 1); left > 0; left -= 0.05) {
+        kolya.step(Math.min(left, 0.05), you, think);
+        think = 0;
+      }
       const { me } = kolya;
       if (me.says !== said) {
         said = me.says;

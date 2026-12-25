@@ -52,7 +52,25 @@ export const openPart = (part: Part) => void opened.add(part);
 export const isOpen = (part: Part) => opened.has(part);
 /** Зона этажа, на котором человек стоит */
 const here = (q: Zone, feet: number) => opened.has(q.part) && feet > q.y0 - 0.6 && feet < q.y1 + 1.2;
-const within = (p: Spot, gap: number, feet: number) => ZONES.some((q) => here(q, feet) && inBox(q, p, gap));
+/** Клетка в метр. По клеткам разложены полы и препятствия: рядом с человеком их единицы, а во всей церкви — сотни */
+const cell = (x: number, z: number) => Math.floor(x) * 1000 + Math.floor(z);
+/** edge — на сколько метров за край прямоугольника о нём ещё спрашивают */
+function sorted<T extends Box>(boxes: readonly T[], edge: number): (p: Spot) => readonly T[] {
+  const cells = new Map<number, T[]>();
+  for (const b of boxes)
+    for (let i = Math.floor(b.x0 - edge); i <= Math.floor(b.x1 + edge); i++)
+      for (let j = Math.floor(b.z0 - edge); j <= Math.floor(b.z1 + edge); j++) {
+        const k = i * 1000 + j;
+        const list = cells.get(k);
+        if (list) list.push(b);
+        else cells.set(k, [b]);
+      }
+  const none: T[] = [];
+  return ({ x, z }) => cells.get(cell(x, z)) ?? none;
+}
+const zonesAt = sorted(ZONES, 0.2);
+const floorsAt = sorted(FLOORS, 0.01);
+const within = (p: Spot, gap: number, feet: number) => zonesAt(p).some((q) => here(q, feet) && inBox(q, p, gap));
 
 // --- препятствия, которые не двигаются ---
 const BLOCKS: Block[] = [
@@ -97,7 +115,8 @@ export function inSight(eye: Spot & { y: number }, l: Link): boolean {
       const n = Math.ceil(Math.hypot(to.x - x, to.z - z) / 0.1);
       for (let i = 0; i <= n; i++) {
         const [px, py, pz] = [x + ((to.x - x) * i) / n, y + ((l.y - y) * i) / n, z + ((to.z - z) * i) / n];
-        if (!ZONES.some((q) => py > Math.min(q.y0, q.y1) - 0.3 && py < q.c + 0.3 && inBox(q, { x: px, z: pz }, -0.14))) return false;
+        const p = { x: px, z: pz };
+        if (!zonesAt(p).some((q) => py > Math.min(q.y0, q.y1) - 0.3 && py < q.c + 0.3 && inBox(q, p, -0.14))) return false;
       }
       return true;
     });
@@ -107,8 +126,6 @@ export function inSight(eye: Spot & { y: number }, l: Link): boolean {
   return yes;
 }
 
-/** Препятствия по клеткам в метр: рядом с человеком их единицы, а во всей церкви — сотни */
-const cell = (x: number, z: number) => Math.floor(x) * 1000 + Math.floor(z);
 const near = new Map<number, Block[]>();
 for (const b of BLOCKS) {
   const [rx, rz] = [Math.abs(b.hw * b.cos) + Math.abs(b.hd * b.sin) + 0.3, Math.abs(b.hw * b.sin) + Math.abs(b.hd * b.cos) + 0.3];
@@ -182,6 +199,20 @@ const seatBlock = (c: Pick<Loose, "x" | "z" | "yaw" | "tip" | "w" | "d" | "y" | 
   return { x, z, hw: w / 2, hd: d / 2, cos, sin, y: c.y, tall: false, part: c.part };
 };
 const seatBlocks = new Map(LOOSE.map((c) => [c.id, seatBlock(c)]));
+/** Стулья по клеткам: мешать могут только соседние, а во всей церкви их сотни */
+const AROUND = 1.5;
+const chairCells = new Map<number, Loose[]>();
+const chairCell = (i: number, j: number) => i * 1000 + j;
+const cellOf = new Map<Loose, number>();
+function settle(c: Loose) {
+  const k = chairCell(Math.floor(c.x / AROUND), Math.floor(c.z / AROUND));
+  const was = cellOf.get(c);
+  if (was === k) return;
+  if (was !== undefined) chairCells.set(was, chairCells.get(was)!.filter((o) => o !== c));
+  chairCells.set(k, [...(chairCells.get(k) ?? []), c]);
+  cellOf.set(c, k);
+}
+LOOSE.forEach(settle);
 /** Стулья, которые сдвинулись с прошлого кадра: сцена переставляет только их */
 export const shifted = new Set<Loose>();
 let stuck: (id: string) => boolean = () => false;
@@ -191,6 +222,7 @@ export const pinned = (id: string) => stuck(id);
 export function putChair(c: Loose, to: Partial<Pick<Loose, "x" | "z" | "yaw" | "tip" | "y">>) {
   Object.assign(c, to);
   seatBlocks.set(c.id, seatBlock(c));
+  settle(c);
   shifted.add(c);
 }
 /** Стул в руках: пока его не поставили, он никому не мешает */
@@ -313,12 +345,12 @@ function topple(c: Loose, dx: number, dz: number, me: Spot): boolean {
 /** Комната, в которой находится точка */
 export const roomAt = ({ x, z }: Spot, feet: number, gap = 0): Room | undefined => PLACES.find((r) => opened.has(r.part) && inBox(r, { x, z }, -gap) && feet > r.y - 0.7 && feet < r.y + r.h - 0.3);
 /** Часть церкви, где стоит человек */
-export const partAt = (at: Spot, feet: number): Part => ZONES.find((q) => here(q, feet) && q.solid && inBox(q, at))?.part ?? ZONES.find((q) => here(q, feet) && inBox(q, at))?.part ?? "hall";
+export const partAt = (at: Spot, feet: number): Part => zonesAt(at).find((q) => here(q, feet) && q.solid && inBox(q, at))?.part ?? zonesAt(at).find((q) => here(q, feet) && inBox(q, at))?.part ?? "hall";
 
 /** Насколько высоко может подняться камера: в дверях и под аркой ниже, чем в зале */
 export function ceilingAt(at: Spot, feet = 0): number {
   let low = Infinity;
-  for (const q of ZONES) if (here(q, feet) && inBox(q, at)) low = Math.min(low, q.c - 0.22);
+  for (const q of zonesAt(at)) if (here(q, feet) && inBox(q, at)) low = Math.min(low, q.c - 0.22);
   return low === Infinity ? feet + 2.2 : low;
 }
 
@@ -332,9 +364,9 @@ export function floorAt(at: Spot, feet = 0): number {
     return dx <= 2.8 && z <= front + 0.34 ? VENUE.stageHeight / 2 : 0;
   }
   let best = -Infinity;
-  for (const f of FLOORS) if (f.y > best && f.y <= reach && opened.has(f.part) && inBox(f, at)) best = f.y;
+  for (const f of floorsAt(at)) if (f.y > best && f.y <= reach && opened.has(f.part) && inBox(f, at)) best = f.y;
   let spare = -Infinity;
-  for (const q of ZONES) {
+  for (const q of zonesAt(at)) {
     if (q.y0 > reach || !here(q, feet) || !inBox(q, at)) continue;
     if (q.solid) best = Math.max(best, q.y0);
     else spare = Math.max(spare, q.y0);
@@ -352,10 +384,13 @@ export function free(at: Spot, feet = 0, { chairs = true, doors = true } = {}): 
 }
 /** Стул, который мешает пройти */
 function inTheWay(at: Spot, feet: number): Loose | undefined {
-  for (const c of LOOSE) {
-    if (c === held || Math.abs(c.x - at.x) > 1.5 || Math.abs(c.z - at.z) > 1.5 || !opened.has(c.part) || Math.abs(feet - c.y) > 0.75) continue;
-    if (hits(seatBlocks.get(c.id)!, at, WALK.radius)) return c;
-  }
+  const [i, j] = [Math.floor(at.x / AROUND), Math.floor(at.z / AROUND)];
+  for (let a = i - 1; a <= i + 1; a++)
+    for (let b = j - 1; b <= j + 1; b++)
+      for (const c of chairCells.get(chairCell(a, b)) ?? []) {
+        if (c === held || !opened.has(c.part) || Math.abs(feet - c.y) > 0.75) continue;
+        if (hits(seatBlocks.get(c.id)!, at, WALK.radius)) return c;
+      }
 }
 
 /** Сколько стульев сдвинулось за последний move: толкать их тяжелее, чем идти */
