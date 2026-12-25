@@ -1,3 +1,4 @@
+import type { Figure } from "@/lib/figure";
 import * as THREE from "three";
 import { createExitSigns } from "./exit-signs";
 import { createHallThings, type HallThings } from "./hall-things";
@@ -421,7 +422,7 @@ export type HallScene = {
   /** невидимые увеличенные области нажатия; instanceId = индекс в SEATS */
   seatHits: THREE.InstancedMesh;
   tableHits: THREE.InstancedMesh;
-  setStatuses: (s: Record<string, SeatVisual>, hiddenSeatId?: string | null) => void;
+  setStatuses: (s: Record<string, SeatVisual>, hiddenSeatId?: string | null, figures?: Record<string, Figure>) => void;
   /** отодвинуть стул от стола на out метров */
   pullChair: (id: string, out: number) => void;
   /** подробные люди вместо простых фигур */
@@ -501,9 +502,12 @@ export function createHallScene(): HallScene {
   pin.visible = false;
   nave.add(pin);
 
-  // --- гости: рядом с камерой подробные фигуры, дальше простые. Кто сидит на месте, решает его номер, а не данные гостя ---
+  // --- гости: рядом с камерой подробные фигуры, дальше простые. Парень или девушка — по имени на месте, какой именно — по номеру места ---
   let crowd: Level[][] = [];
-  const kind = SEATS.map((s, i) => (i * 7 + s.tableNumber * 5 + Math.floor(i / 6)) % 6);
+  const usual = SEATS.map((s, i) => (i * 7 + s.tableNumber * 5 + Math.floor(i / 6)) % 6);
+  const kind = [...usual];
+  /** фигуры a, c, e — парни, b, d, f — девушки */
+  const kindFor = (i: number, who: Figure | undefined) => (who === "man" || who === "woman" ? Math.floor(usual[i] / 2) * 2 + (who === "woman" ? 1 : 0) : usual[i]);
   const seated = new Field(spots, 0.75, 0.8, (i) => crowd[kind[i]]);
   spots.forEach((s, i) => poseAt(seated.matrices, i, s.x, 0, s.z, s.yaw, new THREE.Vector3().setScalar(0.975 + ((i * 37) % 11) * 0.0045)));
   const present = new Set<number>();
@@ -563,9 +567,9 @@ export function createHallScene(): HallScene {
   const zero = new THREE.Vector3(0, 0, 0);
   const color = new THREE.Color();
   let shownStatuses = "";
-  const setStatuses: HallScene["setStatuses"] = (statuses, hidden) => {
+  const setStatuses: HallScene["setStatuses"] = (statuses, hidden, figures = {}) => {
     // места опрашиваются каждые несколько секунд, но меняются редко
-    const key = JSON.stringify([statuses, hidden]);
+    const key = JSON.stringify([statuses, hidden, figures]);
     if (key === shownStatuses) return;
     shownStatuses = key;
     let target: (typeof spots)[number] | undefined;
@@ -573,10 +577,11 @@ export function createHallScene(): HallScene {
     spots.forEach((s, i) => {
       const st = statuses[s.id] ?? "free";
       color.setHex(SEAT_COLOR[st] ?? UPHOLSTERY).toArray(chairs.colors, i * 3);
-      const here = st === "taken" && s.id !== hidden;
+      const here = (st === "taken" || (st === "reserved" && !!figures[s.id])) && s.id !== hidden;
+      kind[i] = kindFor(i, figures[s.id]);
       if (here) present.add(i);
       place(people, i, s.x, 0, s.z, s.yaw, here ? one : zero);
-      place(cards, i, s.x, 0, s.z, s.yaw, st === "reserved" ? one : zero);
+      place(cards, i, s.x, 0, s.z, s.yaw, st === "reserved" && !figures[s.id] ? one : zero);
       if (st === "selected" || (st === "mine" && !target)) target = s;
     });
     chairs.touch();

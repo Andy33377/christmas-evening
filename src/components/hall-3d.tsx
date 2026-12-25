@@ -48,12 +48,15 @@ import type { Present } from "./game/people-window";
 import { Objective, RaceBar, usePlay } from "./game/use-play";
 import { ErrandStrip } from "./game/errand-strip";
 import { HINT_MS, stillInput, WalkPad, type ChairAct, type DoorAct, type LampState, type WalkInput } from "./walk-pad";
+import type { Figure } from "@/lib/figure";
 import { haptic } from "@/lib/telegram/webapp-client";
 
 type Props = {
   /** Свободная от меню часть экрана: зал встаёт по её центру. Сам холст всегда во весь экран и не меняет размер. */
   frame?: RefObject<HTMLElement | null>;
   statuses: Record<string, SeatVisual>;
+  /** кто сидит на занятых местах: парень или девушка */
+  figures?: Record<string, Figure>;
   onSeatTap: (id: string) => void;
   /** место, к которому подвести камеру */
   focusSeatId?: string | null;
@@ -137,7 +140,7 @@ const introSeen = () => {
   }
 };
 
-export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, viewSeatId, lobby = false, onPrepared, walking = false, hero = null, nick, game = NO_GAME, raceKey = 0, rushKey = 0, errand = null, ownEyes = false, onCompany, resetKey, active, onFail, forced, intro: withIntro = false }: Props) {
+export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focusSeatId, viewSeatId, lobby = false, onPrepared, walking = false, hero = null, nick, game = NO_GAME, raceKey = 0, rushKey = 0, errand = null, ownEyes = false, onCompany, resetKey, active, onFail, forced, intro: withIntro = false }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const api = useRef<Api | null>(null);
   const [phase, setPhase] = useState<"loading" | "intro" | "ready">("loading");
@@ -1715,9 +1718,9 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
   }, [church, area]);
 
   useEffect(() => {
-    api.current?.hall.setStatuses(statuses, viewSeatId);
+    api.current?.hall.setStatuses(statuses, viewSeatId, figures);
     api.current?.invalidate();
-  }, [statuses, viewSeatId]);
+  }, [statuses, viewSeatId, figures]);
 
   useEffect(() => {
     if (active) api.current?.invalidate();

@@ -5,6 +5,7 @@ import { Legend, SeatMap, type SeatVisual } from "@/components/seat-map";
 import { STATE_LABEL } from "@/components/ui";
 import type { BookingState } from "@/generated/prisma/enums";
 import type { Participant } from "@/lib/booking/admin";
+import { seatFigures } from "@/lib/figure";
 import { SEATS } from "@/lib/hall-layout";
 import { eventLocalToIso, formatEventTime, openingLabel } from "@/lib/time";
 import { confirmAction } from "@/lib/telegram/webapp-client";
@@ -161,6 +162,7 @@ export function SeatingSection() {
     multi?.forEach((id) => (m[id] = "selected"));
     return m;
   }, [data, selected, moving, multi]);
+  const figures = useMemo(() => seatFigures(data.seats), [data]);
   const picked = (status: string) => data.seats.filter((s) => multi?.has(s.id) && s.status === status).map((s) => s.id);
   const reserveMany = async (seatIds: string[], reserved: boolean) => {
     const ok = await run(
@@ -224,7 +226,7 @@ export function SeatingSection() {
             {mode === "2d" ? (
               <SeatMap statuses={statuses} onSeatTap={onSeatTap} titles={titles} focusSeatId={selected} dock />
             ) : (
-              <Hall3D statuses={statuses} onSeatTap={onSeatTap} resetKey={0} active forced onFail={() => setMode("2d")} />
+              <Hall3D statuses={statuses} figures={figures} onSeatTap={onSeatTap} resetKey={0} active forced onFail={() => setMode("2d")} />
             )}
           </div>
           <Legend admin />

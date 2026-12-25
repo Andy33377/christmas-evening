@@ -9,6 +9,7 @@ import { useGame } from "@/components/game/use-game";
 import { Legend, SeatMap, type SeatVisual } from "@/components/seat-map";
 import { GlassButton, Notice, PrimaryButton, SecondaryButton, StateBadge } from "@/components/ui";
 import type { PublicSeatMap } from "@/lib/booking/service";
+import { seatFigures } from "@/lib/figure";
 import { SEATS } from "@/lib/hall-layout";
 import { confirmAction, haptic, openProfile, tmaFetch } from "@/lib/telegram/webapp-client";
 import { formatEventTime, openingLabel } from "@/lib/time";
@@ -130,6 +131,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
     if (activeSeat) m[activeSeat] = "selected";
     return m;
   }, [data, activeSeat]);
+  const figures = useMemo(() => seatFigures(data?.seats ?? []), [data]);
 
   if (!me.seating) {
     return (
@@ -257,6 +259,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
         <Hall3D
           frame={frame}
           statuses={statuses}
+          figures={figures}
           onSeatTap={onSeatTap}
           focusSeatId={focusMine ? booking?.seatId : null}
           key={focusMine}
