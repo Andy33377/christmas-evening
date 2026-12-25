@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { fitTexture, fitTextures } from "./texture-budget";
 import { mergeVertices, toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -41,7 +42,7 @@ const HASH = layoutHash();
 const FLOOR_GAIN = 1.5;
 /** Адрес файла из public/models с отпечатком содержимого (next.config.ts) */
 export const modelUrl = (file: string) => `/models/${file}?v=${process.env.NEXT_PUBLIC_MODELS}`;
-export const load = async (name: string) => (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(modelUrl(`${name}.glb`))).scene;
+export const load = async (name: string) => fitTextures((await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(modelUrl(`${name}.glb`))).scene);
 
 export function glowTexture() {
   const c = document.createElement("canvas");
@@ -65,7 +66,7 @@ const THIN = /^(DECOR|TOP|DETAILS|FOLIAGE|CLOTH|SNOW)/;
 export type Tiles = { wood: THREE.Texture; weave: THREE.Texture; sprig: THREE.Texture; grain: THREE.Texture; plaster: THREE.Texture };
 
 export async function loadTile(name: string, color = false): Promise<THREE.Texture> {
-  const t = await new THREE.TextureLoader().loadAsync(modelUrl(`${name}.webp`));
+  const t = fitTexture(await new THREE.TextureLoader().loadAsync(modelUrl(`${name}.webp`)));
   t.anisotropy = 8;
   if (color) t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -252,7 +253,7 @@ void main() {
 
 /** null — модель запечена под другую расстановку столов: показывать её нельзя. */
 export async function loadVenue(): Promise<VenueModel | null> {
-  const [root, tiles, square] = await Promise.all([load("venue"), loadTiles(), new THREE.TextureLoader().loadAsync(modelUrl("square.webp")).catch(() => null)]);
+  const [root, tiles, square] = await Promise.all([load("venue"), loadTiles(), new THREE.TextureLoader().loadAsync(modelUrl("square.webp")).then((t) => fitTexture(t), () => null)]);
   root.updateMatrixWorld(true);
   const chair = sample(root, "chair", 0.9);
   const chairFar = sample(root, "chair_far", 0.9);
