@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { fitTextures } from "./texture-budget";
 import { FLAT } from "@/lib/hands";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -24,7 +25,11 @@ type Part = { geometry: THREE.BufferGeometry; material: THREE.Material };
 /** подробная фигура, средняя и облегчённая для дальних столов */
 export type Guest = { near: Part[]; far: Part[]; low: Part[] };
 
-const file = (name: string) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(modelUrl(`${name}.glb`));
+const file = async (name: string) => {
+  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(modelUrl(`${name}.glb`));
+  fitTextures(gltf.scene);
+  return gltf;
+};
 /** фигура для прогулки: у первых двух она в одном файле с сидящими гостями, у остальных — в своём */
 const walkFile = (name: ReturnType<typeof heroModel> | "k" | "j") => file(name === "a" || name === "b" ? `person_${name}` : `walk_${name}`);
 
