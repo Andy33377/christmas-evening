@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Online, Other } from "@/lib/online/client";
-import { PHRASES, SALAM } from "@/lib/online/protocol";
+import { DRIVER, PHRASES, SALAM } from "@/lib/online/protocol";
 import { GEAR } from "@/lib/shop/items";
 import type { Hero } from "@/lib/heroes";
 import { astray, carryChair, floorAt, LIFT, looseChair, placeAt, putChair, type Loose } from "@/lib/walk";
@@ -26,6 +26,8 @@ export type Others = {
   sitsOn(seatId: string): boolean;
   /** кто на нём сидит */
   sitter(seatId: string): number | null;
+  /** кто какую машину ведёт и где она */
+  drivers: Map<number, { x: number; z: number; feet: number; yaw: number }>;
   /** кто какой стул несёт; 0 — дядя Коля */
   loads: Map<number, Loose>;
   /** где все сейчас стоят */
@@ -124,6 +126,7 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
   const bodies = new Map<number, Body>();
   let taken = new Map<string, number>();
   const loads: Others["loads"] = new Map();
+  const drivers: Others["drivers"] = new Map();
   /** где руки держат стул, в осях фигуры */
   const carried = { L: new THREE.Vector3(), R: new THREE.Vector3(), k: { L: 1, R: 1 } };
   let last = 0;
@@ -172,12 +175,14 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
 
   return {
     loads,
+    drivers,
     step(online, now, camera, you) {
       const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
       last = now;
       let busy = false;
       const seats = new Map<string, number>();
       const close: { b: Body; d: number }[] = [];
+      drivers.clear();
       for (const id of bodies.keys()) if (!online.others.has(id)) remove(id);
       for (const o of online.others.values()) {
         const where = o.track.at(now);
@@ -213,6 +218,9 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
           seats.set(sits, o.id);
         }
         b.seat = seat;
+        const drives = pose.seat >= DRIVER;
+        if (drives) drivers.set(pose.seat - DRIVER, pose);
+        b.figure.root.visible = !drives; // из машины видно только имя
         if (o.said !== b.phrase) {
           if (b.speech) discard(b.speech);
           b.phrase = o.said;
@@ -256,7 +264,8 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
         b.figure.root.rotation.y = pose.yaw;
         const foot = b.group.getObjectByName("foot")!;
         foot.position.y = floorAt(pose, pose.feet) - pose.feet + 0.006;
-        const top = 1.86 - pose.sit * 0.44 - pose.low * 0.45 - pose.kneel * 0.45;
+        foot.visible = !drives;
+        const top = drives ? 1.75 : 1.86 - pose.sit * 0.44 - pose.low * 0.45 - pose.kneel * 0.45;
         if (b.wear !== o.wear) b.figure.wear((b.wear = o.wear));
         const hug = hugAt(now - o.hugged);
         busy ||= hug > 0 || !!(b.wear & GEAR.sparkler);
@@ -299,7 +308,7 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
     nearest(x, z, feet, reach) {
       let [best, least] = [null as number | null, reach];
       for (const [id, b] of bodies) {
-        if (b.seat >= 0 || Math.abs(b.feet - feet) > 0.5) continue; // сидящего не обнять
+        if (b.seat >= 0 || !b.figure.root.visible || Math.abs(b.feet - feet) > 0.5) continue; // сидящего не обнять
         const d = Math.hypot(b.x - x, b.z - z);
         if (d < least) [best, least] = [id, d];
       }
@@ -319,6 +328,7 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
       for (const id of [...bodies.keys()]) remove(id);
       taken.clear();
       loads.clear();
+      drivers.clear();
       last = 0;
     },
     dispose() {

@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronRight, X } from "lucide-react";
-import { BADGES, DAILIES, dailiesFor, DAILY_QUIZ, DAILY_XP, DEEDS, EXTRA, SECRET, STORY, TEAM, type Quest } from "@/lib/game/rules";
+import { BADGES, DAILIES, dailiesFor, DAILY_QUIZ, DAILY_XP, DEEDS, EXTRA, SECRET, PRICES, STORY, TEAM, TRY_OUT, type Deed, type Quest } from "@/lib/game/rules";
+import { CHURCH, quests, STREET } from "@/lib/game/errands";
 import type { Period, Top } from "@/lib/game/service";
 import { haptic, tmaFetch } from "@/lib/telegram/webapp-client";
 import type { Hero } from "@/lib/heroes";
@@ -19,10 +20,10 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "top", label: "Рейтинг" },
 ];
 
-type Props = { game: Game; tab: Tab; onTab: (t: Tab) => void; onClose: () => void; /** человек сейчас в зале: игру на время можно начать */ onRace?: () => void; /** то же командой: в зале есть кто-то ещё */ onTeam?: () => void; /** сменить персонажа и ник */ onChange?: () => void };
+type Props = { /** взять поручение: можно только в зале */ onErrand?: (id: Deed) => void; game: Game; tab: Tab; onTab: (t: Tab) => void; onClose: () => void; /** человек сейчас в зале: игру на время можно начать */ onRace?: () => void; /** то же командой: в зале есть кто-то ещё */ onTeam?: () => void; /** сменить персонажа и ник */ onChange?: () => void };
 
 /** Задания, викторина и рейтинг во весь экран. Пока окно открыто, зал под ним не рисуется */
-export default function GamePanel({ game, tab, onTab, onClose, onRace, onTeam, onChange }: Props) {
+export default function GamePanel({ game, tab, onTab, onClose, onRace, onTeam, onErrand, onChange }: Props) {
   const box = useRef<HTMLElement>(null);
   useEffect(() => box.current?.focus({ preventScroll: true }), []);
   useFreeCursor();
@@ -70,7 +71,7 @@ export default function GamePanel({ game, tab, onTab, onClose, onRace, onTeam, o
           {!player ? (
             <p className="py-14 text-center text-soft">Сначала войдите в зал: там выбирают ник и персонажа.</p>
           ) : tab === "tasks" ? (
-            <Tasks game={game} onRace={onRace} onTeam={onTeam} onChange={onChange} onQuiz={() => onTab("quiz")} />
+            <Tasks game={game} onErrand={onErrand} onRace={onRace} onTeam={onTeam} onChange={onChange} onQuiz={() => onTab("quiz")} />
           ) : tab === "quiz" ? (
             <Quiz game={game} />
           ) : (
@@ -82,8 +83,8 @@ export default function GamePanel({ game, tab, onTab, onClose, onRace, onTeam, o
   );
 }
 
-function Tasks({ game, onRace, onTeam, onChange, onQuiz }: { game: Game; onRace?: () => void; onTeam?: () => void; onChange?: () => void; onQuiz: () => void }) {
-  const { done, daily, state, player, xp, level } = game;
+function Tasks({ game, onRace, onTeam, onErrand, onChange, onQuiz }: { onErrand?: (id: Deed) => void; game: Game; onRace?: () => void; onTeam?: () => void; onChange?: () => void; onQuiz: () => void }) {
+  const { done, daily, state, player, xp, points, level } = game;
   const got = BADGES.filter((b) => b.got({ done, quiz: state!.quiz, streak: state!.streak, level })).map((b) => b.id);
   const step = STORY.find((q) => !q.parts.every((p) => done.has(p)));
   const start = (go?: () => void, label?: string) =>
@@ -94,6 +95,29 @@ function Tasks({ game, onRace, onTeam, onChange, onQuiz }: { game: Game; onRace?
     );
   const race = start(onRace);
   const row = (q: Quest) => <QuestRow key={q.id} quest={q} done={done} current={q === step} action={q.id === "race" ? race : q.id === "tbells" ? start(onTeam, "Начать командой") : undefined} />;
+  /** поручения: за каждым видно, сколько за него дают и сколько оно стоит */
+  const errand = (q: Quest) => {
+    const id = q.parts[0];
+    const price = PRICES[id];
+    return (
+      <QuestRow
+        key={q.id}
+        quest={price ? { ...q, hint: `Стоит ${price} баллов. ${q.hint}` } : q}
+        done={done}
+        current={false}
+        action={
+          onErrand && !done.has(id) ? (
+            <span className="flex shrink-0 items-center gap-3">
+              <Xp value={DEEDS[id]} />
+              <button type="button" aria-label={`Начать: ${q.title}`} onClick={() => onErrand(id)} className="press h-9 rounded-full bg-ivory/12 px-4 text-[14px] font-medium">
+                Начать
+              </button>
+            </span>
+          ) : undefined
+        }
+      />
+    );
+  };
   return (
     <div className="space-y-6">
       <section className="flex items-center gap-4 rounded-3xl bg-surface p-4">
@@ -110,6 +134,10 @@ function Tasks({ game, onRace, onTeam, onChange, onQuiz }: { game: Game; onRace?
           <div className="mt-1.5">
             <LevelLine xp={xp} />
           </div>
+          <p className="mt-1.5 text-[14px] text-soft">
+            Баллы: <b className="font-medium tabular-nums text-ivory">{points}</b>
+            {!done.has("register") && ". Накопите 100 на регистрацию в игре"}
+          </p>
         </div>
       </section>
 
@@ -135,6 +163,10 @@ function Tasks({ game, onRace, onTeam, onChange, onQuiz }: { game: Game; onRace?
           </li>
         ))}
       </Block>
+
+      <Fold title="На улице" all={quests(STREET)} done={done} row={errand} note={onErrand ? undefined : "Начать можно, когда вы в зале"} />
+      <Fold title="Помощь в церкви" all={quests(CHURCH)} done={done} row={errand} />
+      <Fold title="Попробуйте всё" all={TRY_OUT} done={done} row={row} />
 
       <Block title="Вместе с другими">{TEAM.map(row)}</Block>
 
@@ -170,6 +202,32 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
     <section>
       <h3 className="mb-2.5 text-[15px] font-medium">{title}</h3>
       <ul className="divide-y divide-line overflow-hidden rounded-3xl bg-surface">{children}</ul>
+    </section>
+  );
+}
+
+const SHORT = 5;
+/** Длинный список: сначала то, что ещё не сделано, остальное — по кнопке */
+function Fold({ title, all, done, row, note }: { title: string; all: readonly Quest[]; done: ReadonlySet<string>; row: (q: Quest) => React.ReactNode; note?: string }) {
+  const [open, setOpen] = useState(false);
+  const ready = (q: Quest) => q.parts.every((p) => done.has(p));
+  const sorted = [...all.filter((q) => !ready(q)), ...all.filter(ready)];
+  return (
+    <section>
+      <h3 className="mb-2.5 text-[15px] font-medium">
+        {title} <span className="tabular-nums text-soft">{all.filter(ready).length} из {all.length}</span>
+        {note && <span className="block text-[13px] font-normal text-soft">{note}</span>}
+      </h3>
+      <ul className="divide-y divide-line overflow-hidden rounded-3xl bg-surface">
+        {(open ? sorted : sorted.slice(0, SHORT)).map(row)}
+        {!open && all.length > SHORT && (
+          <li>
+            <button type="button" aria-label={`${title}: показать все`} onClick={() => setOpen(true)} className="h-12 w-full text-[15px] text-gold-light active:bg-ivory/8">
+              Показать все
+            </button>
+          </li>
+        )}
+      </ul>
     </section>
   );
 }

@@ -1,6 +1,6 @@
 import { HALL, PILLARS, SEATS, SIZES, STAGE, TABLES } from "./hall-layout";
 import { PARTS, PLACES, PLANS, type Box, type Link, type Part, type Room } from "./rooms";
-import { chairYaw, CORRIDOR, SWITCHES, TITHE, toWorld, VENUE } from "./venue";
+import { chairYaw, CORRIDOR, REGISTER, SWITCHES, TITHE, toWorld, VENUE } from "./venue";
 
 /**
  * Прогулка по церкви от первого лица: где можно пройти, на какой высоте пол, где двери, выключатели и стулья.
@@ -96,6 +96,7 @@ const BLOCKS: Block[] = [
       [CORRIDOR.x1 - 0.08, Z0 + CORRIDOR.mirror.z, 0.16, CORRIDOR.mirror.w + 0.3],
       [CORRIDOR.x1 - 0.22, Z0 + 5.05, 0.44, 0.5],
       [CORRIDOR.x1 - 0.2, Z0 + 5.72, 0.4, 0.34],
+      [REGISTER.x, REGISTER.z, REGISTER.w, REGISTER.d],
     ] as const
   ).map(([x, z, w, d]) => block(x, z, w, d, 0, 0, "corridor")),
   ...PARTS.flatMap((part) => PLANS[part].blocks.map((b) => block(b.x, b.z, b.w, b.d, b.deg, b.y, part, !!b.tall))),
@@ -167,6 +168,41 @@ export function setDoor(key: string, open: boolean, slam = false) {
 /** Что только что стукнуло: створка захлопнулась или закрылась, стул качнулся и встал. Прогулка забирает это и озвучивает */
 export type Knock = Spot & { y: number; kind: "slam" | "latch" | "chair" };
 export const knocks: Knock[] = [];
+
+// --- машины, на которых ездят ---
+/** Машина на улице или во дворе. yaw — куда смотрит капот, как у человека: 0 — к −z */
+export type Car = Spot & { yaw: number };
+export const CAR = { long: 4.36, wide: 1.86, y: -0.3 };
+const carBlock = ({ x, z, yaw }: Car): Block => ({ x, z, hw: CAR.long / 2, hd: CAR.wide / 2, cos: -Math.sin(yaw), sin: -Math.cos(yaw), y: CAR.y, tall: false, part: "yard" });
+let parked: Block[] = [];
+/** Где сейчас стоят машины: человек их обходит */
+export const parkCars = (cars: readonly Car[]) => void (parked = cars.map(carBlock));
+/** Открытые ворота машине не мешают: узкий проём и без них непросто пройти */
+const shutLeaves = () => leaves.filter((_, i) => !DOORS[i].open);
+/** Может ли машина оказаться здесь: не на сугробе, не в воротах, не в другой машине и не на человеке. Из тесноты выехать можно */
+export function carFits(now: Car, next: Car, cars: readonly Car[], people: readonly Spot[]): boolean {
+  const [a, b] = [carBlock(now), carBlock(next)];
+  const rim = corners(b);
+  if (![...rim, ...rim.map((p, i) => ({ x: (p.x + rim[(i + 1) % 4].x) / 2, z: (p.z + rim[(i + 1) % 4].z) / 2 }))].every((p) => within(p, 0.01, CAR.y))) return false;
+  const around = new Set<Block>();
+  for (let i = -3; i <= 3; i++)
+    for (let j = -1; j <= 1; j++) {
+      const [l, w] = [(i / 3) * b.hw, j * b.hd];
+      for (const o of near.get(cell(b.x + l * b.cos - w * b.sin, b.z + l * b.sin + w * b.cos)) ?? NONE) around.add(o);
+    }
+  for (const o of [...around, ...shutLeaves(), ...cars.map(carBlock)]) {
+    if (!standing(o, CAR.y)) continue;
+    const deep = overlap(b, o);
+    if (deep > 0.004 && deep > overlap(a, o) + 1e-6) return false;
+  }
+  return !people.some((p) => hits(b, p, 0.3) && !hits(a, p, 0.3));
+}
+/** Расстояние от человека до борта машины, м */
+export function toCar(at: Spot, car: Car): number {
+  const b = carBlock(car);
+  const [dx, dz] = [at.x - b.x, at.z - b.z];
+  return Math.hypot(Math.max(0, Math.abs(dx * b.cos + dz * b.sin) - b.hw), Math.max(0, Math.abs(dz * b.cos - dx * b.sin) - b.hd));
+}
 
 // --- стулья, которые можно двигать ---
 /** pull — на сколько стул отодвигается, чтобы сесть */
@@ -276,6 +312,7 @@ export function resetWalk() {
   opened.add("hall");
   DOORS.forEach((d) => Object.assign(d, { open: !!PLANS[d.part].doors.find((p) => p.id === d.id)!.on, slam: false }));
   held = null;
+  parked = [];
   away.clear();
   rocks.clear();
   press = null;
@@ -392,6 +429,7 @@ export function free(at: Spot, feet = 0, { chairs = true, doors = true } = {}): 
   const r = WALK.radius;
   if (!within(at, r, feet)) return false;
   for (const b of near.get(cell(at.x, at.z)) ?? NONE) if (standing(b, feet) && hits(b, at, r)) return false;
+  for (const b of parked) if (standing(b, feet) && hits(b, at, r)) return false;
   if (doors) for (const b of leaves) if (standing(b, feet) && hits(b, at, r)) return false;
   return !chairs || !inTheWay(at, feet);
 }

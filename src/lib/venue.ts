@@ -59,6 +59,8 @@ export const SWITCHES = { x: 4.27, y: 1.35, z: HALL.height / 200, gap: 0.09 } as
 export const NURSERY = { wall: 0.1, door: { from: 0.16, to: 0.96 }, window: { from: 1.06, to: 1.5 } } as const;
 /** Ящик для десятины у задней стены, справа от двери в коридор, если выходить из зала. Размеры в метрах */
 export const TITHE = { x: -5.8, z: HALL.height / 200 - 0.24, w: 0.38, d: 0.3, h: 1.08 } as const;
+/** Стол регистрации в коридоре, у стены за гардеробом: есть только на прогулке, в модели его нет. Стоит лицом в коридор */
+export const REGISTER = { x: -6.2, z: 12.94, w: 0.5, d: 0.74, h: 0.76 } as const;
 export const WINDOWS_RIGHT = [-5.8, -2.3, 1.2, 4.7] as const;
 
 /** Сантиметры плана → метры сцены; центр зала в начале координат, сцена в сторону −Z. */

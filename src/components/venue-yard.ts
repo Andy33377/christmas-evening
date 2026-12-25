@@ -173,7 +173,22 @@ void main() {
   );
 }
 
-type Lane = { root: THREE.Group; lamps: THREE.PointsMaterial; light: THREE.ShaderMaterial; dir: 1 | -1; z: number; x: number; v: number; wait: number };
+/** Горящие фары в осях машины, которая смотрит в +x: два огонька и пятно света впереди; k — от 0 до 1 */
+export function headlights(): { parts: THREE.Object3D[]; set(k: number): void } {
+  const light = beam();
+  const lamps = new THREE.PointsMaterial({ map: glowTexture(), size: 0.95, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffe2b4, toneMapped: false });
+  const eyes = new THREE.Points(new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([2.12, 0.66, -0.55, 2.12, 0.66, 0.55], 3)), lamps);
+  light.renderOrder = eyes.renderOrder = 2;
+  return {
+    parts: [light, eyes],
+    set(k) {
+      (light.material as THREE.ShaderMaterial).uniforms.k.value = k;
+      lamps.opacity = k;
+    },
+  };
+}
+
+type Lane = { root: THREE.Group; shine: (k: number) => void; dir: 1 | -1; z: number; x: number; v: number; wait: number };
 const ENDS = [-55, 35];
 const CRUISE = 7.5;
 
@@ -184,18 +199,17 @@ export function createYardLife(cars: THREE.Mesh[]) {
   const lanes: Lane[] = cars.map((mesh, i) => {
     const root = new THREE.Group();
     const dir = i ? -1 : 1;
-    const light = beam();
-    const lamps = new THREE.PointsMaterial({ map: glowTexture(), size: 0.95, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffe2b4, toneMapped: false });
-    const eyes = new THREE.Points(new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([2.12, 0.66, -0.55, 2.12, 0.66, 0.55], 3)), lamps);
-    light.renderOrder = eyes.renderOrder = 2;
-    root.add(mesh, light, eyes);
+    const { parts, set } = headlights();
+    root.add(mesh, ...parts);
     root.rotation.y = dir > 0 ? 0 : Math.PI;
     root.visible = false;
     group.add(root);
-    return { root, lamps, light: light.material as THREE.ShaderMaterial, dir, z: dir > 0 ? -24.42 : -27.53, x: 0, v: 0, wait: 5000 + i * 11000 };
+    return { root, shine: set, dir, z: dir > 0 ? -24.42 : -27.53, x: 0, v: 0, wait: 5000 + i * 11000 };
   });
   return {
     group,
+    /** машины, которые сейчас едут мимо */
+    cars: () => lanes.filter((c) => c.root.visible).map((c) => ({ x: c.x, z: c.z, yaw: (-c.dir * Math.PI) / 2 })),
     step(ms: number, who: Iterable<{ x: number; z: number }>) {
       // в спокойном режиме (и на снимках) время проматывается разом — улица тогда пустая
       if (ms > 1000) return;
@@ -218,8 +232,7 @@ export function createYardLife(cars: THREE.Mesh[]) {
         const seen = Math.min(1, Math.abs(c.x - ENDS[c.dir > 0 ? 0 : 1]) / 3, left / 3);
         c.root.position.set(c.x, -0.4 + Math.sin(c.x * 2.3) * 0.006, c.z);
         c.root.scale.setScalar(Math.max(0.001, seen));
-        c.light.uniforms.k.value = seen;
-        c.lamps.opacity = seen;
+        c.shine(seen);
         if (left < 0.3) {
           c.root.visible = false;
           c.wait = 9000 + Math.random() * 14000;

@@ -211,6 +211,12 @@ export function usePlay({ game, hall, draw, note, flag }: { game: Game; hall: ()
     }
   };
   const dark = () => void did("dark");
+  /** Человек попробовал, что умеет прогулка. Зовут каждый кадр, на сервер уходит один раз */
+  const tried = (what: Deed | null) => {
+    if (!what || !player || done.has(what) || asked.current.has(what)) return;
+    asked.current.add(what);
+    void did(what).then((ok) => !ok && setTimeout(() => asked.current.delete(what), 15_000));
+  };
 
   // что видно в зале, зависит от сделанного
   const parts = STAR_PARTS.filter(here).join();
@@ -244,7 +250,7 @@ export function usePlay({ game, hall, draw, note, flag }: { game: Game; hall: ()
     </>
   );
 
-  return { day, here, use, passing, dark, label, icon: (id: ThingId) => ICONS[id] ?? Star, window, open: !!open, race, startRace, startRush, rush, together, raceOver, reset };
+  return { day, here, use, did, tried, passing, dark, label, icon: (id: ThingId) => ICONS[id] ?? Star, window, open: !!open, race, startRace, startRush, rush, together, raceOver, reset };
 }
 export type Play = ReturnType<typeof usePlay>;
 
