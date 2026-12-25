@@ -20,6 +20,7 @@ import { createWatch, type Watch } from "./watch";
 import { WatchScreen } from "./watch-screen";
 import { createHeading, under } from "./gait";
 import { createPace } from "./pace";
+import { warmUp } from "./warm-up";
 import { roomLights } from "./room-light";
 import { loadExtra, loadPart } from "./venue-rooms";
 import { loadAvatar, loadGuests, type Avatar } from "./people";
@@ -191,6 +192,8 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
     const canvas = renderer.domElement;
     canvas.className = "block h-full w-full touch-none";
     el.appendChild(canvas);
+    // проверка шейдеров ждёт видеокарту посреди кадра; ошибки в них ловим при разработке
+    renderer.debug.checkShaderErrors = process.env.NODE_ENV !== "production";
     renderer.localClippingEnabled = true;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -327,6 +330,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       if (hall.switches.fade(reduced ? Infinity : step)) more = true;
       if (hall.tithe.step(step)) more = true;
       if (walker && hall.things.step(reduced ? 0 : now, step)) more = true;
+      firsts.shift()?.();
       renderer.render(hall.scene, view);
       if (more || (shot && !reduced)) {
         if (last) measure(now - last);
@@ -355,6 +359,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       clearTimeout(rare);
       rare = setTimeout(invalidate, 250);
     };
+    const summon = () => callLocals().catch(() => void (localsAsked = locals.length > 0));
     const callLocals = async () => {
       if (localsAsked) return;
       localsAsked = true;
@@ -380,12 +385,12 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       const has = tiles;
       return (door = import("./venue-corridor").then((m) => m.loadCorridor(has)).then(
         async (c) => {
-          if (c) await prepare(c.root);
+          if (c) await prepare(c.root, true);
           if (disposed || !c) return;
           hall.useCorridor(c);
           unlock("corridor");
           invalidate();
-          await loadRooms(has);
+          void loadRooms(has).catch(() => {}); // меню ждёт только коридор, остальная церковь догоняет
         },
         () => void (door = null), // сеть подвела — попробуем при следующей прогулке
       ));
@@ -398,18 +403,25 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
     };
     /** остальная церковь приходит по очереди, между частями телефон успевает рисовать прогулку */
     const loadRooms = async (has: Tiles) => {
-      hall.useExtra(await loadExtra());
+      const dressing = hall.useExtra(await loadExtra());
+      if (disposed) return;
+      if (dressing) {
+        await prepare(dressing.sample, true);
+        if (disposed) return;
+        dressing.put();
+        invalidate();
+      }
       for (const chain of CHAINS)
         for (const part of chain) {
           const m = await loadPart(part, has).catch(() => null);
           if (disposed) return;
           if (!m) break;
-          await prepare(m.root);
+          await prepare(m.root, true);
           if (disposed) return;
           hall.usePart(m);
           unlock(part);
           invalidate();
-          await new Promise((r) => setTimeout(r, 250));
+          await new Promise((r) => setTimeout(r, covered ? 0 : 250));
         }
     };
     let walker: {
@@ -434,7 +446,27 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       chair: { seat: Chair; k: number; leaving: boolean; last: Spot; free: boolean } | null;
     } | null = null;
     /** Материалы нового предмета готовятся заранее, пока его ещё не видно: появление не подвешивает кадр */
-    const prepare = (o: THREE.Object3D) => Promise.race([renderer.compileAsync(o, camera, hall.scene), new Promise((r) => setTimeout(r, 3000))]).catch(() => {});
+    /** Рисование впрок: на открытом холсте только перед настоящим кадром, иначе мигнёт; под меню холста не видно */
+    const firsts: (() => void)[] = [];
+    const beforeFrame = (job: () => void) =>
+      new Promise<void>((done) => {
+        const skip = setTimeout(() => {
+          if (firsts.includes(run)) firsts.splice(firsts.indexOf(run), 1);
+          done();
+        }, 1000);
+        const run = () => {
+          clearTimeout(skip);
+          if (!disposed) job();
+          done();
+        };
+        const queue = () => {
+          firsts.push(run);
+          invalidate();
+        };
+        if (covered) requestAnimationFrame(() => (covered ? run() : queue()));
+        else queue();
+      });
+    const prepare = (o: THREE.Object3D, mirrored = false) => warmUp(renderer, o, camera, hall.scene, beforeFrame, mirrored).catch(() => {});
     /** общая прогулка: связь с сервером и другие люди в зале */
     let online: Online | null = null;
     const others = createOthers(hall, prepare, () => invalidate(), (id) => startMeet(id, true));
@@ -1086,6 +1118,8 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       await openDoor();
       const off = () => disposed || !covered;
       if (off()) return;
+      await summon();
+      if (off()) return;
       hall.setInside(true);
       await Promise.race([renderer.compileAsync(hall.scene, camera), wait(5000)]);
       for (const yaw of [Math.PI / 2, Math.PI, -Math.PI / 2, 0]) {
@@ -1182,7 +1216,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       // зал уже готов под меню, поэтому человек сразу стоит в нём, без пролёта
       walk() {
         void openDoor();
-        callLocals().catch(() => void (localsAsked = locals.length > 0));
+        void summon();
         watch ??= createWatch(hall);
         ready.forEach(openPart);
         pinChairs((id) => !vacant(id) || walker?.chair?.seat.id === id);

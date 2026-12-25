@@ -140,16 +140,15 @@ function finish(m: THREE.MeshBasicMaterial, name: string, t: Tiles, x: Extra): b
 }
 
 /** Стёкла окон: чуть видная плёнка с небесным отблеском */
-const pane = () => new THREE.MeshBasicMaterial({ color: 0xb7cbe0, side: THREE.DoubleSide, transparent: true, opacity: 0.12, depthWrite: false, toneMapped: false });
+const pane = () => new THREE.MeshBasicMaterial({ color: 0xb7cbe0, side: THREE.DoubleSide, transparent: true, opacity: 0.12, forceSinglePass: true, depthWrite: false, toneMapped: false });
+
+export type Dressing = { sample: THREE.Object3D; put(): void };
 
 let extra: Promise<Extra> | null = null;
 export const loadExtra = () =>
-  (extra ??= Promise.all([loadTile("marble", true), loadTile("brick"), loadTile("rooms-art", true)]).then(
+  (extra ??= Promise.all([loadTile("marble", true), loadTile("brick"), loadTile("rooms-art", true, true)]).then(
     ([marble, brick, art]) => {
       for (const t of [marble, brick]) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-      // координаты картинок в модели считаются сверху
-      art.flipY = false;
-      art.needsUpdate = true;
       return { marble, brick, art };
     },
     (e) => {
@@ -333,8 +332,10 @@ export async function loadPart(part: Exclude<Part, "hall" | "corridor">, tiles: 
   return { part, root, fit, screen: screen ?? null, cars };
 }
 
-/** Картинки и камень в главном зале: их фактуры приходят вместе с остальными помещениями */
-export function dressHall(root: THREE.Object3D, tiles: Tiles, x: Extra, lamp: (m: THREE.MeshBasicMaterial) => THREE.MeshBasicMaterial) {
+/** Картинки и камень в главном зале: их фактуры приходят вместе с остальными помещениями. Сначала sample готовят к показу, потом put ставит на место */
+export function dressHall(root: THREE.Object3D, tiles: Tiles, x: Extra, lamp: (m: THREE.MeshBasicMaterial) => THREE.MeshBasicMaterial): Dressing {
+  const sample = new THREE.Group();
+  const puts: (() => void)[] = [];
   for (const o of root.children)
     if (/^(ART|VEINED|CARPET)_/.test(o.name))
       o.traverse((c) => {
@@ -342,8 +343,13 @@ export function dressHall(root: THREE.Object3D, tiles: Tiles, x: Extra, lamp: (m
         const old = c.material as THREE.MeshBasicMaterial;
         const m = new THREE.MeshBasicMaterial({ map: old.map, vertexColors: old.vertexColors, side: old.side, toneMapped: false });
         finish(m, o.name, tiles, x);
-        old.dispose();
-        c.material = lamp(m);
-        o.visible = true;
+        const fresh = lamp(m);
+        sample.add(new THREE.Mesh(c.geometry, fresh));
+        puts.push(() => {
+          old.dispose();
+          c.material = fresh;
+          o.visible = true;
+        });
       });
+  return { sample, put: () => puts.forEach((f) => f()) };
 }

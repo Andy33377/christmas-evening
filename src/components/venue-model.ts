@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { loadPicture } from "./picture";
 import { fitTexture, fitTextures } from "./texture-budget";
 import { mergeVertices, toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
@@ -67,11 +68,20 @@ const THIN = /^(DECOR|TOP|DETAILS|FOLIAGE|CLOTH|SNOW)/;
 
 export type Tiles = { wood: THREE.Texture; weave: THREE.Texture; sprig: THREE.Texture; grain: THREE.Texture; plaster: THREE.Texture };
 
-export async function loadTile(name: string, color = false): Promise<THREE.Texture> {
-  const t = fitTexture(await new THREE.TextureLoader().loadAsync(modelUrl(`${name}.webp`)));
-  t.anisotropy = 8;
-  if (color) t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+const tilesAt = new Map<string, Promise<THREE.Texture>>();
+/** Одна и та же фактура нужна разным помещениям: в памяти видеокарты она одна */
+export function loadTile(name: string, color = false, upright = false): Promise<THREE.Texture> {
+  const has = tilesAt.get(name);
+  if (has) return has;
+  const coming = loadPicture(modelUrl(`${name}.webp`), upright).then((picture) => {
+    const t = fitTexture(picture);
+    t.anisotropy = 8;
+    if (color) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  });
+  coming.catch(() => tilesAt.delete(name)); // сеть подвела — в следующий раз попробуем снова
+  tilesAt.set(name, coming);
+  return coming;
 }
 
 async function loadTiles(): Promise<Tiles> {
@@ -265,7 +275,7 @@ void main() {
 
 /** null — модель запечена под другую расстановку столов: показывать её нельзя. */
 export async function loadVenue(): Promise<VenueModel | null> {
-  const [root, tiles, square] = await Promise.all([load("venue"), loadTiles(), new THREE.TextureLoader().loadAsync(modelUrl("square.webp")).then((t) => fitTexture(t), () => null)]);
+  const [root, tiles, square] = await Promise.all([load("venue"), loadTiles(), loadPicture(modelUrl("square.webp")).then((t) => fitTexture(t), () => null)]);
   root.updateMatrixWorld(true);
   const chair = sample(root, "chair", 0.9);
   const chairFar = sample(root, "chair_far", 0.9);

@@ -68,7 +68,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
   /** меню входа: пока человек выбирает персонажа и ник, зал под ним готовится */
   const [menu, setMenu] = useState(false);
   const [panel, setPanel] = useState<Tab | null>(null);
-  const game = useGame(me.seating);
+  const game = useGame(me.seating, menu && !walking);
   /** выбранный в меню персонаж; пока человек не выбирал сам — тот, кем он ходил в прошлый раз */
   const [chosen, setChosen] = useState<Hero | null>(null);
   const saved = heroesFor(!!me.gold).find((h) => h === game.player?.hero);

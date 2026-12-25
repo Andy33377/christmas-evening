@@ -18,7 +18,7 @@ import type { Corridor } from "./venue-corridor";
 import { chairMatrix } from "./loose-chair";
 import { createReflections } from "./room-gloss";
 import { roomLights } from "./room-light";
-import { dressHall, type Extra, type Fittings, type PartModel } from "./venue-rooms";
+import { dressHall, type Dressing, type Extra, type Fittings, type PartModel } from "./venue-rooms";
 import { createYardLife } from "./venue-yard";
 
 /**
@@ -393,7 +393,7 @@ export type HallScene = {
   /** остальные помещения приходят по одному */
   usePart: (m: PartModel) => void;
   /** фактуры, общие для помещений: ими отделаны и картины в зале */
-  useExtra: (x: Extra) => void;
+  useExtra: (x: Extra) => Dressing | null;
   /** подвинуть двери, стулья и свет комнат; true — ещё меняются */
   stepRooms: (ms: number) => boolean;
   /** створки дверей под нажатие */
@@ -714,7 +714,7 @@ export function createHallScene(): HallScene {
       screen = pc ?? screen;
       scene.add(root);
     },
-    useExtra: (x) => void (models && dressHall(models.root, models.tiles, x, dimmable)),
+    useExtra: (x) => (models ? dressHall(models.root, models.tiles, x, dimmable) : null),
     shine: (renderer, at, ms) =>
       gloss.step(renderer, scene, at, ms, (room) => {
         const root = parts.get(room.part)?.root;

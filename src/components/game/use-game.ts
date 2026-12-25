@@ -17,6 +17,7 @@ const ERRORS: Record<string, string> = {
   rate_limited: "Слишком часто. Подождите минуту",
 };
 const NEWS_MS = 3600;
+const NONE: News[] = [];
 const QUESTS: readonly Quest[] = [...STORY, ...EXTRA, ...SECRET];
 
 /** Что написать о награде: для дела — название задания, для пяти частей — сколько уже есть */
@@ -34,7 +35,7 @@ function newsTitle(rewards: Reward[], done: ReadonlySet<string>): string {
 }
 
 /** Игра человека: ник, опыт, задания. Всё считает и хранит сервер, здесь только последнее известное состояние */
-export function useGame(enabled: boolean) {
+export function useGame(enabled: boolean, /** перед глазами меню входа: награда подождёт, пока человек войдёт */ hold = false) {
   const [state, setState] = useState<GameState | null>(null);
   const [news, setNews] = useState<News[]>([]);
   const nextId = useRef(0);
@@ -50,8 +51,18 @@ export function useGame(enabled: boolean) {
     const id = ++nextId.current;
     haptic("success");
     setNews((all) => [...all.slice(-2), { id, title: newsTitle(rewards, new Set(next.done)), xp, ...(was !== null && level > was && { level }) }]);
-    setTimeout(() => setNews((all) => all.filter((n) => n.id !== id)), NEWS_MS);
   }, []);
+
+  /** каким наградам время уже идёт */
+  const timed = useRef(new Set<number>());
+  useEffect(() => {
+    if (hold) return;
+    for (const { id } of news) {
+      if (timed.current.has(id)) continue;
+      timed.current.add(id);
+      setTimeout(() => setNews((all) => all.filter((n) => n.id !== id)), NEWS_MS);
+    }
+  }, [news, hold]);
 
   const ask = useCallback(async <T,>(path: string, body?: unknown): Promise<{ ok: true; data: T } | { ok: false; code: string }> => {
     try {
@@ -124,8 +135,8 @@ export function useGame(enabled: boolean) {
   return useMemo(() => {
     const xp = state?.player?.xp ?? 0;
     const at = levelOf(xp);
-    return { state, player: state?.player ?? null, done: new Set(state?.done), daily: new Set(state?.daily), xp, ...at, title: titleOf(at.level), news, save, finish, question, answer };
-  }, [state, news, save, finish, question, answer]);
+    return { state, player: state?.player ?? null, done: new Set(state?.done), daily: new Set(state?.daily), xp, ...at, title: titleOf(at.level), news: hold ? NONE : news, save, finish, question, answer };
+  }, [state, news, hold, save, finish, question, answer]);
 }
 export type Game = ReturnType<typeof useGame>;
 
