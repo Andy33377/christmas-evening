@@ -1,6 +1,7 @@
 import * as THREE from "three";
-import { ANATOLY, anatolyStart, createKolya, KOLYA, kolyaStart } from "@/lib/kolya";
-import { floorAt } from "@/lib/walk";
+import { ANATOLY, anatolyStart, createKolya, createPuppet, KOLYA, kolyaStart, lineNumber, type Mind } from "@/lib/kolya";
+import type { Pose } from "@/lib/online/protocol";
+import { floorAt, putChair, type Loose } from "@/lib/walk";
 import { createHeading, under } from "./gait";
 import { glue, solid } from "./gear";
 import { footShadow, type HallScene } from "./hall-scene";
@@ -15,7 +16,16 @@ import { roomTinted } from "./room-light";
 /** Дядя Коля с метлой и брат Анатолий в кожанке: фигура, имя и слова над головой. Куда идти и что делать, решает lib/kolya.ts */
 export type Janitor = {
   /** dt — с; you — человек, который гуляет. true — он на виду и движется, нужен следующий кадр */
-  step(dt: number, now: number, you: { x: number; z: number; feet: number; yaw: number } | null, camera: THREE.PerspectiveCamera): boolean;
+  step(dt: number, now: number, you: { x: number; z: number; feet: number; yaw: number } | null, camera: THREE.PerspectiveCamera, /** остальные, кто гуляет */ rest?: { x: number; z: number; feet: number; yaw: number }[]): boolean;
+  /** его ведёт другой телефон: где он сейчас и как попросить его постоять; null — думает сам */
+  follow(source: Source | null): void;
+  /** где он и что делает — для остальных телефонов */
+  pose(): Pose | null;
+  /** стул, который он несёт; drop — стул уже забрал человек */
+  load(): Loose | null;
+  drop(): void;
+  /** его позвал человек с другого телефона: постоит */
+  wait(secs: number): void;
   /** где он стоит и свободна ли у него рука */
   where(): { x: number; z: number; feet: number } | null;
   /** ему протянули руку; false — он занят */
@@ -28,6 +38,8 @@ export type Janitor = {
   reset(): void;
   dispose(): void;
 };
+
+export type Source = { pose(now: number): { pose: Pose; moving: boolean } | null; call(secs: number): void; /** стул у него в руках */ load(): Loose | null };
 
 /** Сколько миллисекунд кадра можно потратить на поиск дороги */
 const THINK_MS = 0.8;
@@ -71,7 +83,17 @@ export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D
   group.visible = false;
   hall.scene.add(group);
 
-  let kolya: ReturnType<typeof createKolya> | null = null;
+  const npc = id === "k" ? 0 : 1;
+  /** думает сам или повторяет за тем, кого ведёт другой телефон */
+  let own: ReturnType<typeof createKolya> | null = null;
+  let puppet: ReturnType<typeof createPuppet> | null = null;
+  let source: Source | null = null;
+  let shown = false;
+  let kolya: Mind | null = null;
+  /** сколько фраз сказал: по этому числу другие телефоны узнают новую */
+  let turn = 0;
+  let told: unknown = null;
+  let line = -1;
   let headed = createHeading();
   let speech: THREE.Sprite | null = null;
   let said: unknown = null;
@@ -88,21 +110,49 @@ export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D
     speech = null;
   };
   return {
-    step(dt, now, you, camera) {
-      kolya ??= createKolya(self.start(), Math.random, self.who);
-      // после паузы (свёрнутое приложение, долгий кадр) навёрстывает не больше секунды
-      // и дорогу ищет раз за кадр, а не на каждом шаге: иначе от долгого кадра следующий становится ещё дольше
-      let think = THINK_MS;
-      for (let left = Math.min(dt, 1); left > 0; left -= 0.05) {
-        kolya.step(Math.min(left, 0.05), you, think);
-        think = 0;
+    step(dt, now, you, camera, rest = []) {
+      if (source) {
+        const where = source.pose(performance.now());
+        if (where) {
+          puppet ??= createPuppet(npc, (secs) => source?.call(secs));
+          const { pose } = where;
+          puppet.follow(dt, you, { x: pose.x, z: pose.z, feet: pose.feet, yaw: pose.yaw, sweep: pose.sit, bend: pose.low, carry: pose.hold, line: pose.seat < 0 ? -1 : pose.seat % 100, turn: Math.floor(pose.seat / 100) });
+          kolya = puppet;
+          shown = true;
+        } else if (!shown) {
+          group.visible = false; // ещё не знаем, где он
+          return false;
+        }
+      } else {
+        if (!own) {
+          const was = puppet && shown ? puppet.me : null;
+          own = createKolya(was ? { ...was.at, feet: was.feet } : self.start(), Math.random, self.who);
+          if (was) own.me.yaw = was.yaw;
+          puppet = null;
+        }
+        kolya = own;
+        // видит того, кто ближе, а обходит всех
+        const all = you ? [you, ...rest] : rest;
+        const from = own.me;
+        const far = (p: { x: number; z: number; feet: number }) => Math.hypot(p.x - from.at.x, p.z - from.at.z, (p.feet - from.feet) * 3);
+        const next = all.reduce<(typeof all)[number] | null>((a, b) => (a && far(a) <= far(b) ? a : b), null);
+        // после паузы (свёрнутое приложение, долгий кадр) навёрстывает не больше секунды
+        // и дорогу ищет раз за кадр, а не на каждом шаге: иначе от долгого кадра следующий становится ещё дольше
+        let think = THINK_MS;
+        for (let left = Math.min(dt, 1); left > 0; left -= 0.05) {
+          own.step(Math.min(left, 0.05), next, think, all);
+          think = 0;
+        }
       }
+      if (!kolya) return false;
       const { me } = kolya;
       if (me.says !== said) {
         said = me.says;
         hush();
         if (me.says) group.add((speech = caption(me.says.text, true)));
       }
+      const carries = source?.load();
+      if (carries) putChair(carries, { x: me.at.x - Math.sin(me.yaw) * 0.52, z: me.at.z - Math.cos(me.yaw) * 0.52, yaw: me.yaw, y: me.feet, tip: 0 }, true);
       at.set(me.at.x, me.feet + 1, me.at.z);
       const far = Math.hypot(me.at.x - camera.position.x, me.at.z - camera.position.z, Math.max(0, Math.abs(me.feet + 1.2 - camera.position.y) - 1));
       const visible = far > 0.45 && hall.sees(at, 1.3) && hall.shows(at);
@@ -154,6 +204,29 @@ export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D
       if (speech) speech.position.y = top + 0.085 * text;
       return true;
     },
+    follow(next) {
+      if (!next === !source) return void (source = next);
+      source = next;
+      if (next) {
+        own = null;
+        shown = false;
+      }
+    },
+    pose() {
+      if (!own) return null;
+      const { me } = own;
+      if (me.says !== told) {
+        told = me.says;
+        if (me.says) {
+          line = lineNumber(npc, me.says.text);
+          turn = (turn + 1) % 9;
+        }
+      }
+      return { x: me.at.x, z: me.at.z, feet: me.feet, yaw: me.yaw, sit: me.sweep, low: me.bend, hold: me.carry, pray: 0, kneel: 0, air: false, seat: line < 0 ? -1 : turn * 100 + line, out: 0 };
+    },
+    load: () => (source ? null : (own?.load() ?? null)),
+    drop: () => own?.drop(),
+    wait: (secs) => void own?.listen(secs),
     where: () => (kolya && group.visible ? { ...kolya.me.at, feet: kolya.me.feet } : null),
     salam: () => !!kolya?.salam(),
     offered(next) {
@@ -169,7 +242,11 @@ export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D
       if (d.state === "yes") gift = { item: d.item, from: now + passMs(d.item), until: now + (broom ? 6500 : 90_000) };
     },
     reset() {
-      kolya = null;
+      kolya = own = puppet = null;
+      source = null;
+      shown = false;
+      told = null;
+      line = -1;
       headed = createHeading();
       said = null;
       hush();

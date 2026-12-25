@@ -17,6 +17,9 @@ export type HallThings = {
   nextSlide(): void;
   /** разноцветные огоньки на ёлках */
   toggleLights(): boolean;
+  /** какой слайд на экране и горят ли праздничные огни (0 или 1); с числом — поставить */
+  slide(set?: number): number;
+  party(set?: number): number;
   burst(at: { x: number; y: number; z: number }, big?: boolean): void;
   /** true — что-то движется, нужен следующий кадр */
   step(now: number, ms: number): boolean;
@@ -229,6 +232,11 @@ export function createHallThings(): HallThings {
     },
     nextSlide: () => slides.put(SLIDES[(page = (page + 1) % SLIDES.length)]),
     toggleLights: () => !!(festive = festive ? 0 : 1),
+    slide(set) {
+      if (set !== undefined && set !== page && SLIDES[set]) slides.put(SLIDES[(page = set)]);
+      return page;
+    },
+    party: (set) => (festive = set === undefined ? festive : set ? 1 : 0),
     burst(at, big = false) {
       age = 0;
       force = big ? 2.4 : 1;

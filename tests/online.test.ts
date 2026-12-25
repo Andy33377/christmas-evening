@@ -127,7 +127,7 @@ describe("подбор чёткости", () => {
 
 describe("сервер прогулки", () => {
   let relay: Awaited<ReturnType<typeof startRelay>>;
-  beforeAll(async () => void (relay = await startRelay({ secret: SECRET, port: 0 })));
+  beforeAll(async () => void (relay = await startRelay({ secret: SECRET, port: 0, keepMs: 50 })));
   afterAll(() => relay.close());
 
   const join = async (id: number, name = "", sees = false, { owns = 0, gold = false, hero = "a" } = {}) => {
@@ -199,7 +199,7 @@ describe("сервер прогулки", () => {
   it("чат: сообщение доходит до остальных чистым, слишком частые не проходят", async () => {
     const a = await join(11);
     const b = await join(12);
-    expect(a.got.find((m) => m.hi)!.v).toBe(5);
+    expect(a.got.find((m) => m.hi)!.v).toBe(6);
     for (const bad of ["", "  \n ", "\u200b\u202e", 5, null, { a: 1 }]) a.say(["m", bad]);
     a.say(["m", " Всем\n\u202e привет! "]);
     await expect.poll(() => b.got.find((m) => m.m)?.m).toEqual([a.got.find((m) => m.hi)!.hi, "Всем привет!"]);
@@ -336,7 +336,7 @@ describe("сервер прогулки", () => {
     const last = (p: typeof a) => p.got.filter((m) => m.l).at(-1)!.l;
     expect(last(a)).toEqual(last(b));
     for (const p of [a, b, c]) p.ws.close();
-    await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 200));
     const d = await join(24);
     expect(d.got.find((m) => m.hi)!.l).toEqual([1, 1, 1]);
     d.ws.close();

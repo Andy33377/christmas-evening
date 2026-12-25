@@ -12,8 +12,8 @@ const TICK_MS = 50;
 const MAX_PEOPLE = 100;
 const MAX_WAITING = 200;
 const HERO = /^[a-g]$/;
-/** Что умеет сервер: 2 — свои сообщения в чате, 3 — жёлтый свитер «g» (только с отметкой в пропуске), 4 — общий свет, вещи, объятия, персонажи c–f, 5 — подарки и предложение. По нему телефон решает, что предлагать */
-const VERSION = 5;
+/** Что умеет сервер: 2 — свои сообщения в чате, 3 — жёлтый свитер «g» (только с отметкой в пропуске), 4 — общий свет, вещи, объятия, персонажи c–f, 5 — подарки и предложение, 6 — общие двери, стулья, весь свет, слайды и дядя Коля. По нему телефон решает, что предлагать */
+const VERSION = 6;
 /** Все вещи сразу: 1 кольцо, 2 букет, 4 бенгальский огонь (src/lib/shop/items.ts) */
 const WEAR = 7;
 /** Приглашений обняться за 10 секунд, сколько приглашение действует и как близко надо стоять, см */
@@ -29,12 +29,25 @@ const OFFER_MS = 45_000;
 const GIFT_TTL = 86_400;
 /** Сколько рядов светильников в зале (LAMPS.groups в venue.ts) и сколько раз за 10 секунд человек может щёлкнуть */
 const LAMPS = 3;
-const CLICKS = 20;
+const CLICKS = 40;
 /** Сообщение чата: самое длинное и сколько штук за 10 секунд */
 const TEXT = 200;
 const TEXTS = 8;
 /** границы полей состояния: время, x, z, высота (см), поворот (сотые радиана), поза, стул, на сколько он отодвинут (см) */
 const LIMITS = [[0, 1e12], [-3000, 3000], [-3000, 3000], [-100, 600], [-100000, 100000], [0, 99999], [-1, 999], [0, 60]];
+
+/** Общие вещи: дверь, свет комнаты, слайд — номер и значение; стул — номер и [x, z, высота, поворот, как упал]. Номера раздаёт сайт (src/lib/online/world.ts) */
+const FLAG = [999, 99];
+const CHAIR = [[0, 1999], [-3000, 3000], [-3000, 3000], [-100, 600], [-100000, 100000], [0, 4]];
+const CHAIRS_AT_ONCE = 24;
+/** Как далеко перед собой держат стул человек и дядя Коля, см */
+const CARRY = 62;
+const KOLYA_CARRY = 52;
+/** За дядю Колю думает телефон одного из гостей. Молчит столько — передаём другому */
+const HOST_MS = 6000;
+
+const whole = (v, [low, high]) => Number.isInteger(v) && v >= low && v <= high;
+const isChair = (c) => Array.isArray(c) && c.length === CHAIR.length && c.every((v, i) => whole(v, CHAIR[i]));
 
 const sign = (body, secret) => createHmac("sha256", secret).update(body).digest();
 
@@ -65,12 +78,21 @@ export function giftReceipt(from, to, item, secret, now = Date.now()) {
 
 const isState = (s) => Array.isArray(s) && s.length === LIMITS.length && s.every((v, i) => Number.isInteger(v) && v >= LIMITS[i][0] && v <= LIMITS[i][1]);
 
-/** @param {{ secret?: string, port?: number, host?: string }} options */
-export function startRelay({ secret, port = 8080, host }) {
+/** @param {{ secret?: string, port?: number, host?: string, keepMs?: number }} options keepMs — сколько пустой зал помнит, как всё стояло */
+export function startRelay({ secret, port = 8080, host, keepMs = 120_000 }) {
   if (!secret || secret.length < 32) throw new Error("ONLINE_SECRET: нужна строка от 32 символов");
   const people = new Map();
   /** свет в зале: 1 — горит. Один на всех */
   let lamps = Array(LAMPS).fill(1);
+  /** двери, свет комнат, слайд: номер → значение; стулья не на своих местах: номер → где; кто какой стул несёт (0 — дядя Коля) */
+  const flags = new Map();
+  const chairs = new Map();
+  const holds = new Map();
+  /** чей телефон ведёт дядю Колю и брата Анатолия, где они и когда он писал последний раз */
+  let leader = 0;
+  let npcs = null;
+  let npcAt = 0;
+  let empty;
   let lastId = 0;
   const http = createServer((req, res) => {
     res.writeHead(req.url === "/health" ? 200 : 404, { "Content-Type": "text/plain" });
@@ -86,15 +108,42 @@ export function startRelay({ secret, port = 8080, host }) {
     const data = JSON.stringify(m);
     for (const p of people.values()) send(p, data);
   };
+  /** стул, который несли, встаёт на пол перед тем, кто его нёс: state — [время, x, z, высота, поворот, …] */
+  const putDown = (who, state, far) => {
+    for (const [i, holder] of holds) {
+      if (holder !== who) continue;
+      holds.delete(i);
+      if (state) {
+        const yaw = state[4] / 100;
+        const at = [Math.round(state[1] - Math.sin(yaw) * far), Math.round(state[2] - Math.cos(yaw) * far), state[3], state[4], 0];
+        if (isChair([i, ...at])) chairs.set(i, at);
+      }
+      // не известно, где он стоял, — значит, на своём месте
+      everyone({ c: [[0, i, ...(chairs.get(i) ?? [])]] });
+    }
+  };
+  const lead = (after = 0) => {
+    putDown(0, npcs?.[0], KOLYA_CARRY);
+    const able = [...people.values()].filter((p) => p.able).map((p) => p.id);
+    leader = able.find((id) => id > after) ?? able[0] ?? 0;
+    npcAt = Date.now();
+    everyone({ host: leader });
+  };
+  const forget = () => {
+    lamps = Array(LAMPS).fill(1);
+    npcs = null;
+    for (const m of [flags, chairs, holds]) m.clear();
+  };
   const near = (a, b) => !a.state || !b.state || Math.hypot(a.state[1] - b.state[1], a.state[2] - b.state[2]) <= HUG_CM;
   const card = (p, viewer) => [p.id, p.hero, viewer.sees ? p.name : "", p.state, p.wear];
 
   const enter = (ws, pass, hero) => {
     for (const p of people.values()) if (p.user === pass.user) p.ws.close(4001, "другое устройство");
     if (people.size >= MAX_PEOPLE) return ws.close(1013, "зал полон");
-    const me = { ...pass, ws, id: ++lastId, hero, state: null, fresh: false, wear: 0, asked: null, offer: null };
+    const me = { ...pass, ws, id: ++lastId, hero, state: null, fresh: false, wear: 0, asked: null, offer: null, able: false };
+    clearTimeout(empty);
     people.set(me.id, me);
-    ws.send(JSON.stringify({ hi: me.id, v: VERSION, l: lamps, all: [...people.values()].filter((p) => p !== me && p.user !== me.user).map((p) => card(p, me)) }));
+    ws.send(JSON.stringify({ hi: me.id, v: VERSION, l: lamps, f: [...flags].map((f) => [0, ...f]), c: [...chairs].map(([i, at]) => [0, i, ...at]), k: [...holds].map(([i, who]) => [who, i]), n: npcs ?? undefined, host: leader, all: [...people.values()].filter((p) => p !== me && p.user !== me.user).map((p) => card(p, me)) }));
     others(me, (p) => ({ in: card(me, p) }));
     return me;
   };
@@ -102,7 +151,7 @@ export function startRelay({ secret, port = 8080, host }) {
   wss.on("connection", (ws) => {
     if (wss.clients.size > MAX_PEOPLE + MAX_WAITING) return ws.close(1013);
     let me = null;
-    let left = 40;
+    let left = 80;
     let texts = TEXTS;
     let clicks = CLICKS;
     let asks = ASKS;
@@ -111,7 +160,7 @@ export function startRelay({ secret, port = 8080, host }) {
       clicks = CLICKS;
       asks = ASKS;
     }, 10_000);
-    const refill = setInterval(() => (left = 40), 1000);
+    const refill = setInterval(() => (left = 80), 1000);
     const late = setTimeout(() => me || ws.close(4003, "нет пропуска"), 5000);
     ws.alive = true;
     ws.on("pong", () => (ws.alive = true));
@@ -176,22 +225,62 @@ export function startRelay({ secret, port = 8080, host }) {
         from.wear = item === PROPOSE ? from.wear | RING : from.wear & ~bit;
         send(me, JSON.stringify({ g: giftReceipt(from.user, me.user, bit, secret) }));
       } else if (kind === "l" && Number.isInteger(a) && a >= 0 && a < LAMPS && (b === 0 || b === 1)) {
-        if (--clicks < 0) return send(me, JSON.stringify({ l: lamps })); // слишком часто: у него остаётся как у всех
+        if (--clicks < 0) return send(me, JSON.stringify({ l: lamps, by: me.id })); // слишком часто: у него остаётся как у всех
         lamps = lamps.with(a, b);
         // и тому, кто щёлкнул: если двое нажали разом, у всех останется одно и то же
-        for (const p of people.values()) send(p, JSON.stringify({ l: lamps }));
+        everyone({ l: lamps, by: me.id });
+      } else if (kind === "f" && whole(a, [0, FLAG[0]]) && whole(b, [0, FLAG[1]])) {
+        if (--clicks < 0) return send(me, JSON.stringify({ f: [[me.id, a, flags.get(a) ?? null]] }));
+        flags.set(a, b);
+        everyone({ f: [[me.id, a, b]] });
+      } else if (kind === "c" && Array.isArray(a) && a.length <= CHAIRS_AT_ONCE && a.every(isChair)) {
+        const moved = [];
+        for (const [i, ...at] of a) {
+          const holder = holds.get(i);
+          // стул в чужих руках не сдвинуть
+          if (holder !== undefined && holder !== me.id && !(holder === 0 && leader === me.id)) {
+            send(me, JSON.stringify({ k: [[holder, i]] }));
+            continue;
+          }
+          holds.delete(i);
+          chairs.set(i, at);
+          moved.push([me.id, i, ...at]);
+        }
+        if (moved.length) everyone({ c: moved });
+      } else if (kind === "k" && whole(a, CHAIR[0]) && (b !== 1 || leader === me.id)) {
+        const who = b === 1 ? 0 : me.id;
+        const holder = holds.get(a);
+        if (holder !== undefined && holder !== who) return send(me, JSON.stringify({ k: [[holder, a]] }));
+        putDown(who, b === 1 ? npcs?.[0] : me.state, b === 1 ? KOLYA_CARRY : CARRY); // в руках помещается один
+        holds.set(a, who);
+        everyone({ k: [[who, a]] });
+      } else if (kind === "y" && !me.able) {
+        me.able = true;
+        if (!leader) lead();
+      } else if (kind === "n" && me.id === leader && Array.isArray(a) && a.length === 2 && a.every(isState)) {
+        npcs = a;
+        npcAt = Date.now();
+        others(me, () => ({ n: a }));
+      } else if (kind === "q" && (a === 0 || a === 1) && whole(b, [1, 10])) {
+        const to = people.get(leader);
+        if (to && to !== me && --asks >= 0) send(to, JSON.stringify({ q: [a, b] }));
       }
     });
     ws.on("close", () => {
       clearInterval(refill);
       clearInterval(allow);
       clearTimeout(late);
-      if (me && people.delete(me.id)) others(me, () => ({ out: me.id }));
-      if (!people.size) lamps = Array(LAMPS).fill(1); // все ушли: следующего встречает светлый зал
+      if (!me || !people.delete(me.id)) return;
+      putDown(me.id, me.state, CARRY);
+      others(me, () => ({ out: me.id }));
+      if (leader === me.id) lead(me.id);
+      // все ушли: зал ещё немного помнит, как было (у одного могла моргнуть связь), потом прибирается
+      if (!people.size) empty = setTimeout(forget, keepMs);
     });
   });
 
   const tick = setInterval(() => {
+    if (leader && Date.now() - npcAt > HOST_MS && [...people.values()].some((p) => p.able && p.id !== leader)) lead(leader);
     const fresh = [...people.values()].filter((p) => p.fresh);
     if (!fresh.length) return;
     for (const p of fresh) p.fresh = false;
@@ -223,6 +312,7 @@ export function startRelay({ secret, port = 8080, host }) {
         close() {
           clearInterval(tick);
           clearInterval(beat);
+          clearTimeout(empty);
           for (const ws of wss.clients) ws.terminate();
           return new Promise((done) => http.close(done));
         },

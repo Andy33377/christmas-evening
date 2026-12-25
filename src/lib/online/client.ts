@@ -1,7 +1,7 @@
 import { censor } from "../../../server/online/censor.mjs";
 import { tmaFetch } from "@/lib/telegram/webapp-client";
 import { GOLD, type Hero } from "@/lib/heroes";
-import { BASE_HERO, isHero, PHRASES, pack, unpack, type Card, type FromRelay, type Pose } from "./protocol";
+import { BASE_HERO, isHero, PHRASES, pack, SHARED, unpack, type Card, type FromRelay, type News, type Pose } from "./protocol";
 import { Track } from "./track";
 import { afterGift, dealMs, passMs, type Deal } from "./deal";
 import { PROPOSE } from "@/lib/shop/items";
@@ -15,6 +15,22 @@ export type Online = {
   deals: Map<number, Deal & { to: number }>;
   /** мой номер на общей прогулке; null — связи нет */
   readonly me: number | null;
+  /** двери, стулья и свет сейчас общие: сервер на связи и умеет это */
+  readonly shared: boolean;
+  /** чей телефон ведёт дядю Колю и брата Анатолия; 0 — пока ничей */
+  readonly host: number;
+  /** дверь, свет комнаты, слайд (номера — в world.ts) */
+  flag(key: number, value: number): void;
+  /** стулья сдвинуты или поставлены: [номер, x, z, высота, поворот, как упал] */
+  chairs(rows: number[][]): void;
+  /** взял стул в руки; kolya — взял дядя Коля */
+  grab(chair: number, kolya?: boolean): void;
+  /** этот телефон может вести дядю Колю */
+  able(): void;
+  /** где дядя Коля и брат Анатолий, если их веду я */
+  npcs(rows: number[][]): void;
+  /** позвал дядю Колю (0) или брата Анатолия (1): пусть постоит столько секунд */
+  call(npc: number, secs: number): void;
   /** моя поза; уходит не чаще SEND_MS и только если изменилась */
   send(pose: Pose): void;
   /** готовая фраза (её номер) или своё сообщение */
@@ -38,6 +54,8 @@ export type Online = {
 const SEND_MS = 100;
 /** Сервер пишет хотя бы раз в 10 с. Молчит дольше — связь пропала */
 const SILENCE_MS = 25_000;
+/** Дольше этого эхо своей перемены не ждём: сообщение не дошло */
+const ECHO_MS = 3000;
 /** Коды закрытия, после которых пробовать снова не нужно: зашли с другого устройства */
 const MOVED = 4001;
 
@@ -45,9 +63,10 @@ const MOVED = 4001;
  * Войти в общую прогулку. Не получилось — человек просто гуляет один, а подключение тихо повторяется.
  * onCount — сколько людей в зале вместе со мной (null — связи нет), onServer — что умеет сервер,
  * onDeal — кто-то дарит, согласился или отказался, onGift — расписка о подарке мне, onHear — кто-то сказал, onAct — зовут обняться или объятие началось, onLamps — какой сейчас свет в общем зале,
+ * onWorld — перемены в дверях, стульях и свете (fresh — всё целиком, только что вошли),
  * onChange — пора нарисовать кадр.
  */
-export function joinHall({ hero, wear = 0, onCount, onServer, onHear, onAct, onDeal, onGift, onLamps, onChange }: { hero: Hero; wear?: number; onCount: (n: number | null) => void; onServer: (version: number) => void; onHear: (name: string, text: string) => void; onAct: (who: number, kind: "ask" | "hug", target: number) => void; onDeal: (from: number, to: number, deal: Deal) => void; onGift: (receipt: string) => void; onLamps: (on: boolean[]) => void; onChange: () => void }): Online {
+export function joinHall({ hero, wear = 0, onCount, onServer, onHear, onAct, onDeal, onGift, onLamps, onWorld, onChange }: { hero: Hero; wear?: number; onCount: (n: number | null) => void; onServer: (version: number) => void; onHear: (name: string, text: string) => void; onAct: (who: number, kind: "ask" | "hug", target: number) => void; onDeal: (from: number, to: number, deal: Deal) => void; onGift: (receipt: string) => void; onLamps: (on: boolean[]) => void; onWorld: (news: News, fresh: boolean) => void; onChange: () => void }): Online {
   const others: Online["others"] = new Map();
   const deals: Online["deals"] = new Map();
   let ws: WebSocket | null = null;
@@ -60,6 +79,21 @@ export function joinHall({ hero, wear = 0, onCount, onServer, onHear, onAct, onD
   let retry: ReturnType<typeof setTimeout> | undefined;
   let silence: ReturnType<typeof setTimeout> | undefined;
   let later: ReturnType<typeof setTimeout> | undefined;
+  let host = 0;
+  /**
+   * Перемены, эхо которых ещё не вернулось: сколько их и когда ушла последняя. Пока эхо в пути, чужие и старые свои значения
+   * не применяются, иначе дверь, которую дважды толкнули подряд, дёргалась бы. Последнее слово у сервера, поэтому у всех одно и то же.
+   */
+  const waits = new Map<string, { n: number; at: number }>();
+  const changed = (key: string) => void waits.set(key, { n: (waits.get(key)?.n ?? 0) + 1, at: performance.now() });
+  const settled = (key: string, who: number | undefined): boolean => {
+    const w = waits.get(key);
+    if (!w) return true;
+    if (who === me) w.n--;
+    if (w.n > 0 && performance.now() - w.at < ECHO_MS) return false;
+    waits.delete(key);
+    return true;
+  };
   let pose: Pose | null = null;
   let sent = "";
   let sentAt = -Infinity;
@@ -100,12 +134,18 @@ export function joinHall({ hero, wear = 0, onCount, onServer, onHear, onAct, onD
       sent = "";
       others.clear();
       deals.clear();
+      waits.clear();
+      host = m.host ?? 0;
       m.all?.forEach(add);
       onServer(version);
       if (shown(hero) !== BASE_HERO[hero]) post(["h", shown(hero)]);
       if (version >= 4 && wear) post(["w", wear]);
       flush();
       count();
+      if (version >= SHARED) onWorld(m, true);
+    } else if (m.f || m.c || m.k || m.n || m.q || m.host !== undefined) {
+      host = m.host ?? host;
+      onWorld({ ...m, f: m.f?.filter(([who, key]) => settled(`f${key}`, who)), c: m.c?.filter(([who, i]) => settled(`c${i}`, who)) }, false);
     }
     if (m.in) {
       add(m.in);
@@ -126,7 +166,7 @@ export function joinHall({ hero, wear = 0, onCount, onServer, onHear, onAct, onD
       talker.said = { text: clean, at: performance.now() };
       onHear(talker.name, clean);
     }
-    if (m.l) onLamps(m.l.map((v) => v === 1));
+    if (m.l && settled("l", m.by ?? me ?? 0)) onLamps(m.l.map((v) => v === 1));
     const worn = m.w && others.get(m.w[0]);
     if (worn) worn.wear = m.w![1];
     if (m.a) {
@@ -239,7 +279,28 @@ export function joinHall({ hero, wear = 0, onCount, onServer, onHear, onAct, onD
       pose = next;
       if (!later) flush();
     },
-    lamp: (i, on) => void post(["l", i, on ? 1 : 0]),
+    get shared() {
+      return inside && version >= SHARED;
+    },
+    get host() {
+      return inside ? host : 0;
+    },
+    flag(key, value) {
+      changed(`f${key}`);
+      post(["f", key, value]);
+    },
+    chairs(rows) {
+      for (const [i] of rows) changed(`c${i}`);
+      post(["c", rows]);
+    },
+    grab: (chair, kolya) => void post(kolya ? ["k", chair, 1] : ["k", chair]),
+    able: () => void post(["y"]),
+    npcs: (rows) => void post(["n", rows]),
+    call: (npc, secs) => void post(["q", npc, secs]),
+    lamp(i, on) {
+      if (version >= 4) changed("l");
+      post(["l", i, on ? 1 : 0]);
+    },
     say: (what) => void post([typeof what === "number" ? "p" : "m", what]),
     setHero(next) {
       if (next === hero) return;

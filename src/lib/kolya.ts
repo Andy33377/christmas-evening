@@ -4,7 +4,7 @@ import { PLACES } from "./rooms";
 /**
  * Жители церкви. Дядя Коля ходит с метлой, подметает, поднимает и расставляет сдвинутые стулья. Брат Анатолий в кожаной куртке
  * гуляет, встречает людей во дворе и здоровается за руку. Дорогу ищут сами, по всем этажам, двери открывают и закрывают
- * за собой. Живут на телефоне у каждого свои, сервер о них не знает.
+ * за собой. На общей прогулке их ведёт телефон одного из гостей, а остальные видят то же самое (createPuppet).
  */
 export type Kolya = {
   at: Spot; feet: number; yaw: number; way: number; pace: number;
@@ -175,6 +175,8 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
   let mess = 0;
   /** куда не нашёл дорогу: эти стулья пока не трогает */
   const lost = new Map<Loose, number>();
+  /** все, кто гуляет: дверь и стул не должны задеть никого */
+  let crowd: Me[] = [];
   let aim: number | null = null;
   let swept = { x: 0, z: 0 };
 
@@ -237,8 +239,9 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
   const turnTo = (to: number, dt: number) => void (me.yaw += near(me.yaw, to) * (1 - Math.exp(-dt * 7)));
   /** человек стоит на пути или там, куда должен встать стул */
   const inTheWay = (you: Me | null, at: Spot, r: number) => !!you && Math.abs(you.feet - me.feet) < 0.6 && Math.hypot(you.x - at.x, you.z - at.z) < r;
+  const blocked = (at: Spot, r: number) => crowd.some((p) => inTheWay(p, at, r));
 
-  const walk = (dt: number, you: Me | null): boolean => {
+  const walk = (dt: number): boolean => {
     if (!path.length) return true;
     // срезает углы: идёт к самой дальней точке, до которой дорога прямая
     if (clock >= glance) {
@@ -256,7 +259,7 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
       return !path.length;
     }
     const ahead = { x: me.at.x + (dx / far) * 0.55, z: me.at.z + (dz / far) * 0.55 };
-    if (inTheWay(you, ahead, 0.42)) {
+    if (blocked(ahead, 0.42)) {
       say("excuse", 5);
       aim = null;
       pause = 0.5;
@@ -284,7 +287,7 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
   /** Стул, который он держит, — перед ним */
   const hold = (c: Loose) => {
     const p = { x: me.at.x - Math.sin(me.yaw) * 0.52, z: me.at.z - Math.cos(me.yaw) * 0.52 };
-    putChair(c, { ...p, yaw: me.yaw, tip: 0, y: me.feet });
+    putChair(c, { ...p, yaw: me.yaw, tip: 0, y: me.feet }, true);
   };
 
   const work = (dt: number, you: Me | null) => {
@@ -296,7 +299,11 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
       if (!found) {
         if (job.kind !== "sweep") {
           lost.set(job.chair, clock);
-          if (job.kind === "bring") putChair(job.chair, { ...job.chair.home, tip: 0 }); // донести нельзя — стул уже у него в руках, на пол его не бросают
+          if (job.kind === "bring") {
+            // донести нельзя — стул уже у него в руках, на пол его не бросают
+            putChair(job.chair, { ...job.chair.home, tip: 0 });
+            me.carry = 0;
+          }
         }
         job = null;
         pause = 0.6;
@@ -304,7 +311,7 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
       }
       path = found;
     }
-    if (!walk(dt, you)) {
+    if (!walk(dt)) {
       if (job.kind === "bring") hold(job.chair);
       return;
     }
@@ -328,7 +335,7 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
         swept = { x: me.at.x, z: me.at.z };
       }
       const next = { x: me.at.x - Math.sin(me.yaw) * dt * 0.22, z: me.at.z - Math.cos(me.yaw) * dt * 0.22 };
-      if (free(next, me.feet) && Math.abs(floorAt(next, me.feet) - me.feet) < 0.05 && Math.hypot(next.x - swept.x, next.z - swept.z) < 1.3 && !inTheWay(you, next, 0.6)) {
+      if (free(next, me.feet) && Math.abs(floorAt(next, me.feet) - me.feet) < 0.05 && Math.hypot(next.x - swept.x, next.z - swept.z) < 1.3 && !blocked(next, 0.6)) {
         me.at = next;
         me.way += dt * 0.22;
         me.pace += (0.22 - me.pace) * (1 - Math.exp(-dt * 6));
@@ -357,7 +364,7 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
       return;
     }
     // ставит на место, если там никто не стоит
-    if (inTheWay(you, c.home, 0.55)) {
+    if (blocked(c.home, 0.55)) {
       say("spot", 7);
       hold(c);
       return;
@@ -375,6 +382,13 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
 
   return {
     me,
+    /** Стул, который он несёт */
+    load: () => (job?.kind === "bring" ? job.chair : null),
+    /** Стул из рук забрали: его уже несёт человек */
+    drop() {
+      if (job?.kind === "bring") job = null;
+      me.carry = 0;
+    },
     /** Ему протянули руку. false — сейчас они заняты: он несёт стул */
     salam(): boolean {
       if (me.carry || me.shake >= 0) return false;
@@ -393,9 +407,10 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
       if (words) say(words, 0);
       return true;
     },
-    /** dt — секунд с прошлого раза, you — человек, который гуляет, ms — сколько можно искать дорогу: остальное доищет в следующий раз */
-    step(dt: number, you: Me | null, ms = Infinity) {
+    /** dt — секунд с прошлого раза, you — человек, который гуляет, ms — сколько можно искать дорогу: остальное доищет в следующий раз, people — все, кто гуляет */
+    step(dt: number, you: Me | null, ms = Infinity, people: Me[] = you ? [you] : []) {
       clock += dt;
+      crowd = people;
       think = ms;
       const busy = job as Job | null;
       if (!(busy?.kind === "sweep" && !search && !path.length)) {
@@ -415,7 +430,7 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
       mess = left;
 
       if (opened && Math.hypot(me.at.x - opened.at.x, me.at.z - opened.at.z) > 1.5) {
-        if (doorOpen(opened.key) && !inTheWay(you, opened.at, 1.3)) setDoor(opened.key, false);
+        if (doorOpen(opened.key) && !blocked(opened.at, 1.3)) setDoor(opened.key, false);
         opened = null;
       }
       const facing = you && inTheWay(you, me.at, 2.1) ? Math.atan2(me.at.x - you.x, me.at.z - you.z) : null;
@@ -448,6 +463,68 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
     },
   };
 }
+type Kolya0 = ReturnType<typeof createKolya>;
+/** Всё, что они говорят, по номерам: на чужие телефоны уходит номер, а не текст */
+const LINES = [KOLYA, ANATOLY].map((w) => Object.values(w.words).flat());
+export const lineNumber = (npc: number, text: string) => LINES[npc].indexOf(text);
+
+/**
+ * Дядя Коля или брат Анатолий, которого ведёт другой телефон: ходит и работает по чужим сообщениям, а на рукопожатие и подарок
+ * отвечает сразу. call — попросить того, кто ведёт, чтобы он постоял столько секунд.
+ */
+export function createPuppet(npc: number, call: (secs: number) => void) {
+  const who = [KOLYA, ANATOLY][npc];
+  const me: Kolya = { at: { x: 0, z: 0 }, feet: 0, yaw: 0, way: 0, pace: 0, sweep: 0, bend: 0, carry: 0, says: null, shake: -1 };
+  let clock = 0;
+  let placed = false;
+  let heard = -1;
+  /** до какого времени стоит лицом к тому, кто здесь гуляет */
+  let listens = -Infinity;
+  const say = (what: keyof Words) => {
+    const list = who.words[what];
+    me.says = { text: list[Math.floor(Math.random() * list.length)], at: clock };
+  };
+  const stop = (secs: number) => {
+    listens = clock + secs;
+    call(Math.ceil(secs));
+  };
+  return {
+    me,
+    load: () => null as Loose | null,
+    drop() {},
+    salam(): boolean {
+      if (me.carry > 0.5 || me.shake >= 0) return false;
+      me.shake = 0;
+      say("salam");
+      stop(3.4);
+      return true;
+    },
+    listen(secs: number, words?: keyof Words): boolean {
+      if (me.carry > 0.5 || me.shake >= 0) return false;
+      stop(secs);
+      if (words) say(words);
+      return true;
+    },
+    /** pose — где он сейчас у того, кто его ведёт; line и turn — номер фразы и сколько их уже было */
+    follow(dt: number, you: Me | null, pose: Place & { yaw: number; sweep: number; bend: number; carry: number; line: number; turn: number }) {
+      clock += dt;
+      const gone = placed ? Math.hypot(pose.x - me.at.x, pose.z - me.at.z) : 0;
+      me.way += gone < 1 ? gone : 0;
+      if (dt > 0) me.pace += (Math.min(2, gone / dt) - me.pace) * (1 - Math.exp(-dt * 9));
+      const facing = you && clock < listens ? Math.atan2(pose.x - you.x, pose.z - you.z) : null;
+      me.yaw = facing === null ? me.yaw + near(me.yaw, pose.yaw) * (placed ? 1 - Math.exp(-dt * 12) : 1) : me.yaw + near(me.yaw, facing) * (1 - Math.exp(-dt * 9));
+      Object.assign(me, { at: { x: pose.x, z: pose.z }, feet: pose.feet, sweep: pose.sweep, bend: pose.bend, carry: pose.carry });
+      const talk = pose.turn * 1000 + pose.line;
+      if (heard !== talk && placed && pose.line >= 0 && clock >= listens) me.says = { text: LINES[npc][pose.line] ?? "", at: clock };
+      heard = talk;
+      if (me.says && clock - me.says.at > 4.5) me.says = null;
+      if (me.shake >= 0 && (me.shake += dt) > 3.4) me.shake = -1;
+      placed = true;
+    },
+  };
+}
+export type Mind = Pick<Kolya0, "me" | "load" | "drop" | "salam" | "listen">;
+
 /** Брат Анатолий ждёт людей во дворе у входа; пока двора нет — в зале у двери */
 export const anatolyStart = (): Place => (isOpen("yard") ? { x: -11.6, z: 6.4, feet: floorAt({ x: -11.6, z: 6.4 }, -0.3) } : { x: 5.2, z: 6.2, feet: 0 });
 /** Где он появляется: у своей метлы внизу, а пока нижний этаж не загружен — в дальнем углу зала */
