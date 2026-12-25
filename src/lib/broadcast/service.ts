@@ -24,14 +24,25 @@ async function audience() {
   return users.map((u) => u.telegramId).filter((id) => !skip.has(id));
 }
 
-const post = (chatId: number, kind: BroadcastKind, body: string, origin: string) =>
-  botApi("sendPhoto", {
-    chat_id: chatId,
-    photo: `${origin}${BROADCASTS[kind].image}`,
-    caption: toHtml(body),
-    parse_mode: "HTML",
-    reply_markup: { inline_keyboard: [[{ text: BROADCAST_BUTTON, url: `https://t.me/${process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME ?? ""}/seats?startapp=seats` }]] },
-  });
+/** Баннер Telegram скачивает один раз, дальше отправляем его по номеру: так намного быстрее. */
+const uploaded = new Map<string, string>();
+
+async function post(chatId: number, kind: BroadcastKind, body: string, origin: string) {
+  const url = `${origin}${BROADCASTS[kind].image}`;
+  const send = (photo: string) =>
+    botApi("sendPhoto", {
+      chat_id: chatId,
+      photo,
+      caption: toHtml(body),
+      parse_mode: "HTML",
+      reply_markup: { inline_keyboard: [[{ text: BROADCAST_BUTTON, url: `https://t.me/${process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME ?? ""}/seats?startapp=seats` }]] },
+    });
+  const known = uploaded.get(url);
+  const r = await send(known ?? url);
+  const fileId = r.ok ? (r.result as { photo?: { file_id: string }[] } | undefined)?.photo?.at(-1)?.file_id : undefined;
+  if (fileId) uploaded.set(url, fileId);
+  return r;
+}
 
 export async function testBroadcast(adminId: number, kind: BroadcastKind, body: string, origin: string) {
   const r = await post(adminId, kind, body, origin);
@@ -62,30 +73,47 @@ async function expireStale() {
   await prisma.broadcastMessage.updateMany({ where: { status: "SENDING", updatedAt: { lt: new Date(Date.now() - STALE_MS) } }, data: { status: "FAILED", error: "Отправка прервана" } });
 }
 
+const failure = (r: { error_code?: number; description?: string }) =>
+  r.error_code === 403 ? "Не запускал бота или заблокировал его" : r.error_code ? `Telegram: ${r.description ?? r.error_code}`.slice(0, 200) : "Нет ответа от Telegram";
+
+/** Telegram разрешает боту около 30 сообщений в секунду: берём пачку и не начинаем следующую раньше чем через секунду */
+const BATCH = 20;
+const BATCH_MS = 1000;
+
 /** Порция за вызов: функция на Vercel ограничена по времени, админка повторяет запрос до конца очереди. */
 export async function sendBroadcast(origin: string, budgetMs = 6000) {
   const started = Date.now();
   let sent = 0;
   let failed = 0;
+  let size = 1; // первое сообщение одно: после него баннер уже загружен в Telegram
   await expireStale();
   while (Date.now() - started < budgetMs) {
-    const [msg] = await prisma.$queryRaw<{ id: number; telegramId: bigint; kind: BroadcastKind; body: string }[]>`
+    const at = Date.now();
+    const batch = await prisma.$queryRaw<{ id: number; telegramId: bigint; kind: BroadcastKind; body: string }[]>`
       UPDATE "BroadcastMessage" m SET "status" = 'SENDING', "updatedAt" = now()
       FROM "Broadcast" b
-      WHERE b."id" = m."broadcastId" AND m."id" = (
-        SELECT "id" FROM "BroadcastMessage" WHERE "status" = 'QUEUED' ORDER BY "id" LIMIT 1 FOR UPDATE SKIP LOCKED
+      WHERE b."id" = m."broadcastId" AND m."id" IN (
+        SELECT "id" FROM "BroadcastMessage" WHERE "status" = 'QUEUED' ORDER BY "id" LIMIT ${size} FOR UPDATE SKIP LOCKED
       )
       RETURNING m."id", m."telegramId", b."kind", b."body"`;
-    if (!msg) return { ok: true, sent, failed, more: false, wait: 0 } as const;
-    const r = await post(Number(msg.telegramId), msg.kind, msg.body, origin);
-    if (r.error_code === 429) {
-      await prisma.broadcastMessage.update({ where: { id: msg.id }, data: { status: "QUEUED" } });
-      return { ok: true, sent, failed, more: true, wait: r.parameters?.retry_after ?? 30 } as const;
-    }
-    if (r.ok) sent++;
-    else failed++;
-    const error = r.ok ? null : r.error_code === 403 ? "Не запускал бота или заблокировал его" : r.error_code ? `Ошибка Telegram ${r.error_code}` : "Нет ответа от Telegram";
-    await prisma.broadcastMessage.update({ where: { id: msg.id }, data: { status: r.ok ? "SENT" : "FAILED", error } });
+    if (!batch.length) return { ok: true, sent, failed, more: false, wait: 0 } as const;
+    let wait = 0;
+    await Promise.all(
+      batch.map(async (msg) => {
+        const r = await post(Number(msg.telegramId), msg.kind, msg.body, origin);
+        if (r.error_code === 429) {
+          wait = Math.max(wait, r.parameters?.retry_after ?? 30);
+          await prisma.broadcastMessage.update({ where: { id: msg.id }, data: { status: "QUEUED" } });
+          return;
+        }
+        if (r.ok) sent++;
+        else failed++;
+        await prisma.broadcastMessage.update({ where: { id: msg.id }, data: { status: r.ok ? "SENT" : "FAILED", error: r.ok ? null : failure(r) } });
+      }),
+    );
+    if (wait) return { ok: true, sent, failed, more: true, wait } as const;
+    if (size === BATCH) await new Promise((next) => setTimeout(next, Math.max(0, BATCH_MS - (Date.now() - at))));
+    size = BATCH;
   }
   return { ok: true, sent, failed, more: true, wait: 0 } as const;
 }
@@ -102,12 +130,13 @@ export async function getBroadcastState() {
   await expireStale();
   const [people, last, seating, group] = await Promise.all([audience(), prisma.broadcast.findFirst({ orderBy: { id: "desc" } }), readState(), getGroupPost()]);
   const groups = last ? await prisma.broadcastMessage.groupBy({ by: ["status"], where: { broadcastId: last.id }, _count: true }) : [];
+  const errors = last ? await prisma.broadcastMessage.groupBy({ by: ["error"], where: { broadcastId: last.id, status: "FAILED" }, _count: true }) : [];
   const n = (...s: string[]) => groups.filter((g) => s.includes(g.status)).reduce((a, g) => a + g._count, 0);
   return {
     audience: people.length,
     seatingOpen: seating === "OPEN",
     ...group,
-    last: last && { at: last.createdAt.toISOString(), sent: n("SENT"), failed: n("FAILED"), queued: n("QUEUED", "SENDING"), cancelled: n("CANCELLED") },
+    last: last && { at: last.createdAt.toISOString(), sent: n("SENT"), failed: n("FAILED"), queued: n("QUEUED", "SENDING"), cancelled: n("CANCELLED"), errors: errors.map((e) => `${e.error ?? "Неизвестная ошибка"}: ${e._count}`) },
   };
 }
 export type BroadcastState = Awaited<ReturnType<typeof getBroadcastState>>;

@@ -8,11 +8,11 @@ export async function botApi(method: string, payload: Record<string, unknown>) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(method === "sendPhoto" ? 20_000 : 8000),
     });
-    return (await res.json()) as { ok: boolean; error_code?: number; result?: unknown; parameters?: { retry_after?: number; migrate_to_chat_id?: number } };
+    return (await res.json()) as { ok: boolean; error_code?: number; description?: string; result?: unknown; parameters?: { retry_after?: number; migrate_to_chat_id?: number } };
   } catch {
-    return { ok: false, error_code: undefined, parameters: undefined };
+    return { ok: false, error_code: undefined, description: undefined, result: undefined, parameters: undefined };
   }
 }
 

@@ -23,13 +23,19 @@ export function BroadcastCard() {
 
   const sendAll = async () => {
     const total = { sent: 0, failed: 0, wait: 0 };
+    let waits = 0;
     for (;;) {
       const r = await api<Portion>("broadcast", "POST", { action: "send" });
       total.sent += r.sent;
       total.failed += r.failed;
       total.wait = r.wait;
       refresh();
-      if (!r.more || r.wait) return total;
+      if (!r.more) return total;
+      // Telegram просит паузу — ждём и продолжаем сами; долгую паузу оставляем человеку
+      if (r.wait) {
+        if (r.wait > 60 || ++waits > 5) return total;
+        await new Promise((next) => setTimeout(next, r.wait * 1000));
+      }
     }
   };
   const done = (r: { sent: number; failed: number; wait: number }) => `Отправлено: ${r.sent}, не доставлено: ${r.failed}.${r.wait ? ` Telegram просит подождать ${r.wait} с, затем нажмите «Продолжить отправку».` : ""}`;
@@ -83,6 +89,7 @@ export function BroadcastCard() {
             Последняя рассылка {formatEventTime(last.at)}: отправлено {last.sent}, не доставлено {last.failed}
             {last.queued > 0 && `, ждут ${last.queued}`}
             {last.cancelled > 0 && `, отменено ${last.cancelled}`}.
+            {last.errors.length > 0 && ` Почему не дошло: ${last.errors.join("; ")}.`}
           </p>
         )}
         <div className="flex flex-wrap gap-2">
