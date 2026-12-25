@@ -144,7 +144,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
   const booking = data.myBooking;
   const canBook = data.state === "OPEN" && !booking && !me.preview;
   const seat = activeSeat ? SEATS.find((s) => s.id === activeSeat) : null;
-  const neighbour = data.seats.find((s) => s.id === asked && s.status === "taken" && s.name);
+  const neighbour = data.seats.find((s) => s.id === asked && ((s.status === "taken" && s.name) || (s.status === "reserved" && s.reservedFor)));
   const shownError = error ?? (lostSeat ? BOOK_ERRORS.taken : null);
 
   const leave = () => {
@@ -175,9 +175,9 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
     const geo = SEATS.find((x) => x.id === id)!;
     const where = `Стол ${geo.tableNumber} · Место ${geo.seatNumber}`;
     haptic("tap");
-    setAsked(s?.status === "taken" && s.name ? id : null);
+    setAsked(id);
     if (s?.status === "taken" && !s.name) setInfo(`${where} — уже зарезервировано`);
-    if (s?.status === "reserved") setInfo(`${where} — ${s.reservedFor ? `зарезервировано: ${s.reservedFor}` : "резерв организатора"}`);
+    if (s?.status === "reserved" && !s.reservedFor) setInfo(`${where} — резерв организатора`);
     if (s?.status === "mine") setInfo(`${where} — ваше место`);
     // До открытия рассадки выбор нужен, чтобы посмотреть вид с места; кнопки бронирования при этом нет
     if (booking) return;
@@ -525,14 +525,16 @@ function NeighbourCard({ seat, mine, onClose }: { seat: PublicSeatMap["seats"][n
           <p className="text-[13px] text-soft">
             Стол {tableNumber} · Место {seatNumber} · зарезервировано
           </p>
-          <p className="text-[18px] font-semibold wrap-anywhere">{seat.name}</p>
+          <p className="text-[18px] font-semibold wrap-anywhere">{seat.reservedFor ?? seat.name}</p>
           {seat.username && <p className="truncate text-[13px] text-soft">@{seat.username}</p>}
         </div>
         <button type="button" aria-label="Закрыть" onClick={onClose} className="press -mr-1 -mt-1 grid h-10 w-10 shrink-0 place-items-center rounded-full bg-ivory/10 text-soft">
           <X size={18} aria-hidden />
         </button>
       </div>
-      {seat.username ? (
+      {seat.reservedFor ? (
+        <p className="mt-2 text-[14px] leading-snug text-soft">Это место занял организатор. Выберите другое.</p>
+      ) : seat.username ? (
         <SecondaryButton
           className="mt-3 w-full"
           onClick={() => {

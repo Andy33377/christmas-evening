@@ -152,7 +152,10 @@ test("нажатие на занятый стул показывает, кто �
   await sql(`UPDATE "Seat" SET reserved=true, "reserveNote"='Семья Петровых' WHERE id='T05-S05'`);
   await openSeating(page, ME);
   await pickSeat(page, "T05-S05");
-  await expect(page.getByText("Стол 5 · Место 5 — зарезервировано: Семья Петровых")).toBeVisible();
+  const reserve = page.getByRole("region", { name: "Кто занял место" });
+  await expect(reserve).toContainText("Стол 5 · Место 5 · зарезервировано");
+  await expect(reserve).toContainText("Семья Петровых");
+  await page.screenshot({ path: "test-results/guest-reserve.png" });
   await pickSeat(page, "T05-S04");
   await expect(page.getByText("Стол 5 · Место 4 — уже зарезервировано")).toBeVisible();
 

@@ -96,7 +96,7 @@ describe("bookSeat", () => {
 });
 
 describe("public seat map", () => {
-  it("shows my seat after reload; names only with withNames and showNames, reserve notes with withNames, never Telegram IDs", async () => {
+  it("shows my seat after reload; names only with withNames and showNames, reserve notes always, never Telegram IDs", async () => {
     await bookSeat(person(1, "T01-S01"));
     await bookSeat({ ...person(2, "T01-S02"), firstName: "Секрет", lastName: "Секретов" });
     await reserveSeat(ADMIN_ID, "T01-S03", "Семья Тайных");
@@ -109,20 +109,18 @@ describe("public seat map", () => {
     expect(status("T01-S04")).toBe("free");
     expect(map.myBooking?.seatId).toBe("T01-S01");
     expect(map.counts).toEqual({ total: 156, free: 153, taken: 2, reserved: 1 });
-    expect(JSON.stringify(map)).not.toMatch(/Секрет|Тайных/);
+    expect(JSON.stringify(map)).not.toContain("Секрет");
+    expect(map.seats.find((s) => s.id === "T01-S03")?.reservedFor).toBe("Семья Тайных"); // подпись резерва видят все
 
     // организатор не включил показ имён — их не видит даже участник канала
     const guest = await getPublicSeatMap(1, { withNames: true });
     expect(JSON.stringify(guest)).not.toContain("Секретов");
-    // подпись резерва видят все гости
-    expect(guest.seats.find((s) => s.id === "T01-S03")).toEqual({ id: "T01-S03", status: "reserved", reservedFor: "Семья Тайных" });
     await prisma.eventSettings.update({ where: { id: 1 }, data: { showNames: true } });
 
     const named = await getPublicSeatMap(1, { withNames: true });
     expect(named.seats.find((s) => s.id === "T01-S02")?.name).toBe("Секрет Секретов");
     expect(named.seats.find((s) => s.id === "T01-S01")?.name).toBeUndefined(); // своё место — в myBooking
     expect(named.seats.find((s) => s.id === "T01-S03")).toEqual({ id: "T01-S03", status: "reserved", reservedFor: "Семья Тайных" });
-    expect(JSON.stringify(await getPublicSeatMap(1))).not.toContain("Тайных");
     expect(JSON.stringify(named)).not.toMatch(/"telegramId"|"2"/);
   });
 });

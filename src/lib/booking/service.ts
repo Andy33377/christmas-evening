@@ -144,8 +144,8 @@ export async function getPublicSeatMap(telegramId: number, { withNames = false }
       const { firstName, lastName, username } = s.booking!.user;
       return { id: s.id, status, name: `${firstName} ${lastName}`, ...(username && { username }) };
     }
-    // подпись резерва пишет сам организатор, поэтому её видят все гости и без показа имён
-    if (status === "reserved" && withNames && s.reserveNote) return { id: s.id, status, reservedFor: s.reserveNote };
+    // подпись резерва пишет сам организатор, поэтому её видят все, кому открыта схема
+    if (status === "reserved" && s.reserveNote) return { id: s.id, status, reservedFor: s.reserveNote };
     return { id: s.id, status };
   });
 
