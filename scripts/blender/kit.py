@@ -249,6 +249,24 @@ def bake_light(target):
     bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}, target=target)
 
 
+# Полный расчёт идёт часами. BAKE_CACHE=/папка — складывать туда готовое и после обрыва продолжать с того же места.
+# Папка годится только для той же самой сборки: поменялась модель — берите новую.
+CACHE = os.environ.get("BAKE_CACHE")
+
+
+def cached(name, make):
+    if not CACHE:
+        return make()
+    path = os.path.join(CACHE, f"{name}.npy")
+    if os.path.exists(path):
+        return np.load(path)
+    buf = make()
+    os.makedirs(CACHE, exist_ok=True)
+    np.save(path + ".part.npy", buf)
+    os.replace(path + ".part.npy", path)
+    return buf
+
+
 def bake_texture(o, size, light_only=False, rays=1.0):
     """rays — доля лучей: на крупной картинке соседних точек больше, шум убирает сглаживание."""
     scene.cycles.samples = max(8, int(SAMPLES * rays))
@@ -259,12 +277,17 @@ def bake_texture(o, size, light_only=False, rays=1.0):
         n.image = img
         m.node_tree.nodes.active = n
     select(o)
-    if light_only:
-        bake_light("IMAGE_TEXTURES")
-    else:
-        bpy.ops.object.bake(type="COMBINED", pass_filter={"EMIT", "DIRECT", "INDIRECT", "DIFFUSE", "TRANSMISSION"})
-    px = np.empty(size * size * 4, np.float32)
-    img.pixels.foreach_get(px)
+
+    def make():
+        if light_only:
+            bake_light("IMAGE_TEXTURES")
+        else:
+            bpy.ops.object.bake(type="COMBINED", pass_filter={"EMIT", "DIRECT", "INDIRECT", "DIFFUSE", "TRANSMISSION"})
+        px = np.empty(size * size * 4, np.float32)
+        img.pixels.foreach_get(px)
+        return px
+
+    px = cached(f"{o.name}_{size}", make)
     rgb = tonemap(denoise(px, size, light_only))
     srgb = np.where(rgb <= 0.0031308, rgb * 12.92, 1.055 * np.power(np.maximum(rgb, 1e-8), 1 / 2.4) - 0.055)
     out = bpy.data.images.new(o.name + "_bake", size, size, alpha=False)
@@ -313,13 +336,17 @@ def bake_vertices(o, light_only=False, passes=0):
     at = o.data.color_attributes["bake"]
     scene.cycles.samples = SAMPLES if QUICK else 256  # вершин мало, а шум на них заметнее
     select(o)
-    if light_only:
-        bake_light("VERTEX_COLORS")
-    else:
-        bpy.ops.object.bake(type="COMBINED", pass_filter={"EMIT", "DIRECT", "INDIRECT", "DIFFUSE", "TRANSMISSION"}, target="VERTEX_COLORS")
-    buf = np.empty(len(at.data) * 4, np.float32)
-    at.data.foreach_get("color", buf)
-    buf = buf.reshape(-1, 4)
+
+    def make():
+        if light_only:
+            bake_light("VERTEX_COLORS")
+        else:
+            bpy.ops.object.bake(type="COMBINED", pass_filter={"EMIT", "DIRECT", "INDIRECT", "DIFFUSE", "TRANSMISSION"}, target="VERTEX_COLORS")
+        buf = np.empty(len(at.data) * 4, np.float32)
+        at.data.foreach_get("color", buf)
+        return buf
+
+    buf = cached(f"{o.name}_v", make).reshape(-1, 4)
     if light_only:
         buf[:, :3] = np.maximum(buf[:, :3], np.array([0.3, 0.25, 0.19]))  # изнанка веток не проваливается в черноту
     else:
