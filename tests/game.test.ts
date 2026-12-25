@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
+import { ERRANDS } from "@/lib/game/errands";
 import { QUESTIONS } from "@/lib/game/questions";
-import { BADGES, BEFORE_FINAL, DAILY_XP, DAILIES, dailiesFor, DEEDS, EXTRA, levelCost, levelOf, MAX_LEVEL, nickFits, nickKey, SECRET, shuffled, STORY, TEAM, titleOf } from "@/lib/game/rules";
+import { BADGES, BEFORE_FINAL, DAILY_XP, DAILIES, dailiesFor, DEEDS, EXTRA, levelCost, levelOf, MAX_LEVEL, nickFits, nickKey, SECRET, shuffled, STORY, TEAM, titleOf, TRY_OUT } from "@/lib/game/rules";
 import { answerQuestion, finish, gameState, leaderboard, listPlayers, managePlayer, markHere, nextQuestion, playerCard, savePlayer, today, walker } from "@/lib/game/service";
 import { ADMIN_ID, resetDb } from "./helpers/db";
 
@@ -28,7 +29,7 @@ describe("правила", () => {
     expect(new Set([1, 3, 5, 8, 12, 17, 25, 40, 60, 100].map(titleOf)).size).toBe(10);
   });
   it("каждое дело есть ровно в одном задании", () => {
-    const parts = [...STORY, ...EXTRA, ...TEAM, ...SECRET].flatMap((q) => q.parts);
+    const parts = [...[...STORY, ...EXTRA, ...TEAM, ...SECRET, ...TRY_OUT].flatMap((q) => q.parts), ...ERRANDS.map((e) => e.id)];
     expect([...parts].sort()).toEqual(Object.keys(DEEDS).sort());
     expect(BEFORE_FINAL).not.toContain("final");
     expect(new Set(BADGES.map((b) => b.id)).size).toBe(BADGES.length);
@@ -101,6 +102,15 @@ describe("игрок", () => {
     for (const d of BEFORE_FINAL) await finish(1, d, NOW);
     expect(await finish(1, "final", NOW)).toMatchObject({ rewards: [{ key: "deed:final", xp: DEEDS.final }] });
     expect((await playerCard("анна", NOW))?.badges).toEqual(expect.arrayContaining(["story", "star", "music"]));
+  });
+  it("за регистрацию платят баллами: без них нельзя, платят один раз, опыт остаётся", async () => {
+    await join(1, "Анна");
+    expect(await finish(1, "register", NOW)).toEqual({ fault: "poor" });
+    for (const what of ["carols", "park", "guest"]) expect(await finish(1, what, NOW)).toHaveProperty("rewards");
+    const before = (await gameState(1, "", NOW)).player!.xp;
+    expect(await finish(1, "register", NOW)).toEqual({ rewards: [{ key: "deed:register", xp: DEEDS.register }] });
+    expect(await finish(1, "register", NOW)).toEqual({ rewards: [] });
+    expect((await gameState(1, "", NOW)).player!.xp).toBe(before + DEEDS.register);
   });
   it("задание дня засчитывается только в свой день и отдельно от самого дела", async () => {
     await join(1, "Анна");

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type RefObject } from "react";
 import Image from "next/image";
+import { Car, Hand, MessageCircleHeart } from "lucide-react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HALL, SEATS, TABLES } from "@/lib/hall-layout";
@@ -16,6 +17,7 @@ import { loadVenue, type Tiles } from "./venue-model";
 import { joinHall, type Online } from "@/lib/online/client";
 import { createOthers, shakePoints } from "./others";
 import type { Janitor } from "./janitor";
+import { createErrands, type ErrandScene, type ErrandView, type Offer } from "./errand-scene";
 import { createWatch, type Watch } from "./watch";
 import { WatchScreen } from "./watch-screen";
 import { createHeading, under } from "./gait";
@@ -27,7 +29,9 @@ import { loadExtra, loadPart } from "./venue-rooms";
 import { loadAvatar, loadGuests, type Avatar } from "./people";
 import { TitheSheet } from "./tithe-sheet";
 import { ChatFeed, ChatPanel, type ChatLine } from "./walk-chat";
-import { PHRASES, SALAM } from "@/lib/online/protocol";
+import { DRIVER, PHRASES, SALAM } from "@/lib/online/protocol";
+import { GATE } from "@/lib/car";
+import type { Deed } from "@/lib/game/rules";
 import { censor } from "../../server/online/censor.mjs";
 import { ActionWheel, Ask, type ActionId } from "./walk-actions";
 import { ANSWER_MS, dealMs, passMs, type Deal } from "@/lib/online/deal";
@@ -42,6 +46,7 @@ import { PlayerWindow } from "./game/player-card";
 import { nextStep, NO_GAME, type Game } from "./game/use-game";
 import type { Present } from "./game/people-window";
 import { Objective, RaceBar, usePlay } from "./game/use-play";
+import { ErrandStrip } from "./game/errand-strip";
 import { HINT_MS, stillInput, WalkPad, type ChairAct, type DoorAct, type LampState, type WalkInput } from "./walk-pad";
 import { haptic } from "@/lib/telegram/webapp-client";
 
@@ -70,6 +75,8 @@ type Props = {
   raceKey?: number;
   /** то же командой */
   rushKey?: number;
+  /** поручение, которое человек взял в списке; key растёт с каждым нажатием */
+  errand?: { id: Deed; key: number } | null;
   ownEyes?: boolean;
   /** сколько людей сейчас гуляет вместе со мной; null — человек один или связи нет */
   onCompany?: (people: Present[] | null) => void;
@@ -104,7 +111,7 @@ const ARM = 0.48;
 /** С какого расстояния створку можно открыть нажатием на неё, м */
 const DOOR_TAP = 2.4;
 
-type Api = { focusTable: (n: number, seatId?: string) => void; stageView: (id: string) => void; cover: () => void; ready: (h: Hero) => Promise<void>; walk: () => void; join: (h: Hero) => void; wear: (mask: number) => void; renew: () => void; /** общая вещь на сервере прогулки; false — связи нет или в зале больше никого */ flag: (key: number, value: number) => boolean; leaveStageView: () => void; reset: () => void; invalidate: () => void; hall: ReturnType<typeof createHallScene> };
+type Api = { focusTable: (n: number, seatId?: string) => void; stageView: (id: string) => void; cover: () => void; ready: (h: Hero) => Promise<void>; walk: () => void; join: (h: Hero) => void; wear: (mask: number) => void; renew: () => void; /** взять поручение; null — отложить */ errand: (id: Deed | null) => void; /** общая вещь на сервере прогулки; false — связи нет или в зале больше никого */ flag: (key: number, value: number) => boolean; leaveStageView: () => void; reset: () => void; invalidate: () => void; hall: ReturnType<typeof createHallScene> };
 
 const TAP_PX = 8;
 /** Дальше этого расстояния стулья мелкие: нажатие сначала приближает стол */
@@ -118,6 +125,10 @@ const FLIGHT_MS = 3000;
 /** Кадр не может продвинуть анимацию дальше: подвисание замедляет её, но не проматывает */
 const MAX_STEP = 50;
 
+/** Рождественская звезда на небе (venue-yard.ts): куда смотреть, чтобы её увидеть */
+const STAR = new THREE.Vector3(0.42, 0.52, 0.74).normalize();
+const JOB_ICONS = { touch: Hand, talk: MessageCircleHeart, drive: Car } as const;
+
 const introSeen = () => {
   try {
     return !!localStorage.getItem(INTRO_KEY);
@@ -126,7 +137,7 @@ const introSeen = () => {
   }
 };
 
-export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, viewSeatId, lobby = false, onPrepared, walking = false, hero = null, nick, game = NO_GAME, raceKey = 0, rushKey = 0, ownEyes = false, onCompany, resetKey, active, onFail, forced, intro: withIntro = false }: Props) {
+export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, viewSeatId, lobby = false, onPrepared, walking = false, hero = null, nick, game = NO_GAME, raceKey = 0, rushKey = 0, errand = null, ownEyes = false, onCompany, resetKey, active, onFail, forced, intro: withIntro = false }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const api = useRef<Api | null>(null);
   const [phase, setPhase] = useState<"loading" | "intro" | "ready">("loading");
@@ -159,6 +170,11 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
   /** вещь, до которой можно дотянуться, и игрок, чью карточку открыли */
   const [thing, setThing] = useState<ThingId | null>(null);
   const [met, setMet] = useState<string | null>(null);
+  /** поручение, которое сейчас выполняют, что можно сделать рядом и за рулём ли человек */
+  const [task, setTask] = useState<ErrandView | null>(null);
+  const [job, setJob] = useState<{ kind: Offer["kind"]; label: string } | null>(null);
+  const [driving, setDriving] = useState(false);
+  const compass = useRef<HTMLSpanElement>(null);
   const [draw] = useState(() => () => api.current?.invalidate());
   const [things] = useState(() => () => api.current?.hall.things);
   const quest = usePlay({ game, hall: things, draw, note: setToast, flag: (key, value) => api.current?.flag(key, value) ?? false });
@@ -180,7 +196,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
   }, [ask]);
   const lineId = useRef(0);
   const hear = (name: string, text: string, mine = false) => setLines((all) => [...all.slice(-49), { id: ++lineId.current, name, text, mine }]);
-  const now = { onSeatTap, onFail, forced, active, withIntro, ownEyes, statuses, onCompany, hear, tithe: () => setOpened("tithe"), quest, meet: setMet, gave: shop.change, claim: shop.claim };
+  const now = { game, onSeatTap, onFail, forced, active, withIntro, ownEyes, statuses, onCompany, hear, tithe: () => setOpened("tithe"), quest, meet: setMet, gave: shop.change, claim: shop.claim };
   const cb = useRef(now);
   useEffect(() => {
     cb.current = now;
@@ -318,7 +334,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       hall.setInside(inside);
       const alive = hall.tick(reduced ? 0 : (now / 1000) % 3600) && inside && !reduced;
       if (glide(step)) more = true;
-      if (hall.stepRooms(reduced ? 1e6 : step)) more = true;
+      if (hall.stepRooms(reduced ? 1e6 : step, walker ? errands.road() : undefined)) more = true;
       if (knocks.length) hear();
       const here = walker && { x: walker.at.x, y: walker.feet + 1, z: walker.at.z };
       if (walker && watchRef.current === null && watch?.monitor(renderer, camera.position, now) && !reduced) tickLater();
@@ -329,6 +345,15 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       if (walker && !shot && hall.shine(renderer, aside.copy(camera.position), step || 16)) more = true;
       if (walker && shared.step(online, now, reduced ? 1e6 : step || 16)) more = true;
       if (online && others.step(online, now, view, walker && { ...walker.at, feet: walker.feet, free: !walker.chair && !walker.air && !walker.hug })) more = true;
+      if (walker) {
+        errands.follow(others.drivers);
+        if (errands.step(errandsAt ? (now - errandsAt) / 1000 : 0, now, { ...walker.at, yaw: walker.yaw, feet: walker.feet }, view, !reduced)) {
+          if (reduced) tickLater(250);
+          else more = true;
+        }
+        errandsAt = now;
+        point();
+      }
       if (walker && locals.length) {
         if (stepLocals(now, view) && !reduced) more = true;
         if (!more) tickLater(reduced ? 1000 : 250);
@@ -362,6 +387,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
     /** дядя Коля и брат Анатолий; пока их не видно, кадры не рисуются подряд — они идут дальше по редким */
     const locals: Janitor[] = [];
     let localsAt = 0;
+    let errandsAt = 0;
     let localsAsked = false;
     let rare: ReturnType<typeof setTimeout> | undefined;
     const stepLocals = (now: number, view: THREE.PerspectiveCamera): boolean => {
@@ -450,6 +476,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
           await prepare(m.root, true);
           if (disposed) return;
           hall.usePart(m);
+          if (part === "yard") errands.useCars(m.cars[1]);
           unlock(part);
           invalidate();
           await new Promise((r) => setTimeout(r, covered ? 0 : 250));
@@ -502,6 +529,49 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
     let online: Online | null = null;
     const others = createOthers(hall, prepare, () => invalidate(), (id) => startMeet(id, true));
     const cheer = createCheer(hall.scene);
+    /** поручения: вещи, прохожие, стол регистрации и машины */
+    const errands: ErrandScene = createErrands({
+      hall,
+      prepare,
+      local: (id) => locals[id === "k" ? 0 : 1],
+      note: setToast,
+      done: () => cb.current.game.done,
+      points: () => cb.current.game.points,
+      finish: (what) => cb.current.quest.did(what),
+      onView: setTask,
+      invalidate: () => invalidate(),
+    });
+    let jobKey = "";
+    const offerJob = (next: Offer | null) => {
+      const key = next ? next.kind + next.label : "";
+      if (key !== jobKey) setJob((jobKey = key) && next ? { kind: next.kind, label: next.label } : null);
+    };
+    /** стрелка и метры до цели пишутся прямо в страницу: React ради них не пересчитывается */
+    const point = () => {
+      const el = compass.current;
+      const to = el && walker && errands.pointer({ ...walker.at, yaw: walker.yaw, feet: walker.feet });
+      if (!el) return;
+      el.style.visibility = to ? "" : "hidden";
+      if (!to) return;
+      el.style.setProperty("--turn", `${-to.turn}rad`);
+      el.dataset.level = String(to.level);
+      const far = `${to.level > 0 ? "выше, " : to.level < 0 ? "ниже, " : ""}${Math.max(1, Math.round(to.far))} м`;
+      if (el.lastChild!.textContent !== far) el.lastChild!.textContent = far;
+    };
+    /** в каких частях церкви человек уже был */
+    const seenParts = new Set<Part>();
+    /** Прогулка сама замечает, что человек попробовал */
+    const notice = (w: NonNullable<typeof walker>) => {
+      const { tried } = cb.current.quest;
+      const part = partAt(w.at, w.feet);
+      if (part && !seenParts.has(part)) {
+        seenParts.add(part);
+        if ((["ground", "annex", "cellar", "classes", "yard"] as const).every((x) => seenParts.has(x))) tried("tour");
+      }
+      if (w.chair?.k === 1 && w.chair.seat.id.startsWith("seat:") && part === "yard") tried("bench");
+      if (w.pray.kneel === 1) tried("knees");
+      if (part === "yard" && w.at.z < -16 && heading.dot(STAR) > 0.93) tried("sky");
+    };
     /** одна церковь на всех: двери, стулья, свет, слайды, дядя Коля */
     const shared = createShared({
       things: hall.things,
@@ -547,6 +617,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       const [gap, side] = shake ? [SHAKE_GAP, 0] : [HUG_GAP, HUG_SIDE];
       // к дяде Коле подходит человек, а с другим человеком шагают навстречу оба
       const [cx, cz, half] = typeof other === "number" ? [(w.at.x + them.x) / 2, (w.at.z + them.z) / 2, gap / 2] : [them.x, them.z, gap];
+      cb.current.quest.tried(typeof other === "number" ? "meet" : other === locals[1] ? "salamj" : null);
       w.hug = { with: other, shake, clapped: false, yaw, x: cx + ux * half - Math.cos(yaw) * side, z: cz + uz * half + Math.sin(yaw) * side, at: performance.now() };
       w.pray.on = false;
       invalidate();
@@ -693,6 +764,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         const open = !slam && !doorOpen(key);
         setDoor(key, open, slam);
         if (open) play("creak");
+        if (open && key === GATE.key) cb.current.quest.tried("gate");
         haptic("tap");
         if (w && !free(w.at, w.feet)) w.slip = escape(w.at, w.feet);
       }, true); // с места не сходит: ручка открытой двери — в соседней комнате, за ней человек ушёл бы сам
@@ -740,8 +812,65 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
     let kept: LampState = null;
     const steadyNow = (w: NonNullable<typeof walker>) => !w.chair && !w.air && !w.hug;
     const near = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+    /** За рулём: джойстик — газ и руль, камера едет за машиной */
+    const stepDrive = (dt: number): boolean => {
+      const w = walker!;
+      const inp = walkInput.current;
+      const car = errands.car()!;
+      const was = car.yaw;
+      const hit = errands.drive(dt, inp.ahead, inp.side, others.people());
+      if (hit > 1) {
+        play("slam", 4);
+        haptic("heavy");
+        if (!reduced) w.quake = Math.min(1, hit / 5);
+      }
+      if (inp.jump && errands.honk()) cb.current.quest.tried("gate");
+      if (inp.say !== null) online?.say(inp.say);
+      const turned = inp.lookX !== 0 || inp.lookY !== 0;
+      Object.assign(w, turn(w, inp.lookX, inp.lookY, 0.5));
+      w.yaw += car.yaw - was;
+      // не крутят головой — камера сама встаёт за машину; назад — смотрит назад
+      if (!turned && Math.abs(car.v) > 0.3) w.yaw += near(w.yaw, car.yaw) * (1 - Math.exp(-dt * 1.6));
+      w.pitch = clamp(turned ? w.pitch : damp(w.pitch, -0.2, 1.5, dt), -0.9, 0.15);
+      w.zoom = clamp(w.zoom * inp.zoom, 1.1, 3.6);
+      Object.assign(w, { at: { x: car.x, z: car.z }, feet: car.y, body: car.yaw, pace: 0, up: 0, air: false, chair: null, press: null, hug: null, slip: null, low: 0 });
+      w.pray.on = false;
+      Object.assign(w.pray, { k: 0, kneel: 0 });
+      const exit = inp.act || inp.use || inp.door;
+      Object.assign(inp, { lookX: 0, lookY: 0, zoom: 1, act: false, jump: false, pray: false, kneel: false, hug: false, yes: null, gift: null, reply: null, lamp: null, door: false, slam: false, take: false, tap: null, say: null, gave: false, use: false });
+      if (exit) {
+        const spot = Math.abs(car.v) > 1.5 ? null : errands.leave();
+        if (spot) {
+          Object.assign(w, { at: spot, feet: floorAt(spot, car.y), yaw: car.yaw, pitch: -0.08 });
+          setDriving(false);
+          return true;
+        }
+        setToast(Math.abs(car.v) > 1.5 ? "Сначала остановитесь" : "Здесь двери не открыть. Отъедьте немного");
+      }
+      const cosP = Math.cos(w.pitch);
+      heading.set(-Math.sin(w.yaw) * cosP, Math.sin(w.pitch), -Math.cos(w.yaw) * cosP);
+      const want = 2.6 + w.zoom;
+      const reach = Math.min(want, Math.max(2.4, clearance(w.at, Math.sin(w.yaw), Math.cos(w.yaw), want, w.feet)));
+      w.boom = damp(w.boom, reach, reach < w.boom ? 14 : 4, dt);
+      w.quake = w.quake < 0.02 ? 0 : damp(w.quake, 0, 7, dt);
+      camera.position.set(car.x, car.y + 1.55 + Math.sin(performance.now() * 0.09) * w.quake * 0.05, car.z).addScaledVector(heading, -w.boom);
+      camera.position.y = Math.max(camera.position.y, floorAt(camera.position, w.feet + 0.6) + 0.4);
+      controls.target.copy(camera.position).add(heading);
+      camera.lookAt(controls.target);
+      if (camera.fov !== w.fov) {
+        camera.fov = Math.abs(camera.fov - w.fov) < 0.05 ? w.fov : damp(camera.fov, w.fov, 7, dt);
+        camera.updateProjectionMatrix();
+      }
+      hall.hideAvatar();
+      for (const clear of [offer, offerLights, offerDoor, offerThing, offerJob]) clear(null);
+      offerTithe(false);
+      offerDesk(false);
+      online?.send({ x: car.x, z: car.z, feet: car.y, yaw: car.yaw, sit: 1, low: 0, pray: 0, hold: 0, kneel: 0, air: false, seat: DRIVER + errands.carIndex()!, out: 0 });
+      return Math.abs(car.v) > 0 || Math.abs(inp.ahead) > 0.05 || turned || w.quake > 0 || Math.abs(near(w.yaw, car.yaw)) > 0.01 || Math.abs(w.boom - reach) > 0.01 || camera.fov !== w.fov;
+    };
     const stepWalk = (dt: number) => {
       const w = walker!;
+      if (errands.car()) return stepDrive(dt);
       const inp = walkInput.current;
       // обнимаются — камера отходит в сторону и показывает обоих
       const hugging = w.hug;
@@ -779,7 +908,8 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         online?.say(say);
         if (say !== SALAM || !greet()) waved = performance.now();
       }
-      if (inp.take && steadyNow(w)) {
+      if (inp.take && errands.carries()) setToast("Руки заняты: сначала отнесите вещь");
+      else if (inp.take && steadyNow(w)) {
         if (heldChair()) {
           if (dropChair(w.at, w.body, w.feet)) {
             play("chair", 2);
@@ -832,10 +962,21 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       // вещи лежат в зале и у сцены, под ними другой этаж
       const upstairs = w.feet > -0.6;
       const ahead = upstairs && !w.chair && !w.air && !w.hug && !load ? thingAhead(list.things, w.at, w.yaw, quest.here) : null;
+      // поручение важнее остальных вещей рядом
+      const errand = idle ? errands.offer({ ...w.at, yaw: w.yaw, feet: w.feet }) : null;
+      offerJob(errand);
       offerThing(ahead?.id ?? null);
-      const point = ahead && new THREE.Vector3(ahead.x, ahead.y, ahead.z);
+      const point = ahead && !errand && new THREE.Vector3(ahead.x, ahead.y, ahead.z);
       if (tap && !reachable && !boxAhead) aimAt(tap);
-      if (point && (inp.use || (tap && !reachable && ray.ray.distanceToPoint(point) < 0.5))) reachFor(point, () => cb.current.quest.use(ahead.id), true);
+      const wants = inp.use || (tap && !reachable && errand && ray.ray.distanceToPoint(errand.at) < 0.5);
+      if (errand && wants) {
+        if (errand.kind === "touch") reachFor(errand.at, errand.run, true);
+        else errand.run();
+        if (errands.car()) {
+          setDriving(true);
+          w.yaw = errands.car()!.yaw;
+        }
+      } else if (point && (inp.use || (tap && !reachable && ray.ray.distanceToPoint(point) < 0.5))) reachFor(point, () => cb.current.quest.use(ahead.id), true);
       else if (tap && !reachable && !boxAhead) {
         const who = others.at(ray.ray, MEET_M);
         if (who !== null) cb.current.meet(online?.others.get(who)?.name ?? "");
@@ -851,6 +992,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       else if (act && steady && seatNear?.tip) {
         // упавший стул сначала поднимают
         putChair(seatNear.loose!, { tip: 0 });
+        cb.current.quest.tried("lift");
         if (!free(w.at, w.feet)) w.slip = escape(w.at, w.feet);
       } else if (act && steady) {
         if (seatNear) w.chair = { seat: seatNear, k: 0, leaving: false, last: w.at, free: false };
@@ -1101,7 +1243,10 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         const off = Math.hypot(load.x - here.x, load.z - here.z) - load.d / 2;
         for (const s of ["L", "R"] as const) carried[s].set((s === "L" ? -1 : 1) * (load.w / 2 - 0.03), 0.66 + LIFT, -Math.max(0.2, off));
       }
-      avatar?.pose(w.way, w.pace, reduced ? 0 : performance.now() / 1000, { sit, low: crouched * (1 - air), air, hold, grasp: load ? carried : undefined, shake: points ? { ...clasp, ...points, k: clasp.k * points.near, pat: clasp.pat * points.near } : undefined, pray: prayer, wave, press, reach: spot, kneel, hug, dir: headed(here.x, here.z, w.body), ground: level && w.feet === floor ? undefined : under(floorAt, here, w.body, w.feet), ...(gift && { ...gift, kneel }) });
+      // вещь из поручения: в руках, пока человек стоит, идёт или приседает
+      const held = load ? null : errands.carry(here, w.feet - crouched * 0.3, w.body, !!w.chair || !!w.hug || prayer > 0.05 || !!w.press);
+      notice(w);
+      avatar?.pose(w.way, w.pace, reduced ? 0 : performance.now() / 1000, { sit, low: crouched * (1 - air), air, hold, grasp: load ? carried : (held ?? undefined), shake: points ? { ...clasp, ...points, k: clasp.k * points.near, pat: clasp.pat * points.near } : undefined, pray: prayer, wave, press, reach: spot, kneel, hug, dir: headed(here.x, here.z, w.body), ground: level && w.feet === floor ? undefined : under(floorAt, here, w.body, w.feet), ...(gift && { ...gift, kneel }) });
       if (online?.others.size && performance.now() - togetherAt > 500) {
         togetherAt = performance.now();
         cb.current.quest.together({ x: here.x, z: here.z, feet: w.feet, pray: prayer, seat: w.chair && !w.chair.leaving ? placeNumber(w.chair.seat.id) : -1 }, others.people());
@@ -1350,6 +1495,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         invalidate();
       },
       renew: () => online?.renew(),
+      errand: (id) => (id ? errands.start(id) : errands.stop()),
       flag(key, value) {
         if (!online?.shared || !online.others.size) return false;
         online.flag(key, value);
@@ -1389,6 +1535,8 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         void summon();
         watch ??= createWatch(hall);
         ready.forEach(openPart);
+        errands.enter();
+        errandsAt = 0;
         pinChairs((id) => !vacant(id) || walker?.chair?.seat.id === id);
         before ??= pose();
         moved = true;
@@ -1441,6 +1589,11 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         hall.switches.reset(); // места выбирают при полном свете
         roomLights.reset();
         shared.clear();
+        errands.reset();
+        errandsAt = 0;
+        seenParts.clear();
+        offerJob(null);
+        setDriving(false);
         resetWalk(); // стулья и двери снова на местах
         hall.stepRooms(1e6);
         online?.leave();
@@ -1535,6 +1688,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       window.removeEventListener("keydown", waken, true);
       locals.forEach((who) => who.dispose());
       cheer.dispose();
+      errands.dispose();
       watch?.dispose();
       clearTimeout(rare);
       clearTimeout(leading);
@@ -1614,6 +1768,10 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
     if (resetKey) api.current?.reset();
   }, [resetKey]);
 
+  useEffect(() => {
+    if (errand) api.current?.errand(errand.id);
+  }, [errand]);
+
   const step = nextStep(game);
   const [firstStep, setFirstStep] = useState<string | undefined>();
   if (walking ? !firstStep && step : firstStep) setFirstStep(walking ? step!.id : undefined);
@@ -1624,6 +1782,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
   };
   const showCamera = (i: number | null) => {
     setWatching((watchRef.current = i));
+    if (i !== null) quest.tried("cams");
     api.current?.invalidate();
   };
   /** выбрано в круге действий */
@@ -1666,7 +1825,8 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
           onChat={(open) => setOpened(open ? "chat" : null)}
           tithe={atBox}
           onTithe={() => setOpened("tithe")}
-          thing={thing && { label: quest.label(thing), Icon: quest.icon(thing) }}
+          driving={driving}
+          thing={job ? { label: job.label, Icon: JOB_ICONS[job.kind] } : thing && { label: quest.label(thing), Icon: quest.icon(thing) }}
           racing={!!quest.race}
           news={game.news.length > 0}
           busy={opened !== null || quest.open || met !== null}
@@ -1711,7 +1871,8 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       {walking && quest.window}
       {walking && met !== null && <PlayerWindow nick={met} onClose={() => setMet(null)} />}
       {walking && quest.race && <RaceBar race={quest.race} onOver={quest.raceOver} />}
-      {walking && step && watching === null && !opened && !quest.open && !quest.race && !lights && !game.news.length && chairAct !== "stand" && <Objective key={step.id} title={step.title} hint={step.hint} first={step.id === firstStep ? HINT_MS + 400 : 4200} />}
+      {walking && task && watching === null && !opened && !quest.open && !quest.race && !lights && !game.news.length && <ErrandStrip key={task.id} view={task} compass={compass} onStop={() => api.current?.errand(null)} />}
+      {walking && step && !task && !driving && watching === null && !opened && !quest.open && !quest.race && !lights && !game.news.length && chairAct !== "stand" && <Objective key={step.id} title={step.title} hint={step.hint} first={step.id === firstStep ? HINT_MS + 400 : 4200} />}
       {church && phase !== "ready" && (
         <button type="button" aria-label="Пропустить вступление" onClick={() => skip.current()} className={`fixed inset-0 z-40 overflow-hidden bg-night ${phase === "intro" ? "church-out" : ""}`}>
           <Image src="/winter.webp" alt="" width={1620} height={2008} priority unoptimized className="church-in absolute inset-0 h-full w-full object-cover object-[42%_50%]" />

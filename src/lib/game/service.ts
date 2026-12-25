@@ -5,7 +5,7 @@ import { EVENT_TIMEZONE } from "@/lib/time";
 import { HEROES, heroesFor, type Hero } from "@/lib/heroes";
 import { censor } from "../../../server/online/censor.mjs";
 import { QUESTIONS, type Question } from "./questions";
-import { BADGES, BEFORE_FINAL, cleanNick, DAILY_QUIZ, DAILY_XP, dailiesFor, DEEDS, isDaily, isDeed, levelOf, nickFits, nickKey, QUIZ_XP, shuffled, titleOf, visitXp } from "./rules";
+import { BADGES, BEFORE_FINAL, cleanNick, DAILY_QUIZ, DAILY_XP, dailiesFor, DEEDS, isDaily, isDeed, levelOf, nickFits, nickKey, pointsOf, PRICES, QUIZ_XP, shuffled, titleOf, visitXp } from "./rules";
 
 /**
  * Игра в зале. Телефон сообщает, что человек сделал, а опыт начисляет сервер: по одному разу за ключ. Ответы викторины
@@ -36,7 +36,7 @@ export type GameState = {
   quizToday: number;
   streak: number;
 };
-export type Fault = "blocked" | "no_player" | "nick_bad" | "nick_taken" | "unknown" | "too_early" | "done" | "not_member" | "membership_unavailable";
+export type Fault = "blocked" | "no_player" | "nick_bad" | "nick_taken" | "unknown" | "too_early" | "poor" | "done" | "not_member" | "membership_unavailable";
 
 /** Дней подряд с входом, считая день day */
 function streakOf(keys: ReadonlySet<string>, day: string): number {
@@ -136,6 +136,12 @@ export async function finish(id: number, what: string, now = new Date()): Promis
     if (what === "final") {
       const have = await prisma.playerAward.count({ where: { telegramId: BigInt(id), key: { in: BEFORE_FINAL.map((d) => `deed:${d}`) } } });
       if (have < BEFORE_FINAL.length) return { fault: "too_early" };
+    }
+    const price = PRICES[what];
+    if (price) {
+      const row = await prisma.player.findUniqueOrThrow({ where: { telegramId: BigInt(id) }, select: { xp: true, awards: { where: { key: { startsWith: "deed:" } }, select: { key: true } } } });
+      const done = new Set(row.awards.map((a) => a.key.slice(5)));
+      if (!done.has(what) && pointsOf(row.xp, done) < price) return { fault: "poor" };
     }
     awards.push({ key: `deed:${what}`, xp: DEEDS[what] });
   }

@@ -46,6 +46,13 @@ export const DEEDS = {
   tpray: 40,
   ttable: 40,
   tbells: 60,
+  // на улице
+  guest: 90, park: 80, trip: 50, taxi: 60, snow: 40, sand: 30, snowman: 40, birds: 25, sled: 25, lanterns: 35, poster: 30, flyers: 35, tea: 30, cleancar: 35, carols: 45,
+  parcel: 35, wood: 35, water: 35, wallet: 30, bags: 35, trash: 40,
+  sky: 15, bench: 10, gate: 10,
+  // в церкви
+  register: 10, tolya: 50, thanks: 20, candles: 30, songs: 30, toys: 25, jar: 40, coat: 20, mics: 20, teak: 30, pie: 30,
+  salamj: 15, cams: 15, knees: 15, lift: 10, tour: 60, meet: 30,
 } as const;
 export type Deed = keyof typeof DEEDS;
 export const isDeed = (id: string): id is Deed => Object.hasOwn(DEEDS, id);
@@ -81,6 +88,24 @@ export const SECRET: readonly Quest[] = [
   { id: "mirror", title: "Кто это там?", hint: "Вы нашли зеркало", parts: ["mirror"] },
   { id: "dark", title: "При свечах", hint: "Вы погасили весь верхний свет", parts: ["dark"] },
 ];
+/** Засчитываются сами, когда человек пробует, что умеет прогулка. Поручения по шагам — в errands.ts */
+export const TRY_OUT: readonly Quest[] = [
+  { id: "gate", title: "Откройте ворота", hint: "Выход со двора на улицу", parts: ["gate"] },
+  { id: "bench", title: "Посидите на лавочке", hint: "Лавочки во дворе и на остановке", parts: ["bench"] },
+  { id: "sky", title: "Найдите звезду на небе", hint: "Самая яркая, над церковью. Смотрите с улицы", parts: ["sky"] },
+  { id: "salamj", title: "Поздоровайтесь с братом Анатолием", hint: "Подойдите и выберите «Салам» в круге действий", parts: ["salamj"] },
+  { id: "meet", title: "Познакомьтесь с кем-нибудь", hint: "Пожмите руку или обнимите другого гостя прогулки", parts: ["meet"] },
+  { id: "knees", title: "Помолитесь на коленях", hint: "Круг действий, «На коленях»", parts: ["knees"] },
+  { id: "lift", title: "Поднимите упавший стул", hint: "Если всё стоит ровно, стул можно уронить с разбега", parts: ["lift"] },
+  { id: "cams", title: "Проверьте камеры", hint: "Сядьте за компьютер в братской, за сценой", parts: ["cams"] },
+  { id: "tour", title: "Обойдите всю церковь", hint: "Столовая, братская, нижний этаж, классы и двор за одну прогулку", parts: ["tour"] },
+];
+
+/** Что стоит баллов. Балл — это единица опыта; уровень и рейтинг от трат не падают */
+export const PRICES: Partial<Record<Deed, number>> = { register: 100, guest: 30 };
+/** Сколько баллов ещё можно потратить */
+export const pointsOf = (xp: number, done: ReadonlySet<string>) => xp - Object.entries(PRICES).reduce((s, [d, price]) => s + (done.has(d) ? price : 0), 0);
+
 /** Без чего последний шаг не засчитывается */
 export const BEFORE_FINAL: readonly Deed[] = STORY.filter((q) => q.id !== "final").flatMap((q) => q.parts);
 
@@ -123,6 +148,8 @@ export const BADGES: readonly { id: string; title: string; about: string; got: (
   { id: "quick", title: "Быстрые ноги", about: "Собрать бубенцы за минуту", got: (t) => t.done.has("race") },
   { id: "secrets", title: "Следопыт", about: "Найти все секреты", got: (t) => SECRET.every((q) => t.done.has(q.id)) },
   { id: "team", title: "Одна команда", about: "Сделать все задания вместе", got: (t) => TEAM.every((q) => t.done.has(q.id)) },
+  { id: "guest", title: "Гость вечера", about: "Зарегистрироваться за баллы", got: (t) => t.done.has("register") },
+  { id: "driver", title: "Водитель", about: "Припарковать машину, прокатиться и подвезти соседку", got: (t) => ["park", "trip", "taxi"].every((d) => t.done.has(d)) },
   { id: "quiz10", title: "Знаток", about: "10 верных ответов", got: (t) => t.quiz >= 10 },
   { id: "quiz40", title: "Книжник", about: "40 верных ответов", got: (t) => t.quiz >= 40 },
   { id: "streak3", title: "Верный гость", about: "Заходить три дня подряд", got: (t) => t.streak >= 3 },

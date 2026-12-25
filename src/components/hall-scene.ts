@@ -6,7 +6,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { HALL, PILLARS, ROOMS, SEATS, SIZES, STAGE, TABLES } from "@/lib/hall-layout";
 import { chairYaw, NURSERY, toWorld, VENUE, settingPose } from "@/lib/venue";
 import { LINKS, PLACES, type Part } from "@/lib/rooms";
-import { doorOpen, inSight, knocks, looseChair, LOOSE, shifted, type Loose } from "@/lib/walk";
+import { doorOpen, inSight, knocks, looseChair, LOOSE, shifted, type Car, type Loose } from "@/lib/walk";
 import { createLevel, Field, type Level } from "./field";
 import type { Avatar, Guest } from "./people";
 import type { SeatVisual } from "./seat-map";
@@ -395,7 +395,11 @@ export type HallScene = {
   /** фактуры, общие для помещений: ими отделаны и картины в зале */
   useExtra: (x: Extra) => Dressing | null;
   /** подвинуть двери, стулья и свет комнат; true — ещё меняются */
-  stepRooms: (ms: number) => boolean;
+  stepRooms: (ms: number, /** машины и люди на дороге: их пропускают */ road?: readonly { x: number; z: number }[]) => boolean;
+  /** машины, которые едут мимо по улице */
+  traffic: () => Car[];
+  /** человек сел в машину: его самого не видно */
+  hideAvatar: () => void;
   /** створки дверей под нажатие */
   leaves: () => Fittings["hits"];
   /** экран компьютера в братской */
@@ -728,10 +732,15 @@ export function createHallScene(): HallScene {
           if (corridor) corridor.mirror.visible = !!mirror;
         };
       }),
-    stepRooms(ms) {
+    traffic: () => (parts.get("yard")?.root.visible ? (street?.cars() ?? []) : []),
+    hideAvatar() {
+      shade.visible = false;
+      if (avatar) avatar.root.visible = false;
+    },
+    stepRooms(ms, road = []) {
       let moving = roomLights.step(ms);
       if (moving) gloss.refresh();
-      if (parts.get("yard")?.root.visible) street?.step(ms, [afoot]);
+      if (parts.get("yard")?.root.visible) street?.step(ms, [afoot, ...road]);
       swinging = false;
       for (const { fit } of parts.values()) if (fit.step(ms, shifted)) moving = swinging = true;
       // стулья зала рисуются все вместе с остальными, поэтому двигаются отдельно
