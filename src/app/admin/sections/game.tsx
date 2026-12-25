@@ -18,6 +18,7 @@ export function GameSection() {
   if (!data) return <Loading offline={offline} />;
 
   const shown = data.filter((p) => plain(`${p.nick} ${p.name ?? ""} ${p.username ?? ""}`).includes(plain(query.trim())));
+  const here = data.filter((p) => p.here);
   const open = data.find((p) => p.id === openId);
   const act = async (body: object, ok: string) => {
     await run(() => api(`players/${openId}`, "POST", body), ok);
@@ -28,11 +29,27 @@ export function GameSection() {
     <>
       <Stats
         items={[
+          { label: "Сейчас в зале", value: here.length },
           { label: "Игроков", value: data.length },
-          { label: "Опыт на всех", value: data.reduce((n, p) => n + p.xp, 0) },
           { label: "Закрыт вход", value: data.filter((p) => p.blocked).length },
         ]}
       />
+      <Card title="Сейчас в зале" hint="Обновляется само. Кто закрыл приложение, пропадает из списка через две-три минуты.">
+        {!here.length && <Empty>Сейчас в зале никого нет.</Empty>}
+        <ul aria-label="Сейчас в зале" className="divide-y divide-line">
+          {here.map((p) => (
+            <li key={p.id}>
+              <button type="button" aria-haspopup="dialog" onClick={() => setOpenId(p.id)} className="flex min-h-12 w-full items-center gap-3 py-2 text-left">
+                <span className="mr-auto min-w-0">
+                  <span className="block truncate text-[16px] font-medium">{p.nick}</span>
+                  <span className="block truncate text-[13px] text-soft">{who(p)}</span>
+                </span>
+                <ChevronRight size={17} aria-hidden className="shrink-0 text-muted" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </Card>
       <Card title="Игроки" hint="Человек появляется здесь, когда впервые входит в зал через меню.">
         <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Поиск: ник, имя, username" aria-label="Поиск игроков" />
         {!shown.length && <Empty>{data.length ? "Никого не нашли" : "Пока никто не заходил."}</Empty>}

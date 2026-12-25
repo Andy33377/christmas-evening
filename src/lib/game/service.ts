@@ -229,14 +229,20 @@ export async function walker(id: number): Promise<{ nick: string; blocked: boole
   return prisma.player.findUnique({ where: { telegramId: BigInt(id) }, select: { nick: true, blocked: true } });
 }
 
+/** Телефон пишет раз в минуту. Молчит дольше — человек закрыл приложение */
+const HERE_MS = 150_000;
+export async function markHere(id: number, here: boolean, now = new Date()): Promise<void> {
+  await prisma.player.updateMany({ where: { telegramId: BigInt(id), blocked: false }, data: { hallAt: here ? now : null } });
+}
+
 // --- для организатора ---
-export async function listPlayers() {
+export async function listPlayers(now = new Date()) {
   const rows = await prisma.player.findMany({ orderBy: [{ xp: "desc" }, { xpAt: "asc" }], take: 500 });
   const known = await prisma.user.findMany({ where: { telegramId: { in: rows.map((r) => r.telegramId) } }, select: { telegramId: true, firstName: true, lastName: true, username: true } });
   const by = new Map(known.map((u) => [u.telegramId, u]));
   return rows.map((r) => {
     const u = by.get(r.telegramId);
-    return { id: String(r.telegramId), nick: r.nick, xp: r.xp, level: levelOf(r.xp).level, blocked: r.blocked, seenAt: r.xpAt.toISOString(), name: u ? `${u.firstName} ${u.lastName}` : null, username: u?.username ?? null };
+    return { id: String(r.telegramId), nick: r.nick, xp: r.xp, level: levelOf(r.xp).level, blocked: r.blocked, here: !!r.hallAt && now.getTime() - r.hallAt.getTime() < HERE_MS, seenAt: r.xpAt.toISOString(), name: u ? `${u.firstName} ${u.lastName}` : null, username: u?.username ?? null };
   });
 }
 export type AdminPlayer = Awaited<ReturnType<typeof listPlayers>>[number];

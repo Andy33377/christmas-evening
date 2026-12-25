@@ -324,6 +324,8 @@ model Player {
   createdAt  DateTime      @default(now()) @db.Timestamptz(3)
   /// Когда изменился опыт: при равном опыте выше тот, кто набрал его раньше
   xpAt       DateTime      @default(now()) @db.Timestamptz(3)
+  /// Когда телефон последний раз сказал, что человек гуляет по залу; пусто — вышел
+  hallAt     DateTime?     @db.Timestamptz(3)
   awards     PlayerAward[]
 
   @@index([xp])

@@ -359,6 +359,46 @@ test("общая прогулка: двое видят друг друга, ча
   await boris.context().close();
 });
 
+test("общая прогулка: кто в зале, музыка одна на всех, бубенцы командой", async ({ browser, request }) => {
+  test.setTimeout(150_000);
+  const enter = async (id: number, nick: string) => {
+    const page = await (await browser.newContext({ baseURL: E2E.baseURL, viewport: { width: 360, height: 420 }, reducedMotion: "reduce" })).newPage();
+    await openSeating(page, id, { mode: "3d" });
+    await expect(page.locator("[data-phase=ready]")).toBeVisible({ timeout: 40_000 });
+    await enterHall(page, "Парень", nick);
+    return page;
+  };
+  const [anna, boris] = await Promise.all([enter(301, "Снежинка"), enter(302, "Метель")]);
+  // список: оба ника, нажать на человека — его карточка
+  await anna.getByRole("button", { name: "Людей в зале: 2" }).click({ timeout: 20_000 });
+  const list = anna.getByRole("dialog", { name: "Кто в зале" });
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+  await expect(list).toContainText("Снежинка · вы");
+  await list.getByRole("button", { name: "Метель" }).click();
+  await expect(anna.getByRole("dialog", { name: "Игрок" })).toContainText("Место в рейтинге");
+  await anna.getByRole("dialog", { name: "Игрок" }).getByRole("button", { name: "Закрыть" }).click();
+  await list.getByRole("button", { name: "Закрыть" }).click();
+  // организатор видит то же
+  await expect.poll(() => sql(`SELECT count(*)::int AS n FROM "Player" WHERE "hallAt" IS NOT NULL`)).toEqual([{ n: 2 }]);
+  expect((await request.get("/api/admin/players")).status()).toBe(401);
+  // музыка: выключил один — у второго тоже тихо
+  const off = (page: Page) => page.getByRole("button", { name: "Выключить музыку" });
+  const on = (page: Page) => page.getByRole("button", { name: "Включить музыку" });
+  await expect(off(boris)).toBeVisible();
+  await off(anna).click();
+  await expect(on(boris)).toBeVisible({ timeout: 15_000 });
+  await on(boris).click();
+  await expect(off(anna)).toBeVisible({ timeout: 15_000 });
+  // бубенцы командой: начал один — время пошло у обоих
+  await boris.getByRole("button", { name: /^Задания/ }).click();
+  await boris.getByRole("button", { name: "Начать командой" }).click();
+  for (const page of [anna, boris]) await expect(page.getByRole("timer")).toContainText("Вместе: 0 из 8", { timeout: 15_000 });
+  await boris.getByRole("button", { name: "Выйти" }).click();
+  await expect.poll(() => sql(`SELECT "nick" FROM "Player" WHERE "hallAt" IS NOT NULL`)).toEqual([{ nick: "Снежинка" }]);
+  await anna.context().close();
+  await boris.context().close();
+});
+
 test("вещи за звёзды: счёт, оплата и что куплено", async ({ request }) => {
   const owned = async () => ((await (await request.get("/api/shop", { headers: tma(301) })).json()) as { owned: number }).owned;
   expect((await request.get("/api/shop")).status()).toBe(401);

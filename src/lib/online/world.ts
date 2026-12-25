@@ -10,6 +10,8 @@ const ROOMS = 500;
 /** Экран со слайдами и праздничные огни */
 export const SLIDE = 900;
 export const PARTY = 901;
+/** Музыка; 910–918 — бубенцы командой (lib/game/together.ts) */
+export const MUSIC = 902;
 
 export type Flag = { key: number; read(): number; write(value: number): void; /** дверь: где она, чтобы слышать её скрип */ door?: (typeof DOORS)[number] };
 const doors = [...new Map(DOORS.map((d) => [d.key, d])).values()];

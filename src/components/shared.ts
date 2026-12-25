@@ -1,8 +1,9 @@
 import type { Online } from "@/lib/online/client";
 import { pack, unpack, type News } from "@/lib/online/protocol";
 import { Track } from "@/lib/online/track";
-import { chairNumber, doorFlags, packChair, PARTY, roomFlags, SLIDE, unpackChair, type Flag } from "@/lib/online/world";
+import { chairNumber, doorFlags, MUSIC, packChair, PARTY, roomFlags, SLIDE, unpackChair, type Flag } from "@/lib/online/world";
 import { astray, away, heldChair, letGo, LIFT, LOOSE, movedHere, putChair, type Loose } from "@/lib/walk";
+import { hallMusic, leaveHallMusic } from "./app/music";
 import type { HallThings } from "./hall-things";
 import type { Janitor } from "./janitor";
 import type { Others } from "./others";
@@ -27,13 +28,14 @@ export type Shared = {
   clear(): void;
 };
 
-export function createShared({ things, others, locals, onDoor, onMoved, onTaken }: { things: HallThings; others: Others; locals: Janitor[]; /** дверь открыл кто-то другой */ onDoor: (at: { x: number; y: number; z: number }) => void; /** вещи сдвинули не здесь: человека могло задеть */ onMoved: () => void; /** стул, который человек взял, уже несёт другой */ onTaken: () => void }): Shared {
+export function createShared({ things, others, locals, onDoor, onMoved, onTaken, onRush }: { things: HallThings; others: Others; locals: Janitor[]; /** дверь открыл кто-то другой */ onDoor: (at: { x: number; y: number; z: number }) => void; /** вещи сдвинули не здесь: человека могло задеть */ onMoved: () => void; /** стул, который человек взял, уже несёт другой */ onTaken: () => void; /** бубенцы командой: номер, значение и кто это сделал */ onRush: (key: number, value: number | null, who: number) => void }): Shared {
   const flags = new Map<number, Flag>(
     [
       ...doorFlags,
       ...roomFlags(roomLights),
       { key: SLIDE, read: () => things.slide(), write: (v: number) => things.slide(v) },
       { key: PARTY, read: () => things.party(), write: (v: number) => things.party(v) },
+      { key: MUSIC, read: () => hallMusic(), write: (v: number) => void hallMusic(v) },
     ].map((f) => [f.key, f]),
   );
   const usual = new Map([...flags.values()].map((f) => [f.key, f.read()]));
@@ -122,7 +124,13 @@ export function createShared({ things, others, locals, onDoor, onMoved, onTaken 
           movedHere.clear();
           onMoved();
         }
-      } else m.f?.forEach(([, key, v]) => write(key, v));
+        // своя музыка становится музыкой зала
+        hallMusic(flags.get(MUSIC)!.read());
+      } else
+        m.f?.forEach(([who, key, v]) => {
+          if (flags.has(key)) write(key, v);
+          else onRush(key, v, who);
+        });
       if (m.host !== undefined && m.host !== host) {
         host = m.host;
         tracks = [new Track(), new Track()];
@@ -217,6 +225,7 @@ export function createShared({ things, others, locals, onDoor, onMoved, onTaken 
       return sent || going.size > 0 || movedHere.size > 0;
     },
     clear() {
+      leaveHallMusic();
       going.clear();
       others.loads.clear();
       joined = able = false;

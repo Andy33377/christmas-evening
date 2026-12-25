@@ -40,6 +40,7 @@ import { gearSample } from "./gear";
 import { thingAhead, thingsFor, type ThingId } from "@/lib/game/things";
 import { PlayerWindow } from "./game/player-card";
 import { nextStep, NO_GAME, type Game } from "./game/use-game";
+import type { Present } from "./game/people-window";
 import { Objective, RaceBar, usePlay } from "./game/use-play";
 import { HINT_MS, stillInput, WalkPad, type ChairAct, type DoorAct, type LampState, type WalkInput } from "./walk-pad";
 import { haptic } from "@/lib/telegram/webapp-client";
@@ -67,9 +68,11 @@ type Props = {
   game?: Game;
   /** растёт, когда человек начал собирать бубенцы */
   raceKey?: number;
+  /** то же командой */
+  rushKey?: number;
   ownEyes?: boolean;
   /** сколько людей сейчас гуляет вместе со мной; null — человек один или связи нет */
-  onCompany?: (people: number | null) => void;
+  onCompany?: (people: Present[] | null) => void;
   /** увеличение числа возвращает исходный вид */
   resetKey: number;
   active: boolean;
@@ -101,7 +104,7 @@ const ARM = 0.48;
 /** С какого расстояния створку можно открыть нажатием на неё, м */
 const DOOR_TAP = 2.4;
 
-type Api = { focusTable: (n: number, seatId?: string) => void; stageView: (id: string) => void; cover: () => void; ready: (h: Hero) => Promise<void>; walk: () => void; join: (h: Hero) => void; wear: (mask: number) => void; renew: () => void; leaveStageView: () => void; reset: () => void; invalidate: () => void; hall: ReturnType<typeof createHallScene> };
+type Api = { focusTable: (n: number, seatId?: string) => void; stageView: (id: string) => void; cover: () => void; ready: (h: Hero) => Promise<void>; walk: () => void; join: (h: Hero) => void; wear: (mask: number) => void; renew: () => void; /** общая вещь на сервере прогулки; false — связи нет или в зале больше никого */ flag: (key: number, value: number) => boolean; leaveStageView: () => void; reset: () => void; invalidate: () => void; hall: ReturnType<typeof createHallScene> };
 
 const TAP_PX = 8;
 /** Дальше этого расстояния стулья мелкие: нажатие сначала приближает стол */
@@ -123,7 +126,7 @@ const introSeen = () => {
   }
 };
 
-export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, viewSeatId, lobby = false, onPrepared, walking = false, hero = null, nick, game = NO_GAME, raceKey = 0, ownEyes = false, onCompany, resetKey, active, onFail, forced, intro: withIntro = false }: Props) {
+export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, viewSeatId, lobby = false, onPrepared, walking = false, hero = null, nick, game = NO_GAME, raceKey = 0, rushKey = 0, ownEyes = false, onCompany, resetKey, active, onFail, forced, intro: withIntro = false }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const api = useRef<Api | null>(null);
   const [phase, setPhase] = useState<"loading" | "intro" | "ready">("loading");
@@ -158,7 +161,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
   const [met, setMet] = useState<string | null>(null);
   const [draw] = useState(() => () => api.current?.invalidate());
   const [things] = useState(() => () => api.current?.hall.things);
-  const quest = usePlay({ game, hall: things, draw, note: setToast });
+  const quest = usePlay({ game, hall: things, draw, note: setToast, flag: (key, value) => api.current?.flag(key, value) ?? false });
   const shop = useShop(walking, () => api.current?.renew(), setToast);
   const wearRef = useRef(0);
   useEffect(() => {
@@ -510,8 +513,11 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         if (w && !w.chair && !w.air && !free(w.at, w.feet)) w.slip = escape(w.at, w.feet);
       },
       onTaken: () => setToast("Этот стул уже взяли"),
+      onRush: (key, value, who) => cb.current.quest.rush(key, value, who === online?.me),
     });
     let waved = -Infinity;
+    /** когда последний раз смотрели, кто рядом занят тем же */
+    let togetherAt = 0;
     let together = false;
     /** мне дарят или делают предложение: повернуться к этому человеку, если сам не занят */
     let called: { to: number; since: number } | null = null;
@@ -1096,6 +1102,10 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         for (const s of ["L", "R"] as const) carried[s].set((s === "L" ? -1 : 1) * (load.w / 2 - 0.03), 0.66 + LIFT, -Math.max(0.2, off));
       }
       avatar?.pose(w.way, w.pace, reduced ? 0 : performance.now() / 1000, { sit, low: crouched * (1 - air), air, hold, grasp: load ? carried : undefined, shake: points ? { ...clasp, ...points, k: clasp.k * points.near, pat: clasp.pat * points.near } : undefined, pray: prayer, wave, press, reach: spot, kneel, hug, dir: headed(here.x, here.z, w.body), ground: level && w.feet === floor ? undefined : under(floorAt, here, w.body, w.feet), ...(gift && { ...gift, kneel }) });
+      if (online?.others.size && performance.now() - togetherAt > 500) {
+        togetherAt = performance.now();
+        cb.current.quest.together({ x: here.x, z: here.z, feet: w.feet, pray: prayer, seat: w.chair && !w.chair.leaving ? placeNumber(w.chair.seat.id) : -1 }, others.people());
+      }
       online?.send({ x: here.x, z: here.z, feet: w.feet, yaw: w.body, sit, low: crouched, pray: prayer, hold, kneel: gift ? 0 : kneel, air: w.air, seat: w.chair ? placeNumber(w.chair.seat.id) : -1, out });
       offerDesk(!!w.chair && deskChair(w.chair.seat) && w.chair.k === 1 && !w.chair.leaving);
       offer(w.hug ? null : w.chair ? (w.chair.leaving ? null : "stand") : load ? "put" : seatNear ? (seatNear.tip ? "lift" : seatNear.loose && !pinned(seatNear.id) ? "sit" : "bench") : null);
@@ -1340,6 +1350,11 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         invalidate();
       },
       renew: () => online?.renew(),
+      flag(key, value) {
+        if (!online?.shared || !online.others.size) return false;
+        online.flag(key, value);
+        return true;
+      },
       cover() {
         covered = true;
         before ??= pose();
@@ -1354,7 +1369,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
           onCount(n) {
             setTogether(n !== null);
             if (n === null) setServer((serverVersion = 0));
-            cb.current.onCompany?.(n);
+            cb.current.onCompany?.(n === null ? null : [...(online?.others.values() ?? [])].map(({ id, name, hero }) => ({ id, name, hero })));
           },
           onServer: (v) => setServer((serverVersion = v)),
           onAct: meet,
@@ -1587,6 +1602,9 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
   useEffect(() => {
     if (raceKey) cb.current.quest.startRace();
   }, [raceKey]);
+  useEffect(() => {
+    if (rushKey) cb.current.quest.startRush();
+  }, [rushKey]);
 
   useEffect(() => {
     api.current?.invalidate();

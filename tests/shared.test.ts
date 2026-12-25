@@ -19,6 +19,10 @@ beforeAll(async () => {
   link.port = relay.port;
   vi.stubGlobal("document", { hidden: false, addEventListener() {}, removeEventListener() {} });
   vi.stubGlobal("WebSocket", WebSocket);
+  vi.stubGlobal("window", { addEventListener() {}, removeEventListener() {} });
+  vi.stubGlobal("Audio", function () {
+    return { play: async () => {}, pause() {} };
+  });
 });
 afterAll(() => relay.close());
 afterEach(async () => {
@@ -32,6 +36,7 @@ async function phone(id: number, before?: (walk: typeof import("@/lib/walk")) =>
   const walk = await import("@/lib/walk");
   const { roomLights } = await import("@/components/room-light");
   const { createShared } = await import("@/components/shared");
+  const music = await import("@/components/app/music");
   const { joinHall } = await import("@/lib/online/client");
   const { PARTS } = await import("@/lib/rooms");
   (["corridor", ...PARTS] as const).forEach(walk.openPart);
@@ -42,13 +47,13 @@ async function phone(id: number, before?: (walk: typeof import("@/lib/walk")) =>
   const heard: string[] = [];
   const shared = createShared({
     things: { slide: (v?: number) => (screen.slide = v ?? screen.slide), party: (v?: number) => (screen.party = v ?? screen.party) } as never,
-    others: { loads } as Others, locals, onDoor: () => heard.push("дверь"), onMoved: () => {}, onTaken: () => heard.push("занят"),
+    others: { loads } as Others, locals, onDoor: () => heard.push("дверь"), onMoved: () => {}, onTaken: () => heard.push("занят"), onRush: (key, value) => heard.push(`${key}=${value}`),
   });
   before?.(walk);
   link.ticket = createTicket({ id, name: "", sees: false }, SECRET);
   const online = joinHall({ hero: "a", onCount() {}, onServer() {}, onHear() {}, onAct() {}, onDeal() {}, onGift() {}, onLamps() {}, onWorld: shared.onWorld, onChange() {} });
   const timer = setInterval(() => shared.step(online, performance.now(), 16), 16);
-  const me = { online, walk, roomLights, screen, loads, npcs, heard, stop: () => (clearInterval(timer), online.leave()) };
+  const me = { online, music, walk, roomLights, screen, loads, npcs, heard, stop: () => (clearInterval(timer), online.leave()) };
   phones.push(me);
   await expect.poll(() => online.shared).toBe(true);
   return me;
@@ -147,6 +152,21 @@ describe("одна церковь на всех", () => {
     const b = await phone(2);
     await expect.poll(() => [b.walk.doorOpen(b.walk.DOORS[4].key), chair(b).tip]).toEqual([true, 1]);
     expect(chair(a).tip).toBe(1);
+  });
+
+  it("музыка и бубенцы командой доходят до всех, и до того, кто начал", async () => {
+    const [a, b] = [await phone(1), await phone(2)];
+    a.online.flag(911, 0);
+    a.online.flag(910, 1);
+    b.online.flag(912, 1);
+    for (const p of [a, b]) await expect.poll(() => p.heard).toEqual(["911=0", "910=1", "912=1"]);
+    // музыку выключил один: тихо у всех, и у вошедшего позже
+    a.music.hallMusic(0);
+    await expect.poll(() => b.music.hallMusic()).toBe(0);
+    const c = await phone(3);
+    expect([c.music.hallMusic(), c.heard]).toEqual([0, []]);
+    c.music.hallMusic(1);
+    await expect.poll(() => [a, b].map((p) => p.music.hallMusic())).toEqual([1, 1]);
   });
 
   it("дядя Коля один на всех: ведёт один телефон, ушёл — ведёт другой", async () => {

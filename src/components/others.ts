@@ -29,7 +29,7 @@ export type Others = {
   /** кто какой стул несёт; 0 — дядя Коля */
   loads: Map<number, Loose>;
   /** где все сейчас стоят */
-  people(): { x: number; z: number; feet: number; yaw: number }[];
+  people(): { x: number; z: number; feet: number; yaw: number; pray: number; seat: number }[];
   clear(): void;
   dispose(): void;
 };
@@ -112,7 +112,7 @@ export const discard = (o: THREE.Sprite) => {
 
 type Body = {
   hero: Hero; figure: Figure; group: THREE.Group; name: THREE.Sprite | null; speech: THREE.Sprite | null; phrase: Other["said"];
-  way: number; pace: number; x: number; z: number; feet: number; yaw: number; seat: number; wear: number;
+  way: number; pace: number; x: number; z: number; feet: number; yaw: number; pray: number; seat: number; wear: number;
   headed: ReturnType<typeof createHeading>;
   /** с кем здоровается: номер человека или «me» — со мной */
   shake: { with: number | "me"; at: number } | null;
@@ -165,7 +165,7 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
     const name = o.name ? caption(o.name, false) : null;
     if (name) group.add(name);
     hall.scene.add(group);
-    const b: Body = { hero: o.hero, figure, group, name, speech: null, phrase: null, way: 0, pace: 0, x: NaN, z: NaN, feet: 0, yaw: 0, seat: -1, wear: 0, headed: createHeading(), shake: null };
+    const b: Body = { hero: o.hero, figure, group, name, speech: null, phrase: null, way: 0, pace: 0, x: NaN, z: NaN, feet: 0, yaw: 0, pray: 0, seat: -1, wear: 0, headed: createHeading(), shake: null };
     bodies.set(o.id, b);
     return b;
   };
@@ -197,7 +197,7 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
         }
         // шаги считаются по пройденному пути, поэтому ноги не скользят
         const gone = Number.isNaN(b.x) ? 0 : Math.hypot(pose.x - b.x, pose.z - b.z);
-        [b.x, b.z, b.feet, b.yaw] = [pose.x, pose.z, pose.feet, pose.yaw];
+        [b.x, b.z, b.feet, b.yaw, b.pray] = [pose.x, pose.z, pose.feet, pose.yaw, pose.pray];
         if (gone < 1) b.way += gone * (1 - pose.sit);
         if (dt) b.pace = THREE.MathUtils.damp(b.pace, Math.min(2.5, gone / dt) * (1 - pose.sit), 10, dt);
         if (b.pace > 0.03) busy = true;
@@ -291,7 +291,7 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
     },
     sitsOn: (id) => taken.has(id),
     sitter: (id) => taken.get(id) ?? null,
-    people: () => [...bodies.values()].filter((b) => !Number.isNaN(b.x)).map(({ x, z, feet, yaw }) => ({ x, z, feet, yaw })),
+    people: () => [...bodies.values()].filter((b) => !Number.isNaN(b.x)).map(({ x, z, feet, yaw, pray, seat }) => ({ x, z, feet, yaw, pray, seat })),
     where(id) {
       const b = bodies.get(id);
       return b && !Number.isNaN(b.x) ? { x: b.x, z: b.z, feet: b.feet } : null;

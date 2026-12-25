@@ -43,6 +43,9 @@ export const DEEDS = {
   manger: 20,
   mirror: 15,
   dark: 15,
+  tpray: 40,
+  ttable: 40,
+  tbells: 60,
 } as const;
 export type Deed = keyof typeof DEEDS;
 export const isDeed = (id: string): id is Deed => Object.hasOwn(DEEDS, id);
@@ -65,6 +68,12 @@ export const EXTRA: readonly Quest[] = [
   { id: "verse", title: "Соберите стих", hint: "Прозрачная кафедра в середине сцены", parts: ["verse"] },
   { id: "race", title: "Соберите бубенцы за минуту", hint: "Восемь бубенцов по всему залу. Начать можно отсюда", parts: ["race"] },
   { id: "slides", title: "Посмотрите слайды", hint: "Экран на стене слева от сцены", parts: ["slides"] },
+];
+/** Одному не сделать: засчитывается каждому, кто был рядом */
+export const TEAM: readonly Quest[] = [
+  { id: "tpray", title: "Помолитесь втроём", hint: "Встаньте рядом и сложите ладони все вместе", parts: ["tpray"] },
+  { id: "ttable", title: "Соберитесь за одним столом", hint: "Вчетвером сядьте за один стол", parts: ["ttable"] },
+  { id: "tbells", title: "Соберите бубенцы командой", hint: "Восемь бубенцов за 30 секунд. Начинает один, видят все", parts: ["tbells"] },
 ];
 /** Пока не найдено, видно только, что секрет есть */
 export const SECRET: readonly Quest[] = [
@@ -113,6 +122,7 @@ export const BADGES: readonly { id: string; title: string; about: string; got: (
   { id: "music", title: "Музыкант", about: "Сыграть мелодию на рояле", got: (t) => t.done.has("piano") },
   { id: "quick", title: "Быстрые ноги", about: "Собрать бубенцы за минуту", got: (t) => t.done.has("race") },
   { id: "secrets", title: "Следопыт", about: "Найти все секреты", got: (t) => SECRET.every((q) => t.done.has(q.id)) },
+  { id: "team", title: "Одна команда", about: "Сделать все задания вместе", got: (t) => TEAM.every((q) => t.done.has(q.id)) },
   { id: "quiz10", title: "Знаток", about: "10 верных ответов", got: (t) => t.quiz >= 10 },
   { id: "quiz40", title: "Книжник", about: "40 верных ответов", got: (t) => t.quiz >= 40 },
   { id: "streak3", title: "Верный гость", about: "Заходить три дня подряд", got: (t) => t.streak >= 3 },

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, Gift, Hand, ListOrdered, Music2, Presentation, Puzzle, Sparkles, Star, type LucideIcon } from "lucide-react";
 import { BEFORE_FINAL, dailiesFor, GIFTS, isDaily, seedOf, STAR_PARTS, type Deed } from "@/lib/game/rules";
+import { RUSH, TOGETHER, togetherNow, type Guest } from "@/lib/game/together";
 import { MANGER, STAR_VERSE } from "@/lib/game/scripture";
 import { isPart, MIRROR, nextGift, RACE, STAR_AT, thingsFor, type ThingId } from "@/lib/game/things";
 import { haptic } from "@/lib/telegram/webapp-client";
@@ -14,6 +15,8 @@ import { BibleWindow, GiftWindow, VerseWindow } from "./reader";
 import type { Game } from "./use-game";
 
 type Window = { kind: "piano" | "bible" | "verse" | "order" | "manger" | "star" } | { kind: "gift"; gift: Deed };
+/** Миллисекунд с этого времени */
+const passed = (from: number) => performance.now() - from;
 const after = (seconds: number) => performance.now() + seconds * 1000;
 const secondsTo = (at: number) => Math.max(0, Math.ceil((at - performance.now()) / 1000));
 /** Пять слайдов: посмотреть надо все */
@@ -26,12 +29,17 @@ const ICONS: Partial<Record<ThingId, LucideIcon>> = { piano: Music2, bible: Book
  * Что происходит с вещами зала: кто-то взял часть звезды, открыл книгу, начал игру на время. Засчитывает всё сервер (use-game),
  * здесь только порядок действий. hall — предметы сцены, draw — нарисовать кадр, note — короткое сообщение человеку.
  */
-export function usePlay({ game, hall, draw, note }: { game: Game; hall: () => HallThings | undefined; draw: () => void; note: (text: string) => void }) {
+export function usePlay({ game, hall, draw, note, flag }: { game: Game; hall: () => HallThings | undefined; draw: () => void; note: (text: string) => void; /** общая вещь на сервере прогулки; false — связи нет или человек в зале один */ flag: (key: number, value: number) => boolean }) {
   const [open, setOpen] = useState<Window | null>(null);
   /** взято только что: сервер ещё не ответил */
   const [taken, setTaken] = useState<ReadonlySet<ThingId>>(new Set());
-  const [race, setRace] = useState<{ until: number; left: number } | null>(null);
+  const [race, setRace] = useState<{ until: number; left: number; team: boolean } | null>(null);
   const bells = useRef<Set<number> | null>(null);
+  /** бубенцы командой: какие я уже отметил у себя, сколько собрал сам и номер игры */
+  const team = useRef<{ sent: Set<number>; mine: number; until: number } | null>(null);
+  const rushes = useRef(0);
+  /** с какого времени человек молится или сидит вместе с другими */
+  const since = useRef(new Map<Deed, number>());
   const slides = useRef(1);
   /** все подарки открыты: стихи показываем по кругу */
   const again = useRef(0);
@@ -102,16 +110,65 @@ export function usePlay({ game, hall, draw, note }: { game: Game; hall: () => Ha
   };
 
   const stopRace = useCallback(() => {
-    bells.current = null;
+    bells.current = team.current = null;
     hall()?.bells(null);
     setRace(null);
     draw();
   }, [hall, draw]);
-  const startRace = () => {
+  const begin = (seconds: number, together: boolean) => {
+    const until = after(seconds);
     bells.current = new Set(RACE.bells.keys());
+    team.current = together ? { sent: new Set(), mine: 0, until } : null;
     hall()?.bells(bells.current);
-    setRace({ until: after(RACE.seconds), left: RACE.bells.length });
+    setRace({ until, left: RACE.bells.length, team: together });
     draw();
+  };
+  const startRace = () => begin(RACE.seconds, false);
+  /** Начать командой: бубенцы появятся у всех, когда сервер разошлёт это каждому */
+  const startRush = () => {
+    if (team.current) return note("Игра уже идёт");
+    for (const i of RACE.bells.keys()) if (!flag(RUSH.bell + i, 0)) return note("Для этого в зале нужен ещё кто-нибудь");
+    flag(RUSH.start, (rushes.current % 99) + 1);
+  };
+  /** Сервер разослал: игра началась или кто-то взял бубенец. Своё тоже приходит отсюда, поэтому у всех одно и то же */
+  const rush = (key: number, value: number | null, mine: boolean) => {
+    if (key === RUSH.start) {
+      if (value) rushes.current = value;
+      // кто в это время играет один или читает, тому не мешаем
+      if (!value || bells.current || open || !player) return;
+      begin(RUSH.seconds, true);
+      haptic("success");
+      return note("Бубенцы командой: соберите вместе за 30 секунд!");
+    }
+    const [i, t] = [key - RUSH.bell, team.current];
+    if (!t || !RACE.bells[i]) return;
+    if (value !== 1) return void t.sent.delete(i);
+    if (mine) t.mine++;
+    if (!bells.current?.delete(i)) return;
+    burstBell(i);
+    if (bells.current.size) return;
+    const helped = t.mine > 0;
+    stopRace();
+    note("Все бубенцы собраны вместе!");
+    if (helped) void did("tbells");
+  };
+  const burstBell = (i: number) => {
+    const b = RACE.bells[i];
+    hall()?.burst({ x: b.x, y: floorAt(b) + RACE.y, z: b.z });
+    setRace((r) => r && { ...r, left: bells.current?.size ?? 0 });
+    draw();
+  };
+  /** Раз в полсекунды: кто рядом молится и кто сидит за тем же столом */
+  const together = (me: Guest, others: readonly Guest[]) => {
+    const doing = player ? togetherNow(me, others).filter((d) => !done.has(d)) : [];
+    for (const d of since.current.keys()) if (!doing.includes(d)) since.current.delete(d);
+    for (const d of doing) {
+      const from = since.current.get(d) ?? after(0);
+      since.current.set(d, from);
+      if (passed(from) < TOGETHER.holdMs) continue;
+      since.current.set(d, Infinity); // отправлено; не вышло — попробуем, когда соберутся снова
+      void did(d);
+    }
   };
   const raceOver = () => {
     const got = RACE.bells.length - (bells.current?.size ?? 0);
@@ -127,10 +184,18 @@ export function usePlay({ game, hall, draw, note }: { game: Game; hall: () => Ha
       for (const i of left) {
         const b = RACE.bells[i];
         if (Math.hypot(b.x - at.x, b.z - at.z) > RACE.reach) continue;
+        const t = team.current;
+        if (t) {
+          if (t.sent.has(i)) continue;
+          t.sent.add(i);
+          haptic("select");
+          if (!flag(RUSH.bell + i, 1)) rush(RUSH.bell + i, 1, true); // остался один: доигрывает сам
+          if (!bells.current) break;
+          continue;
+        }
         left.delete(i);
         haptic("select");
-        hall()?.burst({ x: b.x, y: floorAt(b) + RACE.y, z: b.z });
-        setRace((r) => r && { ...r, left: left.size });
+        burstBell(i);
         if (left.size) continue;
         const spare = secondsTo(race?.until ?? 0);
         stopRace();
@@ -162,7 +227,8 @@ export function usePlay({ game, hall, draw, note }: { game: Game; hall: () => Ha
   const reset = useCallback(() => {
     setOpen(null);
     setTaken(new Set());
-    bells.current = null;
+    bells.current = team.current = null;
+    since.current.clear();
     setRace(null);
   }, []);
 
@@ -178,13 +244,13 @@ export function usePlay({ game, hall, draw, note }: { game: Game; hall: () => Ha
     </>
   );
 
-  return { day, here, use, passing, dark, label, icon: (id: ThingId) => ICONS[id] ?? Star, window, open: !!open, race, startRace, raceOver, reset };
+  return { day, here, use, passing, dark, label, icon: (id: ThingId) => ICONS[id] ?? Star, window, open: !!open, race, startRace, startRush, rush, together, raceOver, reset };
 }
 export type Play = ReturnType<typeof usePlay>;
 
 /** Сколько осталось времени и бубенцов */
-export function RaceBar({ race, onOver }: { race: { until: number; left: number }; onOver: () => void }) {
-  const [rest, setRest] = useState<number>(RACE.seconds);
+export function RaceBar({ race, onOver }: { race: { until: number; left: number; team: boolean }; onOver: () => void }) {
+  const [rest, setRest] = useState<number>(race.team ? RUSH.seconds : RACE.seconds);
   const over = useRef(onOver);
   useEffect(() => {
     over.current = onOver;
@@ -203,7 +269,7 @@ export function RaceBar({ race, onOver }: { race: { until: number; left: number 
   return (
     <p role="timer" aria-label="Бубенцы на время" className={`fade pointer-events-none fixed inset-x-6 top-[calc(var(--safe-top)+68px)] z-20 mx-auto flex w-fit items-center gap-3 rounded-2xl bg-night/85 px-4 py-2 text-[15px] tabular-nums text-ivory ${rest <= 10 ? "text-[#f3b4b4]" : ""}`}>
       <span className="font-semibold">0:{String(rest).padStart(2, "0")}</span>
-      <span className="text-soft">Бубенцы: {RACE.bells.length - race.left} из {RACE.bells.length}</span>
+      <span className="text-soft">{race.team ? "Вместе" : "Бубенцы"}: {RACE.bells.length - race.left} из {RACE.bells.length}</span>
     </p>
   );
 }

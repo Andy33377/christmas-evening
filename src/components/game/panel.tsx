@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronRight, X } from "lucide-react";
-import { BADGES, DAILIES, dailiesFor, DAILY_QUIZ, DAILY_XP, DEEDS, EXTRA, SECRET, STORY, type Quest } from "@/lib/game/rules";
+import { BADGES, DAILIES, dailiesFor, DAILY_QUIZ, DAILY_XP, DEEDS, EXTRA, SECRET, STORY, TEAM, type Quest } from "@/lib/game/rules";
 import type { Period, Top } from "@/lib/game/service";
 import { haptic, tmaFetch } from "@/lib/telegram/webapp-client";
 import type { Hero } from "@/lib/heroes";
@@ -19,10 +19,10 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "top", label: "Рейтинг" },
 ];
 
-type Props = { game: Game; tab: Tab; onTab: (t: Tab) => void; onClose: () => void; /** человек сейчас в зале: игру на время можно начать */ onRace?: () => void; /** сменить персонажа и ник */ onChange?: () => void };
+type Props = { game: Game; tab: Tab; onTab: (t: Tab) => void; onClose: () => void; /** человек сейчас в зале: игру на время можно начать */ onRace?: () => void; /** то же командой: в зале есть кто-то ещё */ onTeam?: () => void; /** сменить персонажа и ник */ onChange?: () => void };
 
 /** Задания, викторина и рейтинг во весь экран. Пока окно открыто, зал под ним не рисуется */
-export default function GamePanel({ game, tab, onTab, onClose, onRace, onChange }: Props) {
+export default function GamePanel({ game, tab, onTab, onClose, onRace, onTeam, onChange }: Props) {
   const box = useRef<HTMLElement>(null);
   useEffect(() => box.current?.focus({ preventScroll: true }), []);
   useFreeCursor();
@@ -70,7 +70,7 @@ export default function GamePanel({ game, tab, onTab, onClose, onRace, onChange 
           {!player ? (
             <p className="py-14 text-center text-soft">Сначала войдите в зал: там выбирают ник и персонажа.</p>
           ) : tab === "tasks" ? (
-            <Tasks game={game} onRace={onRace} onChange={onChange} onQuiz={() => onTab("quiz")} />
+            <Tasks game={game} onRace={onRace} onTeam={onTeam} onChange={onChange} onQuiz={() => onTab("quiz")} />
           ) : tab === "quiz" ? (
             <Quiz game={game} />
           ) : (
@@ -82,16 +82,18 @@ export default function GamePanel({ game, tab, onTab, onClose, onRace, onChange 
   );
 }
 
-function Tasks({ game, onRace, onChange, onQuiz }: { game: Game; onRace?: () => void; onChange?: () => void; onQuiz: () => void }) {
+function Tasks({ game, onRace, onTeam, onChange, onQuiz }: { game: Game; onRace?: () => void; onTeam?: () => void; onChange?: () => void; onQuiz: () => void }) {
   const { done, daily, state, player, xp, level } = game;
   const got = BADGES.filter((b) => b.got({ done, quiz: state!.quiz, streak: state!.streak, level })).map((b) => b.id);
   const step = STORY.find((q) => !q.parts.every((p) => done.has(p)));
-  const race = onRace && (
-    <button type="button" onClick={onRace} className="press h-9 shrink-0 rounded-full bg-gold-light px-4 text-[14px] font-medium text-night">
-      Начать
-    </button>
-  );
-  const row = (q: Quest) => <QuestRow key={q.id} quest={q} done={done} current={q === step} action={q.id === "race" ? race : undefined} />;
+  const start = (go?: () => void, label?: string) =>
+    go && (
+      <button type="button" aria-label={label} onClick={go} className="press h-9 shrink-0 rounded-full bg-gold-light px-4 text-[14px] font-medium text-night">
+        Начать
+      </button>
+    );
+  const race = start(onRace);
+  const row = (q: Quest) => <QuestRow key={q.id} quest={q} done={done} current={q === step} action={q.id === "race" ? race : q.id === "tbells" ? start(onTeam, "Начать командой") : undefined} />;
   return (
     <div className="space-y-6">
       <section className="flex items-center gap-4 rounded-3xl bg-surface p-4">
@@ -133,6 +135,8 @@ function Tasks({ game, onRace, onChange, onQuiz }: { game: Game; onRace?: () => 
           </li>
         ))}
       </Block>
+
+      <Block title="Вместе с другими">{TEAM.map(row)}</Block>
 
       <Block title="Ещё в зале">{EXTRA.map(row)}</Block>
 

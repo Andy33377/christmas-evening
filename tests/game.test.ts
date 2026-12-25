@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { QUESTIONS } from "@/lib/game/questions";
-import { BADGES, BEFORE_FINAL, DAILY_XP, DAILIES, dailiesFor, DEEDS, EXTRA, levelCost, levelOf, MAX_LEVEL, nickFits, nickKey, SECRET, shuffled, STORY, titleOf } from "@/lib/game/rules";
-import { answerQuestion, finish, gameState, leaderboard, listPlayers, managePlayer, nextQuestion, playerCard, savePlayer, today, walker } from "@/lib/game/service";
+import { BADGES, BEFORE_FINAL, DAILY_XP, DAILIES, dailiesFor, DEEDS, EXTRA, levelCost, levelOf, MAX_LEVEL, nickFits, nickKey, SECRET, shuffled, STORY, TEAM, titleOf } from "@/lib/game/rules";
+import { answerQuestion, finish, gameState, leaderboard, listPlayers, managePlayer, markHere, nextQuestion, playerCard, savePlayer, today, walker } from "@/lib/game/service";
 import { ADMIN_ID, resetDb } from "./helpers/db";
 
 const NOW = new Date("2026-12-25T10:00:00Z");
@@ -28,7 +28,7 @@ describe("правила", () => {
     expect(new Set([1, 3, 5, 8, 12, 17, 25, 40, 60, 100].map(titleOf)).size).toBe(10);
   });
   it("каждое дело есть ровно в одном задании", () => {
-    const parts = [...STORY, ...EXTRA, ...SECRET].flatMap((q) => q.parts);
+    const parts = [...STORY, ...EXTRA, ...TEAM, ...SECRET].flatMap((q) => q.parts);
     expect([...parts].sort()).toEqual(Object.keys(DEEDS).sort());
     expect(BEFORE_FINAL).not.toContain("final");
     expect(new Set(BADGES.map((b) => b.id)).size).toBe(BADGES.length);
@@ -197,8 +197,22 @@ describe("рейтинг и организатор", () => {
     await managePlayer(ADMIN_ID, 1n, { action: "rename" });
     await managePlayer(ADMIN_ID, 1n, { action: "reward", xp: 50 }, NOW);
     await managePlayer(ADMIN_ID, 1n, { action: "block", on: true });
-    expect(await listPlayers()).toEqual([expect.objectContaining({ id: "1", nick: "Гость 1", xp: 60, blocked: true })]);
+    expect(await listPlayers()).toEqual([expect.objectContaining({ id: "1", nick: "Гость 1", xp: 60, blocked: true, here: false })]);
     expect((await prisma.auditLog.findMany({ orderBy: { id: "asc" } })).map((l) => l.action)).toEqual(["player_rename", "player_reward", "player_block"]);
     expect(await managePlayer(ADMIN_ID, 9n, { action: "rename" })).toBe(false);
+  });
+  it("кто сейчас в зале: вышел или замолчал — в списке нет, закрытого не отмечаем", async () => {
+    await join(1, "Анна");
+    const here = async (now: Date) => (await listPlayers(now)).map((p) => p.here);
+    expect(await here(NOW)).toEqual([false]);
+    await markHere(1, true, NOW);
+    expect(await here(new Date(NOW.getTime() + 60_000))).toEqual([true]);
+    expect(await here(new Date(NOW.getTime() + 200_000))).toEqual([false]);
+    await markHere(1, false, NOW);
+    expect(await here(NOW)).toEqual([false]);
+    await managePlayer(ADMIN_ID, BigInt(1), { action: "block", on: true }, NOW);
+    await markHere(1, true, NOW);
+    await markHere(2, true, NOW); // кого нет среди игроков, тот не появляется
+    expect(await here(NOW)).toEqual([false]);
   });
 });

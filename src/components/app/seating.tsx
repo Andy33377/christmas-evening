@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { Eye, ListChecks, MessageCircle, RotateCcw, Users, X } from "lucide-react";
 import { Rewards } from "@/components/game/rewards";
+import { PeopleWindow, type Present } from "@/components/game/people-window";
+import { PlayerWindow } from "@/components/game/player-card";
 import type { Tab } from "@/components/game/panel";
 import { useGame } from "@/components/game/use-game";
 import { Legend, SeatMap, type SeatVisual } from "@/components/seat-map";
@@ -57,6 +59,21 @@ function initialMode(): { mode: Mode; forced: boolean } {
   return { mode: "3d", forced: saved === "3d" };
 }
 
+/** Пока человек в общем зале, раз в минуту говорим об этом сайту: организатор видит в админке, кто сейчас гуляет */
+const PRESENT_MS = 60_000;
+function usePresence(here: boolean) {
+  useEffect(() => {
+    if (!here) return;
+    const tell = (on: boolean) => void tmaFetch("/api/online", { method: "POST", body: JSON.stringify({ here: on }), keepalive: true }).catch(() => {});
+    tell(true);
+    const timer = setInterval(() => tell(true), PRESENT_MS);
+    return () => {
+      clearInterval(timer);
+      tell(false);
+    };
+  }, [here]);
+}
+
 type Props = { me: Me; data: PublicSeatMap | null; offline: boolean; refresh: () => void; active: boolean; focusMine: number; onImmersed: (on: boolean) => void };
 
 export function Seating({ me, data, offline, refresh, active, focusMine, onImmersed }: Props) {
@@ -76,7 +93,13 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
   const [prepared, setPrepared] = useState<Hero | null>(null);
   const [raceKey, setRaceKey] = useState(0);
   const [ownEyes, setOwnEyes] = useState(true);
-  const [company, setCompany] = useState<number | null>(null);
+  const [rushKey, setRushKey] = useState(0);
+  /** кто ещё в зале; null — связи с другими нет */
+  const [company, setCompany] = useState<Present[] | null>(null);
+  const [people, setPeople] = useState(false);
+  const [card, setCard] = useState<string | null>(null);
+  const here = walking && company !== null;
+  usePresence(here);
   const music = useMusic();
   const [resetKey, setResetKey] = useState(0);
   const [released, setReleased] = useState<string | null>(null); // место, от которого человек только что отказался
@@ -125,6 +148,8 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
     setWalking(false);
     setMenu(false);
     setPanel(null);
+    setPeople(false);
+    setCard(null);
     setPrepared(null);
     setChosen(null);
   };
@@ -239,6 +264,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
           nick={game.player?.nick}
           game={game}
           raceKey={raceKey}
+          rushKey={rushKey}
           ownEyes={ownEyes}
           onCompany={setCompany}
           resetKey={resetKey}
@@ -306,9 +332,9 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
                   <music.Icon size={18} aria-hidden />
                 </GlassButton>
                 {company && (
-                  <span role="status" aria-label={`Людей в зале: ${company}`} className="fade ml-auto flex items-center gap-1.5 rounded-full bg-night/60 px-3 py-2 text-[14px] font-medium tabular-nums text-ivory">
-                    <Users size={16} aria-hidden /> {company}
-                  </span>
+                  <GlassButton aria-label={`Людей в зале: ${company.length + 1}`} aria-haspopup="dialog" className="fade pointer-events-auto ml-auto gap-1.5! px-3! tabular-nums" onClick={() => setPeople(true)}>
+                    <Users size={16} aria-hidden /> {company.length + 1}
+                  </GlassButton>
                 )}
                 <GlassButton aria-label="Выйти" className={`pointer-events-auto ${company ? "" : "ml-auto"}`} onClick={leave}>
                   <X size={17} aria-hidden /> <span className="max-[359px]:hidden">Выйти</span>
@@ -366,6 +392,14 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
                 }
               : undefined
           }
+          onTeam={
+            here && company.length
+              ? () => {
+                  setPanel(null);
+                  setRushKey(rushKey + 1);
+                }
+              : undefined
+          }
           onChange={
             walking
               ? () => {
@@ -376,6 +410,8 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
           }
         />
       )}
+      {here && people && !card && <PeopleWindow people={company} me={game.player && hero && { nick: game.player.nick, hero }} onPick={setCard} onClose={() => setPeople(false)} />}
+      {here && card && <PlayerWindow nick={card} onClose={() => setCard(null)} />}
       <Rewards news={game.news} />
 
       {!immersed && (

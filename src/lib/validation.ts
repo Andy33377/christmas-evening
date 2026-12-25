@@ -20,6 +20,7 @@ export const bookingSchema = z.object({
 export const titheSchema = z.object({ stars: z.number().int().min(TITHE_STARS.min).max(TITHE_STARS.max) });
 export const shopSchema = z.object({ item: z.enum(ITEMS.map((i) => i.id) as [ItemId, ...ItemId[]]) });
 export const playerSchema = z.object({ nick: z.string().max(60), hero: z.enum([...HEROES, GOLD]) });
+export const hereSchema = z.object({ here: z.boolean() });
 export const finishSchema = z.object({ what: z.string().max(20) });
 export const answerSchema = z.object({ id: z.string().max(20), option: z.number().int().min(0).max(3) });
 export const periodSchema = z.enum(["all", "week", "day"]);

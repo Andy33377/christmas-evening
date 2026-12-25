@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DAILIES, EXTRA, isDaily, levelOf, SECRET, STORY, titleOf, type Quest } from "@/lib/game/rules";
+import { DAILIES, EXTRA, isDaily, levelOf, SECRET, STORY, TEAM, titleOf, type Quest } from "@/lib/game/rules";
 import type { GameState, QuizCard, Reward } from "@/lib/game/service";
 import { haptic, tmaFetch } from "@/lib/telegram/webapp-client";
 
@@ -18,7 +18,7 @@ const ERRORS: Record<string, string> = {
 };
 const NEWS_MS = 3600;
 const NONE: News[] = [];
-const QUESTS: readonly Quest[] = [...STORY, ...EXTRA, ...SECRET];
+const QUESTS: readonly Quest[] = [...STORY, ...EXTRA, ...TEAM, ...SECRET];
 
 /** Что написать о награде: для дела — название задания, для пяти частей — сколько уже есть */
 function newsTitle(rewards: Reward[], done: ReadonlySet<string>): string {

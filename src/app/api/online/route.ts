@@ -1,9 +1,10 @@
 import type { NextRequest } from "next/server";
 import { env } from "@/lib/env";
-import { walker } from "@/lib/game/service";
+import { markHere, walker } from "@/lib/game/service";
 import { fail, getMiniAppUser, getSeatAccess, json, rateLimited } from "@/lib/http";
 import { createTicket, isGold } from "@/lib/online/ticket";
 import { ownedMask } from "@/lib/shop/service";
+import { hereSchema } from "@/lib/validation";
 
 /**
  * Пропуск в общую прогулку для тех, кому открыта рассадка. url: null — сервер прогулки не подключён, человек гуляет один.
@@ -21,4 +22,15 @@ export async function GET(req: NextRequest) {
   const player = await walker(user.id);
   if (player?.blocked) return fail(403, "blocked");
   return json({ url: online.url, ticket: createTicket({ id: user.id, name: player?.nick ?? "", sees: true, owns: await ownedMask(user.id), gold: isGold(user.username) }, online.secret) });
+}
+
+/** Телефон говорит, что человек гуляет по залу или вышел: для списка в админке */
+export async function POST(req: NextRequest) {
+  const user = getMiniAppUser(req);
+  if (!user) return fail(401, "unauthorized");
+  if (rateLimited(`here:${user.id}`, 20, 60_000)) return fail(429, "rate_limited");
+  const parsed = hereSchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return fail(400, "invalid_input");
+  await markHere(user.id, parsed.data.here);
+  return json({ ok: true });
 }
