@@ -21,6 +21,8 @@ export type Others = {
   where(id: number): { x: number; z: number; feet: number } | null;
   /** кто ближе всех на том же этаже, но не дальше reach, м */
   nearest(x: number, z: number, feet: number, reach: number): number | null;
+  /** в кого попал луч, не дальше reach, м */
+  at(ray: THREE.Ray, reach: number): number | null;
   /** стул занят другим человеком на прогулке */
   sitsOn(seatId: string): boolean;
   clear(): void;
@@ -281,6 +283,16 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
         if (b.seat >= 0 || Math.abs(b.feet - feet) > 0.5) continue; // сидящего не обнять
         const d = Math.hypot(b.x - x, b.z - z);
         if (d < least) [best, least] = [id, d];
+      }
+      return best;
+    },
+    at(ray, reach) {
+      let [best, least] = [null as number | null, reach];
+      for (const [id, b] of bodies) {
+        if (!b.group.visible) continue;
+        const { x, y, z } = b.group.position;
+        const d = Math.hypot(ray.origin.x - x, ray.origin.z - z);
+        if (d < least && ray.distanceSqToSegment(new THREE.Vector3(x, y + 0.2, z), new THREE.Vector3(x, y + 1.75, z)) < 0.3 ** 2) [best, least] = [id, d];
       }
       return best;
     },

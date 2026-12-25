@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { E2E } from "./env";
-import { adminLogin, botUpdate, openMiniApp, openSeating, openTab, resetDb, sql, tma } from "./helpers";
+import { adminLogin, botUpdate, enterHall, openMiniApp, openSeating, openTab, resetDb, sql, tma } from "./helpers";
 
 /** Кнопки и сообщения прогулки, которые наехали друг на друга или вышли за экран, — на разных телефонах, с шапкой Telegram */
 async function crossed(page: Page) {
@@ -16,7 +16,7 @@ async function crossed(page: Page) {
     }, width > 800 ? "47px" : "0px");
     const look = () => page.evaluate(() => {
       const all = [...document.querySelectorAll<HTMLElement>("button, [role=status], [role=log], [aria-label='Прогулка по залу'] > .group")]
-        .filter((e) => e.checkVisibility({ visibilityProperty: true }) && !e.closest("[inert]") && e.getBoundingClientRect().width)
+        .filter((e) => e.checkVisibility({ visibilityProperty: true }) && !e.closest("[inert]") && e.getBoundingClientRect().width && e.getBoundingClientRect().height)
         .map((e) => ({ name: e.getAttribute("aria-label") ?? e.textContent ?? "джойстик", r: e.getBoundingClientRect() }));
       const out = all.filter(({ r }) => r.left < 0 || r.top < 46 || r.right > innerWidth || r.bottom > innerHeight).map((e) => `${e.name} за краем (${[e.r.left, e.r.top, e.r.right, e.r.bottom].map(Math.round)} из ${innerWidth}×${innerHeight})`);
       all.forEach((a, i) => all.slice(i + 1).forEach((b) => {
@@ -170,12 +170,12 @@ test("по залу можно пройтись и вернуться", async ({
   await openSeating(page, 301, { mode: "3d" });
   await expect(phase(page)).toHaveAttribute("data-phase", "ready", { timeout: 20_000 });
   const canvas = phase(page).locator("canvas");
-  // коридор загружается только на прогулке
+  // коридор загружается только для прогулки: пока человек в меню
   const corridor = page.waitForResponse((r) => r.url().includes("/models/corridor.glb") && r.ok());
-  await page.getByRole("button", { name: "Войти в зал" }).click();
+  await enterHall(page);
   await expect(page.getByRole("application", { name: "Прогулка по залу" })).toBeVisible();
   // совет перевернуть телефон — только на телефоне, который держат вертикально
-  if (isMobile) await expect(page.getByText("Переверните телефон")).toBeVisible();
+  if (isMobile) await expect(page.getByText("Переверните телефон")).toBeVisible({ timeout: 15_000 });
   else await expect(page.getByText("Переверните телефон")).toBeHidden();
   await corridor;
   await expect(page.getByText("Нажмите на стол")).toHaveCount(0);
@@ -225,8 +225,14 @@ test("по залу можно пройтись и вернуться", async ({
   await eyes.click();
   await expect(eyes).toHaveAttribute("aria-pressed", "false");
   const other = page.waitForResponse((r) => r.url().includes("/models/person_b.glb") && r.ok());
-  await page.getByRole("button", { name: "Сменить персонажа" }).click();
+  await page.getByRole("button", { name: "Задания. Уровень 1" }).click();
+  await page.getByRole("button", { name: "Изменить" }).click();
+  const menu = page.getByRole("dialog", { name: "Вход в зал" });
+  await menu.getByRole("radio", { name: "Девушка" }).click();
   await other;
+  await menu.getByRole("button", { name: "Готово" }).click();
+  await expect(menu).toHaveCount(0);
+  expect(await sql(`SELECT "hero" FROM "Player"`)).toEqual([{ hero: "b" }]);
   await page.getByRole("button", { name: "Выйти" }).click();
   await expect(page.getByRole("application", { name: "Прогулка по залу" })).toHaveCount(0);
   await expect(page.getByText("Нажмите на стол")).toBeVisible();
@@ -314,7 +320,7 @@ test("общая прогулка: двое видят друг друга, ча
     const page = await (await browser.newContext({ baseURL: E2E.baseURL, viewport: { width: 390, height: 664 }, reducedMotion: "reduce" })).newPage();
     await openSeating(page, id, { mode: "3d" });
     await expect(page.locator("[data-phase=ready]")).toBeVisible({ timeout: 40_000 });
-    await page.getByRole("button", { name: "Войти в зал" }).click();
+    await enterHall(page);
     return page;
   };
   const anna = await enter(301);
@@ -388,7 +394,7 @@ test("организатор гуляет в жёлтом свитере, ост
   await openSeating(page, 301, { mode: "3d", username: "Gold_Tester" });
   await expect(phase(page)).toHaveAttribute("data-phase", "ready", { timeout: 20_000 });
   const own = page.waitForResponse((r) => r.url().includes("/models/person_a.glb") && r.ok());
-  await page.getByRole("button", { name: "Войти в зал" }).click();
+  await enterHall(page);
   await own;
   // другой человек в прогулке видит жёлтый свитер организатора
   const guest = await browser.newPage();
@@ -401,7 +407,7 @@ test("организатор гуляет в жёлтом свитере, ост
   );
   await openSeating(guest, 302, { mode: "3d" });
   await expect(phase(guest)).toHaveAttribute("data-phase", "ready", { timeout: 20_000 });
-  await guest.getByRole("button", { name: "Войти в зал" }).click();
+  await enterHall(guest, "Девушка");
   await expect.poll(async () => (await seen).includes('"g"'), { timeout: 20_000 }).toBe(true);
   await guest.close();
   const eyes = page.getByRole("button", { name: "Смотреть своими глазами" });

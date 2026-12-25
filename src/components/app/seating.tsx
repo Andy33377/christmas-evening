@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { Eye, MessageCircle, RotateCcw, UserRound, Users, X } from "lucide-react";
+import { Eye, ListChecks, MessageCircle, RotateCcw, Users, X } from "lucide-react";
+import { Rewards } from "@/components/game/rewards";
+import type { Tab } from "@/components/game/panel";
+import { useGame } from "@/components/game/use-game";
 import { Legend, SeatMap, type SeatVisual } from "@/components/seat-map";
 import { GlassButton, Notice, PrimaryButton, SecondaryButton, StateBadge } from "@/components/ui";
 import type { PublicSeatMap } from "@/lib/booking/service";
@@ -12,9 +15,12 @@ import { heroesFor, type Hero } from "@/lib/heroes";
 import { useMusic } from "./music";
 import type { Me } from "./types";
 import { WalkButton } from "./walk-button";
+import { WalkMenu } from "./walk-menu";
 
 // Three.js не попадает в основной бандл: грузится, только когда открыта рассадка
 const Hall3D = dynamic(() => import("@/components/hall-3d"), { ssr: false, loading: () => <MapLoading /> });
+
+const GamePanel = dynamic(() => import("@/components/game/panel"), { ssr: false });
 
 const BOOK_ERRORS: Record<string, string> = {
   taken: "Это место уже занято. Пожалуйста, выберите другое.",
@@ -59,8 +65,16 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
   const [selected, setSelected] = useState<string | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   const [walking, setWalking] = useState(false);
-  const heroes = heroesFor(!!me.gold);
-  const [hero, setHero] = useState<Hero>(heroes[0]);
+  /** меню входа: пока человек выбирает персонажа и ник, зал под ним готовится */
+  const [menu, setMenu] = useState(false);
+  const [panel, setPanel] = useState<Tab | null>(null);
+  const game = useGame(me.seating, menu && !walking);
+  /** выбранный в меню персонаж; пока человек не выбирал сам — тот, кем он ходил в прошлый раз */
+  const [chosen, setChosen] = useState<Hero | null>(null);
+  const saved = heroesFor(!!me.gold).find((h) => h === game.player?.hero);
+  const hero = chosen ?? saved ?? null;
+  const [prepared, setPrepared] = useState<Hero | null>(null);
+  const [raceKey, setRaceKey] = useState(0);
   const [ownEyes, setOwnEyes] = useState(true);
   const [company, setCompany] = useState<number | null>(null);
   const music = useMusic();
@@ -76,7 +90,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
   const [info, setInfo] = useState<string | null>(null);
 
   const frame = useRef<HTMLDivElement>(null);
-  const immersed = walking || !!viewing;
+  const immersed = walking || menu || !!viewing;
   useEffect(() => onImmersed(immersed), [immersed, onImmersed]);
 
   // Выбранное место могли занять, пока человек вводил имя — тогда выбор сбрасывается сам.
@@ -107,11 +121,18 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
   const neighbour = data.seats.find((s) => s.id === asked && s.status === "taken" && s.name);
   const shownError = error ?? (lostSeat ? BOOK_ERRORS.taken : null);
 
+  const leave = () => {
+    setWalking(false);
+    setMenu(false);
+    setPanel(null);
+    setPrepared(null);
+    setChosen(null);
+  };
   const switchMode = (next: Mode) => {
     haptic("select");
     setFallback(null);
     setViewing(null);
-    setWalking(false);
+    leave();
     setMode({ mode: next, forced: true });
     try {
       localStorage.setItem(MODE_KEY, next);
@@ -211,17 +232,22 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
           focusSeatId={focusMine ? booking?.seatId : null}
           key={focusMine}
           viewSeatId={viewing}
+          lobby={menu && !walking}
+          onPrepared={setPrepared}
           walking={walking}
           hero={hero}
+          nick={game.player?.nick}
+          game={game}
+          raceKey={raceKey}
           ownEyes={ownEyes}
           onCompany={setCompany}
           resetKey={resetKey}
-          active={active}
+          active={active && !(walking && (menu || panel))}
           forced={forced}
           intro
           onFail={(reason) => {
             setViewing(null);
-            setWalking(false);
+            leave();
             setMode({ mode: "2d", forced: false });
             setFallback(reason === "slow" ? "Включили 2D-схему: на этом устройстве 3D работает медленно." : "3D недоступно на этом устройстве. Показываем 2D-схему.");
           }}
@@ -270,8 +296,8 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
               </div>
             ) : walking ? (
               <div className="fade fixed left-[calc(var(--safe-left)+16px)] right-[calc(var(--safe-right)+16px)] top-[calc(var(--safe-top)+10px)] flex items-center gap-2 group-has-data-window:invisible">
-                <GlassButton aria-label="Сменить персонажа" className="pointer-events-auto w-11 px-0!" onClick={() => setHero(heroes[(heroes.indexOf(hero) + 1) % heroes.length])}>
-                  <UserRound size={18} aria-hidden />
+                <GlassButton aria-label={`Задания. Уровень ${game.level}`} className="pointer-events-auto gap-1.5! px-3! max-[359px]:w-11 max-[359px]:px-0!" onClick={() => setPanel("tasks")}>
+                  <ListChecks size={18} aria-hidden /> <span className="tabular-nums max-[359px]:hidden">{game.level}</span>
                 </GlassButton>
                 <GlassButton aria-label="Смотреть своими глазами" aria-pressed={ownEyes} className={`pointer-events-auto w-11 px-0! ${ownEyes ? "bg-ivory/20!" : ""}`} onClick={() => setOwnEyes(!ownEyes)}>
                   <Eye size={18} aria-hidden />
@@ -284,7 +310,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
                     <Users size={16} aria-hidden /> {company}
                   </span>
                 )}
-                <GlassButton aria-label="Выйти" className={`pointer-events-auto ${company ? "" : "ml-auto"}`} onClick={() => setWalking(false)}>
+                <GlassButton aria-label="Выйти" className={`pointer-events-auto ${company ? "" : "ml-auto"}`} onClick={leave}>
                   <X size={17} aria-hidden /> <span className="max-[359px]:hidden">Выйти</span>
                 </GlassButton>
               </div>
@@ -294,7 +320,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
                 className="pointer-events-auto absolute bottom-3 left-4 group-has-data-[phase=intro]:invisible group-has-data-[phase=loading]:invisible"
                 onClick={() => {
                   haptic("tap");
-                  setWalking(true);
+                  setMenu(true);
                 }}
               />
               <GlassButton aria-label="Весь зал" className="pointer-events-auto absolute bottom-3 right-4 w-11 px-0! group-has-data-[phase=intro]:invisible group-has-data-[phase=loading]:invisible" onClick={() => setResetKey((k) => k + 1)}>
@@ -309,6 +335,48 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
           </div>
         )}
       </div>
+
+      {menu && (
+        <WalkMenu
+          game={game}
+          gold={!!me.gold}
+          hero={hero}
+          onHero={setChosen}
+          ready={hero !== null && prepared === hero}
+          changing={walking}
+          onOpen={setPanel}
+          onClose={() => (walking ? setMenu(false) : leave())}
+          onEnter={() => {
+            setMenu(false);
+            setWalking(true);
+          }}
+        />
+      )}
+      {panel && (
+        <GamePanel
+          game={game}
+          tab={panel}
+          onTab={setPanel}
+          onClose={() => setPanel(null)}
+          onRace={
+            walking
+              ? () => {
+                  setPanel(null);
+                  setRaceKey(raceKey + 1);
+                }
+              : undefined
+          }
+          onChange={
+            walking
+              ? () => {
+                  setPanel(null);
+                  setMenu(true);
+                }
+              : undefined
+          }
+        />
+      )}
+      <Rewards news={game.news} />
 
       {!immersed && (
         <div className={`z-10 w-full px-4 pb-[calc(var(--tabbar)+8px)] ${mode === "3d" ? "bg-linear-to-t from-night from-86% to-transparent pt-5" : "pt-2"}`}>

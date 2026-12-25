@@ -19,7 +19,7 @@ type Me = Place & { yaw: number };
 
 const STEP = 0.25;
 const SPEED = 1.05;
-/** Сколько клеток просматривать за кадр: путь через всю церковь находится за доли секунды и не задерживает рисование */
+/** Сколько клеток просматривать за шаг, если время не ограничено */
 const CELLS = 260;
 
 const WORDS = {
@@ -101,7 +101,7 @@ function straight(a: Place, b: Place): boolean {
   return Math.abs(feet - b.feet) < WALK.climb;
 }
 
-/** Поиск дороги по частям: next() просматривает несколько клеток. Возвращает путь, null — дороги нет, undefined — ещё ищет */
+/** Поиск дороги по частям: next() просматривает несколько клеток, но не дольше ms. Возвращает путь, null — дороги нет, undefined — ещё ищет */
 export function findWay(from: Place, to: Place, near = 0.3) {
   const cell = (n: number) => Math.round(n / STEP) * STEP;
   const start = { ...from };
@@ -110,8 +110,11 @@ export function findWay(from: Place, to: Place, near = 0.3) {
   const queue = new Queue();
   const left = (p: Place) => Math.hypot(p.x - to.x, p.z - to.z) + Math.abs(p.feet - to.feet) * 1.6;
   queue.push(left(start), 0);
-  return function next(cells = CELLS): Place[] | null | undefined {
+  return function next(cells = CELLS, ms = Infinity): Place[] | null | undefined {
+    if (ms <= 0) return undefined;
+    const till = ms < Infinity ? performance.now() + ms : Infinity;
     for (let i = 0; i < cells; i++) {
+      if (i % 8 === 7 && till < Infinity && performance.now() > till) return undefined;
       if (!queue.size) return null;
       const n = queue.pop();
       const node = nodes[n];
@@ -133,7 +136,8 @@ export function findWay(from: Place, to: Place, near = 0.3) {
           const had = seen.get(key(q));
           if (had !== undefined && (nodes[had].done || nodes[had].g <= cost)) continue;
           if (Math.abs(feet - p.feet) > WALK.climb || !passable(at, p.feet)) continue;
-          if (!passable({ x: (at.x + p.x) / 2, z: (at.z + p.z) / 2 }, p.feet)) continue;
+          // угол между клетками тоньше шага: смотрим и по дороге
+          if ([0.5, 0.25, 0.75].some((k) => !passable({ x: p.x + (at.x - p.x) * k, z: p.z + (at.z - p.z) * k }, p.feet))) continue;
           seen.set(key(q), nodes.length);
           queue.push(cost + left(q), nodes.length);
           nodes.push({ p: q, from: n, g: cost, done: false });
@@ -157,6 +161,10 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
   let job: Job | null = null;
   let search: ReturnType<typeof findWay> | null = null;
   let path: Place[] = [];
+  /** когда снова посмотреть, нельзя ли срезать угол */
+  let glance = 0;
+  /** сколько миллисекунд сейчас можно искать дорогу */
+  let think = Infinity;
   let pause = 1;
   let opened: { key: string; at: Spot } | null = null;
   let greeted = -Infinity;
@@ -190,6 +198,7 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
   const goTo = (next: Job | null) => {
     job = next;
     path = [];
+    glance = 0;
     search = next && findWay(here(), next.to);
   };
   const chairJob = (): Job | null => {
@@ -232,14 +241,18 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
   const walk = (dt: number, you: Me | null): boolean => {
     if (!path.length) return true;
     // срезает углы: идёт к самой дальней точке, до которой дорога прямая
-    let k = 0;
-    while (k + 1 < Math.min(path.length, 9) && straight(here(), path[k + 1])) k++;
-    const goal = path[k];
-    path.splice(0, k);
+    if (clock >= glance) {
+      glance = clock + 0.25;
+      let k = 0;
+      while (k + 1 < Math.min(path.length, 9) && straight(here(), path[k + 1])) k++;
+      path.splice(0, k);
+    }
+    const [goal] = path;
     const [dx, dz] = [goal.x - me.at.x, goal.z - me.at.z];
     const far = Math.hypot(dx, dz);
     if (far < 0.06) {
       path.shift();
+      glance = 0;
       return !path.length;
     }
     const ahead = { x: me.at.x + (dx / far) * 0.55, z: me.at.z + (dz / far) * 0.55 };
@@ -277,7 +290,7 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
   const work = (dt: number, you: Me | null) => {
     if (!job) return goTo(chairJob() ?? sweepJob());
     if (search) {
-      const found = search();
+      const found = search(CELLS, think);
       if (found === undefined) return;
       search = null;
       if (!found) {
@@ -322,7 +335,7 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
       } else aim += dt * 0.9;
       turnTo(aim, dt);
       if (you && inTheWay(you, me.at, 4) && random() < dt * 0.06) say("sweep", 14);
-      if (job.left <= 0 || (chairJob() && job.left < 5)) job = null;
+      if (job.left <= 0 || (job.left < 5 && chairJob())) job = null;
       return;
     }
     const c = job.chair;
@@ -380,9 +393,10 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
       if (words) say(words, 0);
       return true;
     },
-    /** dt — секунд с прошлого раза, you — человек, который гуляет */
-    step(dt: number, you: Me | null) {
+    /** dt — секунд с прошлого раза, you — человек, который гуляет, ms — сколько можно искать дорогу: остальное доищет в следующий раз */
+    step(dt: number, you: Me | null, ms = Infinity) {
       clock += dt;
+      think = ms;
       const busy = job as Job | null;
       if (!(busy?.kind === "sweep" && !search && !path.length)) {
         me.sweep = Math.max(0, me.sweep - dt * 3);

@@ -3,7 +3,7 @@ import WebSocket from "ws";
 import { wrap } from "@/components/others";
 import { createPace } from "@/components/pace";
 import { CHAT, pack, unpack, type FromRelay, type Pose } from "@/lib/online/protocol";
-import { createTicket, displayName, readGift } from "@/lib/online/ticket";
+import { createTicket, readGift } from "@/lib/online/ticket";
 import { Track } from "@/lib/online/track";
 import { cleanText, readTicket, startRelay } from "../server/online/relay.mjs";
 
@@ -22,11 +22,6 @@ describe("пропуск", () => {
     for (const bad of [`${forged}.${sig}`, body, "", null, 5, `${body}.zz`]) expect(readTicket(bad as string, SECRET)).toBeNull();
     expect(readTicket(ticket, "d".repeat(40))).toBeNull();
     expect(readTicket(ticket, SECRET, Date.now() + 200_000)).toBeNull();
-  });
-  it("имя над головой: без невидимых знаков, фамилия одной буквой", () => {
-    expect(displayName("Анна", "Кравец")).toBe("Анна К.");
-    expect(displayName(" \u202eИван\n", "")).toBe("Иван");
-    expect(displayName("я".repeat(99))).toHaveLength(20);
   });
 });
 

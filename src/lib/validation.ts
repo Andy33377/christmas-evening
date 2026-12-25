@@ -2,6 +2,7 @@ import { z } from "zod";
 import { TEMPLATE_KEYS } from "@/lib/comms/templates";
 import { TITHE_STARS } from "@/lib/tithe/rules";
 import { ITEMS, type ItemId } from "@/lib/shop/items";
+import { GOLD, HEROES } from "@/lib/heroes";
 
 const namePart = z
   .string()
@@ -18,6 +19,15 @@ export const bookingSchema = z.object({
 
 export const titheSchema = z.object({ stars: z.number().int().min(TITHE_STARS.min).max(TITHE_STARS.max) });
 export const shopSchema = z.object({ item: z.enum(ITEMS.map((i) => i.id) as [ItemId, ...ItemId[]]) });
+export const playerSchema = z.object({ nick: z.string().max(60), hero: z.enum([...HEROES, GOLD]) });
+export const finishSchema = z.object({ what: z.string().max(20) });
+export const answerSchema = z.object({ id: z.string().max(20), option: z.number().int().min(0).max(3) });
+export const periodSchema = z.enum(["all", "week", "day"]);
+export const playerActionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("block"), on: z.boolean() }),
+  z.object({ action: z.literal("rename") }),
+  z.object({ action: z.literal("reward"), xp: z.number().int().min(5).max(500) }),
+]);
 export const seatIdSchema = z.string().regex(/^T\d{2}-S\d{2}$/);
 export const stateSchema = z.object({ state: z.enum(["WAITING", "OPEN", "CLOSED"]) });
 export const moveSchema = z.object({ seatId: seatIdSchema });

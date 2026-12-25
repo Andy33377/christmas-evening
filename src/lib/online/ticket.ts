@@ -31,10 +31,3 @@ export function createTicket({ id, name, sees, owns = 0, gold = false }: { id: n
 
 /** Жёлтый свитер в прогулке: ник из GOLD_HERO_USERNAMES */
 export const isGold = (username?: string) => !!username && env.goldHeroUsernames.includes(username.toLowerCase());
-
-/** Имя над головой: имя и первая буква фамилии, без управляющих и невидимых знаков */
-export function displayName(first = "", last = ""): string {
-  const clean = (s: string) => s.replace(/[\p{C}\p{Z}]+/gu, " ").trim();
-  const [a, b] = [[...clean(first)].slice(0, 20).join(""), [...clean(last)][0]];
-  return b ? `${a} ${b}.` : a;
-}

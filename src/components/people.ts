@@ -69,7 +69,8 @@ function dress(old: THREE.Material, gold = false): THREE.Material {
   if (gold && map && !transparent) map = goldKnit(map);
   if (map) map.anisotropy = 4;
   const m = new THREE.MeshStandardMaterial({ map, vertexColors: true, side: THREE.DoubleSide, roughness: 0.78, metalness: 0 });
-  if (transparent) Object.assign(m, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
+  // брови и ресницы — тонкая плёнка. Без forceSinglePass three рисует изнанку отдельно и ради этого пересобирает материал в каждом кадре
+  if (transparent) Object.assign(m, { transparent: true, forceSinglePass: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
   else Object.assign(m, { alphaTest: 0.4, alphaToCoverage: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor }); // пряди волос с мягким краем
   living(m);
   return roomTinted(dimmable(m));

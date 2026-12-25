@@ -77,6 +77,13 @@ function toggle() {
   set(false);
 }
 
+/** Пока человек играет на рояле, музыка молчит. Возвращает, как её вернуть. На iPhone громкость страницам не подчиняется, поэтому пауза */
+export function quietMusic(): () => void {
+  if (!on || !audio) return () => {};
+  audio.pause();
+  return () => void (on && !document.hidden && audio?.play().catch(() => set(false)));
+}
+
 const watch = (w: () => void) => {
   watchers.add(w);
   return () => void watchers.delete(w);

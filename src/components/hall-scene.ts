@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { createExitSigns } from "./exit-signs";
+import { createHallThings, type HallThings } from "./hall-things";
 import { createTitheBox, type TitheBox } from "./tithe-box";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { HALL, PILLARS, ROOMS, SEATS, SIZES, STAGE, TABLES } from "@/lib/hall-layout";
@@ -17,7 +18,7 @@ import type { Corridor } from "./venue-corridor";
 import { chairMatrix } from "./loose-chair";
 import { createReflections } from "./room-gloss";
 import { roomLights } from "./room-light";
-import { dressHall, type Extra, type Fittings, type PartModel } from "./venue-rooms";
+import { dressHall, type Dressing, type Extra, type Fittings, type PartModel } from "./venue-rooms";
 import { createYardLife } from "./venue-yard";
 
 /**
@@ -392,7 +393,7 @@ export type HallScene = {
   /** остальные помещения приходят по одному */
   usePart: (m: PartModel) => void;
   /** фактуры, общие для помещений: ими отделаны и картины в зале */
-  useExtra: (x: Extra) => void;
+  useExtra: (x: Extra) => Dressing | null;
   /** подвинуть двери, стулья и свет комнат; true — ещё меняются */
   stepRooms: (ms: number) => boolean;
   /** створки дверей под нажатие */
@@ -427,6 +428,7 @@ export type HallScene = {
   moveAvatar: (at: { x: number; z: number }, ground: number, yaw: number, own: boolean, feet?: number, /** рядом нет ступеней: большая тень не повиснет в воздухе */ level?: boolean) => void;
   /** ящик для десятины у двери */
   tithe: TitheBox;
+  things: HallThings;
   /** выключатели у операторской */
   switches: Switches;
   /** отражения в комнатах, шаг съёмки; at — где человек. true — нужен ещё кадр */
@@ -642,7 +644,8 @@ export function createHallScene(): HallScene {
   const switches = createSwitches();
   const tithe = createTitheBox();
   const exits = createExitSigns();
-  nave.add(switches.group, tithe.group, exits);
+  const things = createHallThings();
+  nave.add(switches.group, tithe.group, exits, things.group);
   const haze = createHaze();
   haze.group.visible = false;
   const cutPlane = [new THREE.Plane(new THREE.Vector3(0, -1, 0), CUT)];
@@ -711,7 +714,7 @@ export function createHallScene(): HallScene {
       screen = pc ?? screen;
       scene.add(root);
     },
-    useExtra: (x) => void (models && dressHall(models.root, models.tiles, x, dimmable)),
+    useExtra: (x) => (models ? dressHall(models.root, models.tiles, x, dimmable) : null),
     shine: (renderer, at, ms) =>
       gloss.step(renderer, scene, at, ms, (room) => {
         const root = parts.get(room.part)?.root;
@@ -800,7 +803,7 @@ export function createHallScene(): HallScene {
       for (const c of covers) c.o.visible = !(inside && parts.has(c.until));
       haze.group.visible = inside;
       halo.visible = !inside;
-      switches.group.visible = tithe.group.visible = exits.visible = inside;
+      switches.group.visible = tithe.group.visible = exits.visible = things.group.visible = inside;
       labels.visible = !inside; // с места номер на столе только мешает
     },
     pullChair(id, out) {
@@ -849,7 +852,9 @@ export function createHallScene(): HallScene {
     setStatuses,
     switches,
     tithe,
+    things,
     dispose() {
+      things.dispose();
       tithe.dispose();
       gloss.dispose();
       switches.reset();

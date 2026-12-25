@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Armchair, Download, Gift, LayoutGrid, LogOut, Megaphone, MessageCircle, Settings, Users, X } from "lucide-react";
+import { Armchair, Download, Gamepad2, Gift, LayoutGrid, LogOut, Megaphone, MessageCircle, Settings, Users, X } from "lucide-react";
 import QRCode from "qrcode";
 import { TabBar } from "@/components/app/glass-tab-bar";
 import { Centered, Notice, StateBadge } from "@/components/ui";
@@ -14,6 +14,7 @@ import { AnnouncementsSection } from "./sections/announcements";
 import { CommsSection } from "./sections/comms";
 import { ExportSection } from "./sections/export";
 import { FriendSection } from "./sections/friend";
+import { GameSection } from "./sections/game";
 import { GuestsSection } from "./sections/guests";
 import { OverviewSection } from "./sections/overview";
 import { SeatingSection } from "./sections/seating";
@@ -25,6 +26,7 @@ const SECTIONS: { id: SectionId; label: string; icon: typeof Users; view: () => 
   { id: "seating", label: "Рассадка", icon: Armchair, view: SeatingSection },
   { id: "friend", label: "Тайный друг", icon: Gift, view: FriendSection },
   { id: "comms", label: "Сообщения", icon: MessageCircle, view: CommsSection },
+  { id: "game", label: "Игра", icon: Gamepad2, view: GameSection },
   { id: "announcements", label: "Объявления", icon: Megaphone, view: AnnouncementsSection },
   { id: "export", label: "Экспорт", icon: Download, view: ExportSection },
   { id: "settings", label: "Настройки", icon: Settings, view: SettingsSection },

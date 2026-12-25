@@ -1,13 +1,13 @@
 import type { NextRequest } from "next/server";
-import { prisma } from "@/lib/db";
 import { env } from "@/lib/env";
+import { walker } from "@/lib/game/service";
 import { fail, getMiniAppUser, getSeatAccess, json, rateLimited } from "@/lib/http";
-import { createTicket, displayName, isGold } from "@/lib/online/ticket";
+import { createTicket, isGold } from "@/lib/online/ticket";
 import { ownedMask } from "@/lib/shop/service";
 
 /**
  * Пропуск в общую прогулку для тех, кому открыта рассадка. url: null — сервер прогулки не подключён, человек гуляет один.
- * Имена над головами — по тому же правилу, что и на местах: только участникам канала и если организатор включил показ имён.
+ * Над головой — ник из меню перед входом: человек выбрал его сам и знает, что ник видят все в зале. Настоящего имени здесь нет.
  */
 export async function GET(req: NextRequest) {
   const user = getMiniAppUser(req);
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
   const access = await getSeatAccess(user);
   if (access === "not_member") return fail(403, "not_member");
   if (access === "unavailable") return fail(503, "membership_unavailable");
-  const settings = await prisma.eventSettings.findUnique({ where: { id: 1 }, select: { showNames: true } });
-  const names = !!settings?.showNames;
-  return json({ url: online.url, ticket: createTicket({ id: user.id, name: names ? displayName(user.first_name, user.last_name) : "", sees: names && access === "member", owns: await ownedMask(user.id), gold: isGold(user.username) }, online.secret) });
+  const player = await walker(user.id);
+  if (player?.blocked) return fail(403, "blocked");
+  return json({ url: online.url, ticket: createTicket({ id: user.id, name: player?.nick ?? "", sees: true, owns: await ownedMask(user.id), gold: isGold(user.username) }, online.secret) });
 }
