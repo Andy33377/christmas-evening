@@ -149,17 +149,17 @@ test("восстановление после временной потери с
 
 test("нажатие на занятый стул показывает, кто его зарезервировал, и открывает переписку", async ({ page, request }) => {
   await request.post("/api/bookings", { headers: tma(306, "Anna_Test"), data: { seatId: "T05-S04", firstName: "Анна", lastName: "Иванова" } });
+  await sql(`UPDATE "Seat" SET reserved=true, "reserveNote"='Семья Петровых' WHERE id='T05-S05'`);
   await openSeating(page, ME);
+  await pickSeat(page, "T05-S05");
+  await expect(page.getByText("Стол 5 · Место 5 — зарезервировано: Семья Петровых")).toBeVisible();
   await pickSeat(page, "T05-S04");
   await expect(page.getByText("Стол 5 · Место 4 — уже зарезервировано")).toBeVisible();
 
   // организатор разрешил показывать имена
-  await sql(`UPDATE "Seat" SET reserved=true, "reserveNote"='Семья Петровых' WHERE id='T05-S05'`);
   await sql(`UPDATE "EventSettings" SET "showNames"=true`);
   await page.reload();
   await openTab(page, "Рассадка");
-  await pickSeat(page, "T05-S05");
-  await expect(page.getByText("Стол 5 · Место 5 — зарезервировано: Семья Петровых")).toBeVisible();
   await pickSeat(page, "T05-S04");
   const card = page.getByRole("region", { name: "Кто занял место" });
   await expect(card).toContainText("Стол 5 · Место 4 · зарезервировано");

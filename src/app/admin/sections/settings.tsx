@@ -1,17 +1,16 @@
-import { Box, Gift, ShieldCheck, UserRound } from "lucide-react";
+import { Box, Gift, ShieldCheck } from "lucide-react";
 import type { CommsState } from "@/lib/comms/service";
 import type { FriendAdminState } from "@/lib/friend/service";
 import { SEATS, TABLES } from "@/lib/hall-layout";
 import { VENUE } from "@/lib/venue";
-import { api } from "../api";
-import { Group, Line, Loading, Switch, useAdmin, useData } from "../kit";
+import { Group, Line, Loading, useAdmin, useData } from "../kit";
 import { AccessGroup } from "./access";
 import { QueueLine } from "./comms";
 import { RuleLine } from "./friend";
-import { OpenToAllLine, StateSwitch } from "./seating";
+import { NamesLine, OpenToAllLine, StateSwitch } from "./seating";
 
 export function SettingsSection() {
-  const { overview, run, go } = useAdmin();
+  const { overview, go } = useAdmin();
   const friend = useData<FriendAdminState>("friend");
   const comms = useData<CommsState>("comms");
   if (!friend.data || !comms.data) return <Loading offline={friend.offline} />;
@@ -22,9 +21,7 @@ export function SettingsSection() {
           <StateSwitch />
         </div>
         <OpenToAllLine />
-        <Line Icon={UserRound} title="Имена на местах" text="Гости видят, кто занял место и для кого резерв">
-          <Switch label="Имена на местах" on={overview.showNames} onChange={(on) => run(() => api("state", "PATCH", { showNames: on }), on ? "Имена видны участникам" : "Имена скрыты")} />
-        </Line>
+        <NamesLine />
       </Group>
       <Group title="Тайный друг" hint="Парню всегда достаётся девушка. Девушкам может достаться кто угодно.">
         <RuleLine data={friend.data} refresh={friend.refresh} />

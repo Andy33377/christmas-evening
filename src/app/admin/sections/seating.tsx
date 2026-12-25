@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { Clock, Users } from "lucide-react";
+import { Clock, UserRound, Users } from "lucide-react";
 import { Legend, SeatMap, type SeatVisual } from "@/components/seat-map";
 import { STATE_LABEL } from "@/components/ui";
 import type { BookingState } from "@/generated/prisma/enums";
@@ -52,6 +52,16 @@ export function OpenToAllLine() {
           if (!on || (await confirmAction("Разрешить занимать места всем, кто открыл приложение?"))) run(() => api("state", "PATCH", { openToAll: on }), on ? "Место может занять любой" : "Места занимают только участники канала");
         }}
       />
+    </Line>
+  );
+}
+
+/** Видят ли гости, кто занял место. Подпись резерва видна всегда. */
+export function NamesLine() {
+  const { overview, run } = useAdmin();
+  return (
+    <Line Icon={UserRound} title="Имена на местах" text={overview.showNames ? "Гости видят, кто занял место, и могут ему написать" : "Сейчас гости не видят, кто занял место"}>
+      <Switch label="Имена на местах" on={overview.showNames} onChange={(on) => run(() => api("state", "PATCH", { showNames: on }), on ? "Имена видны участникам" : "Имена скрыты")} />
     </Line>
   );
 }
@@ -202,6 +212,7 @@ export function SeatingSection() {
       <Group>
         <OpeningTime />
         <OpenToAllLine />
+        <NamesLine />
       </Group>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
@@ -308,7 +319,7 @@ export function SeatingSection() {
           </Card>
 
           {reserves.length > 0 && (
-            <Card title="Зарезервировали" hint={`${data.showNames ? "Гости видят подпись, когда нажимают на место." : "Гости подпись не видят: в настройках выключены «Имена на местах»."} Нажмите на строку, чтобы изменить.`}>
+            <Card title="Зарезервировали" hint="Подпись видят все гости, когда нажимают на место. Нажмите на строку, чтобы изменить.">
               <ul className="max-h-[40vh] divide-y divide-line overflow-auto text-sm">
                 {reserves.map(([who, ids]) => (
                   <li key={who}>
