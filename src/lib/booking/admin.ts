@@ -95,6 +95,31 @@ export async function unreserveSeat(adminId: number, seatId: string): Promise<Re
   });
 }
 
+/** Весь стол сразу: резервируются свободные места, занятые остаются за людьми. */
+export async function reserveTable(adminId: number, tableNumber: number, note?: string): Promise<Result<"unknown_table"> & { reserved?: number; taken?: number }> {
+  const ids = SEATS.filter((s) => s.tableNumber === tableNumber).map((s) => s.id);
+  if (!ids.length) return { ok: false, error: "unknown_table" };
+  return prisma.$transaction(async (tx) => {
+    await lockSeats(tx, ids);
+    const taken = new Set((await tx.booking.findMany({ where: { seatId: { in: ids } }, select: { seatId: true } })).map((b) => b.seatId));
+    const free = ids.filter((id) => !taken.has(id));
+    await tx.seat.updateMany({ where: { id: { in: free } }, data: { reserved: true, reserveNote: note?.trim() || null } });
+    await audit(tx, adminId, "reserve_table", { tableNumber, note: note ?? null, reserved: free.length, taken: taken.size });
+    return { ok: true, reserved: free.length, taken: taken.size } as const;
+  });
+}
+
+export async function unreserveTable(adminId: number, tableNumber: number): Promise<Result<"unknown_table">> {
+  const ids = SEATS.filter((s) => s.tableNumber === tableNumber).map((s) => s.id);
+  if (!ids.length) return { ok: false, error: "unknown_table" };
+  return prisma.$transaction(async (tx) => {
+    await lockSeats(tx, ids);
+    await tx.seat.updateMany({ where: { id: { in: ids } }, data: { reserved: false, reserveNote: null } });
+    await audit(tx, adminId, "unreserve_table", { tableNumber });
+    return { ok: true } as const;
+  });
+}
+
 export type Participant = {
   bookingId: number;
   seatId: string;

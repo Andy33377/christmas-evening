@@ -31,6 +31,46 @@ export function RuleLine({ data, refresh }: { data: FriendAdminState; refresh: (
   );
 }
 
+/** После публикации: кто ещё не посмотрел, кому дарит. Их получатели могут остаться без подарка. */
+function NotOpened({ f }: { f: FriendAdminState }) {
+  const { go } = useAdmin();
+  const left = f.notOpened.length;
+  return (
+    <Card
+      title="Кто ещё не открыл"
+      action={<StatusBadge tone={left ? "gold" : "good"}>{`Открыли ${f.counts.viewed} из ${f.counts.assigned}`}</StatusBadge>}
+      hint={left ? "Эти люди ещё не посмотрели, кому дарят подарок. Пока они не откроют, их получатель может остаться без подарка. Кому именно, видно в «Все пары» у главного администратора." : undefined}
+    >
+      {!left ? (
+        <Empty>Все открыли своего получателя</Empty>
+      ) : (
+        <>
+          <ul className="max-h-80 divide-y divide-line overflow-auto text-[14px]">
+            {f.notOpened.map((p) => (
+              <li key={p.id} className="flex flex-wrap justify-between gap-x-3 py-2">
+                <span>{p.fullName}</span>
+                <span className="text-soft">{[p.contact, !p.linked && "не входил(а) в приложение"].filter(Boolean).join(" · ")}</span>
+              </li>
+            ))}
+          </ul>
+          <Btn
+            className="mt-4"
+            kind="main"
+            onClick={() => {
+              try {
+                sessionStorage.setItem("comms-audience", "friend_closed");
+              } catch {}
+              go("comms");
+            }}
+          >
+            Напомнить им
+          </Btn>
+        </>
+      )}
+    </Card>
+  );
+}
+
 /** Что осталось сделать до запуска: организатор видит один следующий шаг */
 function Steps({ f, untagged }: { f: FriendAdminState; untagged: number }) {
   const { go } = useAdmin();
@@ -74,7 +114,7 @@ export function FriendSection() {
   const [b, setB] = useState("");
   const [tester, setTester] = useState("");
   const [shown, setShown] = useState("");
-  const [pairs, setPairs] = useState<{ giver: string; receiver: string }[] | null>(null);
+  const [pairs, setPairs] = useState<{ giver: string; receiver: string; opened: boolean }[] | null>(null);
   if (!f) return <Loading offline={offline} />;
 
   const act = async (body: Record<string, unknown>, ok: string | ((r: never) => string)) => {
@@ -162,6 +202,8 @@ export function FriendSection() {
           )}
         </div>
       </Card>
+
+      {published && <NotOpened f={f} />}
 
       <Card>
         <div className="-mx-4 -mt-2.5 sm:-mx-5">
@@ -345,8 +387,11 @@ export function FriendSection() {
           {pairs && (
             <ul className="mt-3 max-h-96 divide-y divide-line overflow-auto text-[14px]">
               {pairs.map((p) => (
-                <li key={p.giver} className="py-2">
-                  {p.giver} → {p.receiver}
+                <li key={p.giver} className="flex flex-wrap justify-between gap-x-3 py-2">
+                  <span>
+                    {p.giver} → {p.receiver}
+                  </span>
+                  {published && !p.opened && <span className="text-gold-light">ещё не открыл(а)</span>}
                 </li>
               ))}
             </ul>

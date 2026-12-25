@@ -241,6 +241,8 @@ export type FriendAdminState = {
   valid: boolean;
   publishedAt: string | null;
   players: { id: number; fullName: string; playing: boolean; assigned: boolean; gender: "MALE" | "FEMALE" | null }[];
+  /** После публикации: кто ещё не открыл своего получателя (кому он дарит, не раскрывается) */
+  notOpened: { id: number; fullName: string; contact: string | null; linked: boolean }[];
   exclusions: { id: number; giver: string; receiver: string }[];
   /** администраторы для пробы и сама проба: кто проверяет, кого ему показали, открыл ли он подарок */
   admins: TrialPerson[];
@@ -277,6 +279,12 @@ export async function getFriendAdminState(): Promise<FriendAdminState> {
     valid: !!round && isValidDraw(playing.map((p) => p.id), round.assignments, forbiddenPairs(exclusions, males)) && !(noMalePairs && playing.some((p) => !p.gender)),
     publishedAt: round?.publishedAt?.toISOString() ?? null,
     players: people.map((p) => ({ id: p.id, fullName: p.fullName, playing: playing.includes(p), assigned: assigned.has(p.id), gender: p.gender })),
+    notOpened:
+      round?.status === "PUBLISHED"
+        ? people
+            .filter((p) => round.assignments.some((a) => a.giverId === p.id && !a.viewedAt))
+            .map((p) => ({ id: p.id, fullName: p.fullName, contact: p.username ? `@${p.username}` : p.phone ? `+${p.phone}` : null, linked: p.link === "LINKED" }))
+        : [],
     exclusions: exclusions.map((e) => ({ id: e.id, giver: e.giver.fullName, receiver: e.receiver.fullName })),
     admins,
     trial: tester && { giver: admins.find((a) => a.id === tester.telegramId.toString())?.name ?? "", receiver: tester.trialRecipient!, viewed: !!tester.trialOpenedAt },
@@ -284,12 +292,12 @@ export async function getFriendAdminState(): Promise<FriendAdminState> {
   };
 }
 
-/** Раскрытие пар — администраторам с полным доступом, каждый просмотр пишется в журнал. */
-export async function revealPairs(adminId: number): Promise<{ giver: string; receiver: string }[]> {
+/** Раскрытие пар — администраторам с полным доступом, каждый просмотр пишется в журнал. opened — даритель уже открыл, кому дарит. */
+export async function revealPairs(adminId: number): Promise<{ giver: string; receiver: string; opened: boolean }[]> {
   return prisma.$transaction(async (tx) => {
     const round = await tx.secretFriendRound.findFirst({ where: ACTIVE, include: { assignments: { include: { giver: true, receiver: true } } } });
     await audit(tx, adminId, "friend_reveal", { roundId: round?.id ?? null });
-    return (round?.assignments ?? []).map((a) => ({ giver: a.giver.fullName, receiver: a.receiver.fullName })).sort((x, y) => x.giver.localeCompare(y.giver, "ru"));
+    return (round?.assignments ?? []).map((a) => ({ giver: a.giver.fullName, receiver: a.receiver.fullName, opened: !!a.viewedAt })).sort((x, y) => x.giver.localeCompare(y.giver, "ru"));
   });
 }
 

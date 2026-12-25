@@ -104,6 +104,8 @@ export type Guest = {
   telegramUsername: string | null;
   telegramName: string | null;
   seat: { tableNumber: number; seatNumber: number } | null;
+  /** Тайный друг опубликован и человек в нём дарит: открыл ли своего получателя. null — не дарит */
+  friendOpened: boolean | null;
 };
 
 export async function listGuests(): Promise<Guest[]> {
@@ -113,6 +115,8 @@ export async function listGuests(): Promise<Guest[]> {
     include: { booking: { include: { seat: true } } },
   });
   const seats = new Map(users.map((u) => [u.telegramId, u.booking!.seat]));
+  const gives = await prisma.secretFriendAssignment.findMany({ where: { round: { status: "PUBLISHED" } }, select: { giverId: true, viewedAt: true } });
+  const opened = new Map(gives.map((a) => [a.giverId, !!a.viewedAt]));
   return rows.map((r) => {
     const s = r.telegramId && r.link === "LINKED" ? seats.get(r.telegramId) : undefined;
     return {
@@ -130,6 +134,7 @@ export async function listGuests(): Promise<Guest[]> {
       telegramUsername: r.telegramUsername,
       telegramName: r.telegramName,
       seat: s ? { tableNumber: s.tableNumber, seatNumber: s.seatNumber } : null,
+      friendOpened: opened.get(r.id) ?? null,
     };
   });
 }
