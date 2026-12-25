@@ -1,7 +1,8 @@
 import { prisma } from "@/lib/db";
-import { audit } from "@/lib/booking/common";
+import { audit, readState } from "@/lib/booking/common";
+import { getGroupPost, sendGroupPost } from "@/lib/group-post";
 import { botApi } from "@/lib/telegram/bot-api";
-import { BROADCAST_BUTTON, BROADCAST_IMAGE, toHtml } from "./text";
+import { BROADCAST_BUTTON, BROADCASTS, toHtml, type BroadcastKind } from "./text";
 
 /**
  * Общая рассылка от бота всем, кто его открывал. Начинается только по нажатию администратора.
@@ -23,22 +24,25 @@ async function audience() {
   return users.map((u) => u.telegramId).filter((id) => !skip.has(id));
 }
 
-const post = (chatId: number, body: string, origin: string) =>
+const post = (chatId: number, kind: BroadcastKind, body: string, origin: string) =>
   botApi("sendPhoto", {
     chat_id: chatId,
-    photo: `${origin}${BROADCAST_IMAGE}`,
+    photo: `${origin}${BROADCASTS[kind].image}`,
     caption: toHtml(body),
     parse_mode: "HTML",
     reply_markup: { inline_keyboard: [[{ text: BROADCAST_BUTTON, url: `https://t.me/${process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME ?? ""}/seats?startapp=seats` }]] },
   });
 
-export async function testBroadcast(adminId: number, body: string, origin: string) {
-  const r = await post(adminId, body, origin);
+export async function testBroadcast(adminId: number, kind: BroadcastKind, body: string, origin: string) {
+  const r = await post(adminId, kind, body, origin);
   return r.ok ? ({ ok: true } as const) : ({ ok: false, error: r.error_code === 403 ? "bot_blocked" : "send_failed" } as const);
 }
 
+/** То же сообщение постом в подключённую группу. Защита от двойного нажатия общая с обычным постом. */
+export const postToGroup = (adminId: number, kind: BroadcastKind, body: string, origin: string) => sendGroupPost(adminId, body, (chat) => post(chat, kind, body, origin));
+
 /** Создать очередь. Тем, кто уже получил этот же текст, второй раз не отправляем. */
-export async function startBroadcast(adminId: number, body: string) {
+export async function startBroadcast(adminId: number, kind: BroadcastKind, body: string) {
   const ids = await audience();
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('broadcast'))`;
@@ -46,9 +50,9 @@ export async function startBroadcast(adminId: number, body: string) {
     const got = new Set((await tx.broadcastMessage.findMany({ where: { status: "SENT", broadcast: { body } }, select: { telegramId: true } })).map((m) => m.telegramId));
     const to = ids.filter((id) => !got.has(id));
     if (!to.length) return { ok: false, error: "nobody_left" } as const;
-    const { id } = await tx.broadcast.create({ data: { body } });
+    const { id } = await tx.broadcast.create({ data: { kind, body } });
     await tx.broadcastMessage.createMany({ data: to.map((telegramId) => ({ broadcastId: id, telegramId })) });
-    await audit(tx, adminId, "broadcast_start", { id, count: to.length });
+    await audit(tx, adminId, "broadcast_start", { id, kind, count: to.length });
     return { ok: true, count: to.length } as const;
   });
 }
@@ -65,15 +69,15 @@ export async function sendBroadcast(origin: string, budgetMs = 6000) {
   let failed = 0;
   await expireStale();
   while (Date.now() - started < budgetMs) {
-    const [msg] = await prisma.$queryRaw<{ id: number; telegramId: bigint; body: string }[]>`
+    const [msg] = await prisma.$queryRaw<{ id: number; telegramId: bigint; kind: BroadcastKind; body: string }[]>`
       UPDATE "BroadcastMessage" m SET "status" = 'SENDING', "updatedAt" = now()
       FROM "Broadcast" b
       WHERE b."id" = m."broadcastId" AND m."id" = (
         SELECT "id" FROM "BroadcastMessage" WHERE "status" = 'QUEUED' ORDER BY "id" LIMIT 1 FOR UPDATE SKIP LOCKED
       )
-      RETURNING m."id", m."telegramId", b."body"`;
+      RETURNING m."id", m."telegramId", b."kind", b."body"`;
     if (!msg) return { ok: true, sent, failed, more: false, wait: 0 } as const;
-    const r = await post(Number(msg.telegramId), msg.body, origin);
+    const r = await post(Number(msg.telegramId), msg.kind, msg.body, origin);
     if (r.error_code === 429) {
       await prisma.broadcastMessage.update({ where: { id: msg.id }, data: { status: "QUEUED" } });
       return { ok: true, sent, failed, more: true, wait: r.parameters?.retry_after ?? 30 } as const;
@@ -96,11 +100,13 @@ export async function cancelBroadcast(adminId: number) {
 
 export async function getBroadcastState() {
   await expireStale();
-  const [people, last] = await Promise.all([audience(), prisma.broadcast.findFirst({ orderBy: { id: "desc" } })]);
+  const [people, last, seating, group] = await Promise.all([audience(), prisma.broadcast.findFirst({ orderBy: { id: "desc" } }), readState(), getGroupPost()]);
   const groups = last ? await prisma.broadcastMessage.groupBy({ by: ["status"], where: { broadcastId: last.id }, _count: true }) : [];
   const n = (...s: string[]) => groups.filter((g) => s.includes(g.status)).reduce((a, g) => a + g._count, 0);
   return {
     audience: people.length,
+    seatingOpen: seating === "OPEN",
+    ...group,
     last: last && { at: last.createdAt.toISOString(), sent: n("SENT"), failed: n("FAILED"), queued: n("QUEUED", "SENDING"), cancelled: n("CANCELLED") },
   };
 }

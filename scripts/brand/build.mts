@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import { C, mark, STICKERS } from "./art.mjs";
@@ -66,6 +66,8 @@ const shot = async (html: string, w: number, h: number, file: string, transparen
   await page.screenshot({ path: out + file, omitBackground: transparent, type: file.endsWith(".jpg") ? "jpeg" : "png", ...(file.endsWith(".jpg") && { quality: 90 }) });
 };
 for (const b of banners) await shot(bannerHtml(b), b.w, b.h, `${b.name}.jpg`);
+// «Рассадка открыта» тоже уходит в рассылке, поэтому копия лежит в public
+copyFileSync(`${out}banner-seating-1280x720.jpg`, `${root}public/broadcast-open.jpg`);
 await shot(avatar, 640, 640, "bot-avatar-640.png");
 await shot(invitation, 1080, 1350, "invitation-1080x1350.jpg");
 await shot(ticket, 1080, 1620, "ticket-1080x1620.jpg");

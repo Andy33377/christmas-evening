@@ -16,11 +16,15 @@ export const POST = adminRoute(async (req, adminId) => {
   switch (a.action) {
     case "test": {
       if (rateLimited(`broadcast-test:${adminId}`, 10, 60_000)) return fail(429, "rate_limited");
-      const r = await broadcast.testBroadcast(adminId, a.body, origin);
+      const r = await broadcast.testBroadcast(adminId, a.kind, a.body, origin);
+      return r.ok ? json(r) : fail(409, r.error);
+    }
+    case "group": {
+      const r = await broadcast.postToGroup(adminId, a.kind, a.body, origin);
       return r.ok ? json(r) : fail(409, r.error);
     }
     case "start": {
-      const r = await broadcast.startBroadcast(adminId, a.body);
+      const r = await broadcast.startBroadcast(adminId, a.kind, a.body);
       return r.ok ? json(r) : fail(409, r.error);
     }
     case "send":

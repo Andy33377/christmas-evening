@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
-import { cancelBroadcast, getBroadcastState, rememberBotUser, sendBroadcast, startBroadcast } from "@/lib/broadcast/service";
-import { BROADCAST_TEXT, toHtml } from "@/lib/broadcast/text";
+import { cancelBroadcast, getBroadcastState, postToGroup, rememberBotUser, sendBroadcast, startBroadcast } from "@/lib/broadcast/service";
+import { BROADCASTS, toHtml } from "@/lib/broadcast/text";
 import { optOut } from "@/lib/comms/service";
 import { botApi } from "@/lib/telegram/bot-api";
 import { ADMIN_ID, resetDb } from "./helpers/db";
@@ -19,7 +19,7 @@ afterAll(() => prisma.$disconnect());
 
 describe("рассылка всем, кто открывал бота", () => {
   it("уходит каждому один раз: баннер, текст и кнопка в рассадку", async () => {
-    expect(await startBroadcast(ADMIN_ID, "Привет, **друзья** <3")).toEqual({ ok: true, count: 3 });
+    expect(await startBroadcast(ADMIN_ID, "soon", "Привет, **друзья** <3")).toEqual({ ok: true, count: 3 });
     expect(api).not.toHaveBeenCalled();
     const [a, b] = await Promise.all([sendBroadcast(ORIGIN), sendBroadcast(ORIGIN)]);
     expect(a.sent + b.sent).toBe(3);
@@ -28,13 +28,13 @@ describe("рассылка всем, кто открывал бота", () => {
       "sendPhoto",
       expect.objectContaining({ photo: `${ORIGIN}/broadcast-seats.jpg`, caption: "Привет, <b>друзья</b> &lt;3", parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "Занять место", url: expect.stringMatching(/\/seats\?startapp=seats$/) }]] } }),
     ]);
-    expect(await startBroadcast(ADMIN_ID, "Привет, **друзья** <3")).toEqual({ ok: false, error: "nobody_left" });
-    expect(await startBroadcast(ADMIN_ID, "Другой текст")).toEqual({ ok: true, count: 3 });
+    expect(await startBroadcast(ADMIN_ID, "soon", "Привет, **друзья** <3")).toEqual({ ok: false, error: "nobody_left" });
+    expect(await startBroadcast(ADMIN_ID, "soon", "Другой текст")).toEqual({ ok: true, count: 3 });
   });
 
   it("не пишет отказавшимся и тем, чья регистрация отменена; «стоп» посреди рассылки действует сразу", async () => {
     await prisma.participant.create({ data: { fullName: "Аня", telegramId: 1n, link: "LINKED", registration: "CANCELLED" } });
-    expect(await startBroadcast(ADMIN_ID, "Текст")).toEqual({ ok: true, count: 2 });
+    expect(await startBroadcast(ADMIN_ID, "soon", "Текст")).toEqual({ ok: true, count: 2 });
     await optOut({ telegramId: 2n });
     await sendBroadcast(ORIGIN);
     expect(api.mock.calls.map(([, p]) => p.chat_id)).toEqual([3]);
@@ -42,7 +42,7 @@ describe("рассылка всем, кто открывал бота", () => {
   });
 
   it("две рассылки разом не начать; Telegram просит подождать — сообщение остаётся в очереди; остаток можно отменить", async () => {
-    const starts = await Promise.all([startBroadcast(ADMIN_ID, "Текст"), startBroadcast(ADMIN_ID, "Текст")]);
+    const starts = await Promise.all([startBroadcast(ADMIN_ID, "soon", "Текст"), startBroadcast(ADMIN_ID, "soon", "Текст")]);
     expect(starts.filter((r) => r.ok)).toHaveLength(1);
     api.mockResolvedValueOnce({ ok: false, error_code: 403 }).mockResolvedValueOnce({ ok: false, error_code: 429, parameters: { retry_after: 7 } });
     expect(await sendBroadcast(ORIGIN)).toEqual({ ok: true, sent: 0, failed: 1, more: true, wait: 7 });
@@ -51,8 +51,22 @@ describe("рассылка всем, кто открывал бота", () => {
     expect(await sendBroadcast(ORIGIN)).toMatchObject({ sent: 0, more: false });
   });
 
-  it("готовый текст помещается в подпись к картинке", () => {
-    expect(BROADCAST_TEXT.length).toBeLessThanOrEqual(1000);
-    expect(toHtml(BROADCAST_TEXT)).toContain("<b>Скоро откроем выбор мест!</b>");
+  it("«Рассадка открыта»: тот же баннер, текст и кнопка в группе и в боте; двойное нажатие — один пост", async () => {
+    await prisma.eventSettings.update({ where: { id: 1 }, data: { groupChatId: -100777n, groupTitle: "Молодёжь", state: "OPEN" } });
+    const posts = await Promise.all([postToGroup(ADMIN_ID, "open", "Открыто", ORIGIN), postToGroup(ADMIN_ID, "open", "Открыто", ORIGIN)]);
+    expect(posts.filter((r) => r.ok)).toHaveLength(1);
+    await startBroadcast(ADMIN_ID, "open", "Открыто");
+    await sendBroadcast(ORIGIN);
+    expect(api.mock.calls.map(([, p]) => p.chat_id)).toEqual([-100777, 1, 2, 3]);
+    for (const [method, p] of api.mock.calls) {
+      expect(method).toBe("sendPhoto");
+      expect(p).toMatchObject({ photo: `${ORIGIN}/broadcast-open.jpg`, reply_markup: { inline_keyboard: [[{ text: "Занять место" }]] } });
+    }
+    expect(await getBroadcastState()).toMatchObject({ seatingOpen: true, group: "Молодёжь" });
+  });
+
+  it("готовые тексты помещаются в подпись к картинке", () => {
+    for (const b of Object.values(BROADCASTS)) expect(b.text.length).toBeLessThanOrEqual(1000);
+    expect(toHtml(BROADCASTS.open.text)).toContain("<b>Рассадка открыта!</b>");
   });
 });

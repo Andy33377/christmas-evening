@@ -1,0 +1,1 @@
+ALTER TABLE "Broadcast" ADD COLUMN "kind" TEXT NOT NULL DEFAULT 'soon';

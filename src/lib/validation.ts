@@ -35,8 +35,7 @@ export const moveSchema = z.object({ seatId: seatIdSchema });
 export const seatsSchema = z.object({ seatIds: z.array(seatIdSchema).min(1).max(200), reserved: z.boolean(), note: z.string().trim().max(80).optional() });
 export const broadcastSchema = z.discriminatedUnion("action", [
   // подпись к картинке в Telegram — до 1024 знаков
-  z.object({ action: z.literal("test"), body: z.string().trim().min(1).max(1000) }),
-  z.object({ action: z.literal("start"), body: z.string().trim().min(1).max(1000) }),
+  z.object({ action: z.enum(["test", "group", "start"]), kind: z.enum(["open", "soon"]), body: z.string().trim().min(1).max(1000) }),
   z.object({ action: z.literal("send") }),
   z.object({ action: z.literal("cancel") }),
 ]);

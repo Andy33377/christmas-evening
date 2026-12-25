@@ -1,20 +1,25 @@
 import { useState } from "react";
-import { BROADCAST_BUTTON, BROADCAST_IMAGE, BROADCAST_TEXT } from "@/lib/broadcast/text";
+import { BROADCAST_BUTTON, BROADCASTS, type BroadcastKind } from "@/lib/broadcast/text";
 import type { BroadcastState } from "@/lib/broadcast/service";
 import { formatEventTime } from "@/lib/time";
 import { confirmAction } from "@/lib/telegram/webapp-client";
-import { api } from "../api";
-import { Btn, Card, Field, Textarea, useAdmin, useData } from "../kit";
+import { api, ApiError } from "../api";
+import { Btn, Card, Field, Segmented, Textarea, useAdmin, useData } from "../kit";
 
 type Portion = { sent: number; failed: number; more: boolean; wait: number };
 
-/** Рассылка всем, кто открывал бота: баннер, текст и кнопка, которая открывает рассадку */
+const KINDS = (["open", "soon"] as const).map((id) => ({ id, label: BROADCASTS[id].label }));
+
+/** Баннер, текст и кнопка, которая открывает рассадку: постом в группу и сообщением всем, кто открывал бота */
 export function BroadcastCard() {
   const { run } = useAdmin();
   const { data, refresh } = useData<BroadcastState>("broadcast", 5000);
-  const [text, setText] = useState(BROADCAST_TEXT);
+  const [kind, setKind] = useState<BroadcastKind>("open");
+  const [texts, setTexts] = useState<Record<BroadcastKind, string>>({ open: BROADCASTS.open.text, soon: BROADCASTS.soon.text });
+  const text = texts[kind];
   if (!data) return null;
-  const { last } = data;
+  const { last, group } = data;
+  const message = { kind, body: text };
 
   const sendAll = async () => {
     const total = { sent: 0, failed: 0, wait: 0 };
@@ -29,18 +34,39 @@ export function BroadcastCard() {
   };
   const done = (r: { sent: number; failed: number; wait: number }) => `Отправлено: ${r.sent}, не доставлено: ${r.failed}.${r.wait ? ` Telegram просит подождать ${r.wait} с, затем нажмите «Продолжить отправку».` : ""}`;
 
+  const early = kind === "open" && !data.seatingOpen;
+  const ask = (question: string) => confirmAction(`${early ? "Рассадка ещё закрыта: занять место пока нельзя. " : ""}${question}`);
+  const toGroup = () => api("broadcast", "POST", { action: "group", ...message });
+  const toBot = async () => {
+    await api("broadcast", "POST", { action: "start", ...message });
+    return sendAll();
+  };
+  // сначала группа: если она не приняла пост, в личные сообщения ничего не уходит и можно спокойно повторить
+  const toBoth = async () => {
+    await toGroup();
+    try {
+      return `Пост в группе. В боте: ${done(await toBot())}`;
+    } catch (e) {
+      if (e instanceof ApiError) return `Пост в группе. В боте не отправлено: ${e.message}`;
+      throw e;
+    }
+  };
+  const empty = !text.trim();
+
   return (
-    <Card title="Рассылка всем, кто открывал бота" hint="Бот может написать только тем, кто нажимал «Запустить» и не заблокировал его. Написавшим «стоп» не отправляем.">
+    <Card title="Рассылка в группу и в бот" hint="Бот может написать только тем, кто нажимал «Запустить» и не заблокировал его. Написавшим «стоп» не отправляем.">
       <div className="space-y-4">
+        <Segmented label="Какая рассылка" value={kind} options={KINDS} onChange={setKind} />
+        {early && <p className="text-[14px] text-ivory">Рассадка сейчас закрыта. Сначала откройте её в разделе «Рассадка».</p>}
         <Field label="Текст. Чтобы выделить жирным, поставьте **звёздочки**">
-          <Textarea rows={12} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
+          <Textarea rows={12} maxLength={1000} value={text} onChange={(e) => setTexts({ ...texts, [kind]: e.target.value })} />
         </Field>
         <div>
           <p className="mb-1 text-[13px] text-soft">Как увидит получатель</p>
           <div className="max-w-md">
             <div className="overflow-hidden rounded-2xl bg-raised">
               {/* eslint-disable-next-line @next/next/no-img-element -- ровно тот файл, который получит Telegram */}
-              <img src={BROADCAST_IMAGE} alt="Баннер «Выберите место»" width={1280} height={720} className="h-auto w-full" />
+              <img src={BROADCASTS[kind].image} alt={`Баннер «${BROADCASTS[kind].label}»`} width={1280} height={720} className="h-auto w-full" />
               <p className="whitespace-pre-wrap break-words px-4 py-3 text-[15px] leading-relaxed">
                 {text.split(/(\*\*[^*\n]+\*\*)/).map((part, i) => (i % 2 ? <b key={i}>{part.slice(2, -2)}</b> : part))}
               </p>
@@ -48,6 +74,10 @@ export function BroadcastCard() {
             <p className="mt-1.5 rounded-xl bg-ivory/12 py-2.5 text-center text-[15px] font-medium">{BROADCAST_BUTTON}</p>
           </div>
         </div>
+        <p className="text-[14px] text-soft">
+          {group ? `Группа: ${group}.` : "Группа не подключена. Это делается в разделе «Объявления»."}
+          {data.postedAt && ` Последний пост: ${formatEventTime(data.postedAt)}.`}
+        </p>
         {last && (
           <p className="text-[14px] text-soft">
             Последняя рассылка {formatEventTime(last.at)}: отправлено {last.sent}, не доставлено {last.failed}
@@ -73,22 +103,46 @@ export function BroadcastCard() {
               </Btn>
             </>
           ) : (
+            <>
+              {group && (
+                <Btn
+                  kind="main"
+                  disabled={empty || !data.audience}
+                  onClick={async () => {
+                    if (!(await ask(`Отправить пост в «${group}» и сообщение всем в боте? Получателей в боте: ${data.audience}. Всё уйдёт сразу.`))) return;
+                    await run(toBoth, (r: string) => r);
+                    refresh();
+                  }}
+                >
+                  В группу и всем в боте ({data.audience})
+                </Btn>
+              )}
+              <Btn
+                kind={group ? "plain" : "main"}
+                disabled={empty || !data.audience}
+                onClick={async () => {
+                  if (!(await ask(`Отправить от бота всем, кто его открывал? Получателей: ${data.audience}. Сообщение уйдёт сразу.`))) return;
+                  await run(toBot, done);
+                  refresh();
+                }}
+              >
+                Только в бот ({data.audience})
+              </Btn>
+            </>
+          )}
+          {group && (
             <Btn
-              kind="main"
-              disabled={!text.trim() || !data.audience}
+              disabled={empty}
               onClick={async () => {
-                if (!(await confirmAction(`Отправить от бота всем, кто его открывал? Получателей: ${data.audience}. Сообщение уйдёт сразу.`))) return;
-                await run(async () => {
-                  await api("broadcast", "POST", { action: "start", body: text });
-                  return sendAll();
-                }, done);
+                if (!(await ask(`Отправить пост от имени бота в «${group}»? Его увидят все.`))) return;
+                await run(toGroup, "Пост отправлен в группу");
                 refresh();
               }}
             >
-              Отправить всем ({data.audience})
+              Только в группу
             </Btn>
           )}
-          <Btn disabled={!text.trim()} onClick={() => run(() => api("broadcast", "POST", { action: "test", body: text }), "Отправлено вам в личный чат с ботом")}>
+          <Btn disabled={empty} onClick={() => run(() => api("broadcast", "POST", { action: "test", ...message }), "Отправлено вам в личный чат с ботом")}>
             Прислать только мне
           </Btn>
         </div>

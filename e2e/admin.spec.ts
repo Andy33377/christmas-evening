@@ -158,18 +158,30 @@ test("рассылка всем, кто открывал бота: себе, п�
   await botUpdate(page.request, { message: { chat: { id: 402, type: "private" }, from: { id: 402 }, text: "/start" } });
   await botUpdate(page.request, { message: { chat: { id: 403, type: "private" }, from: { id: 403 }, text: "стоп" } });
   await login(page, "Сообщения");
-  const banner = page.getByAltText("Баннер «Выберите место»");
+  const banner = page.getByAltText("Баннер «Рассадка открыта»");
   await expect(banner).toBeVisible();
   await expect.poll(() => banner.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(1280);
   await page.screenshot({ path: "test-results/broadcast.png", fullPage: true });
   await page.getByRole("button", { name: "Прислать только мне" }).click();
   await expect(page.getByText("Отправлено вам в личный чат с ботом")).toBeVisible();
   expect(await sql(`SELECT count(*)::int AS n FROM "BroadcastMessage"`)).toEqual([{ n: 0 }]);
-  await page.getByRole("button", { name: "Отправить всем (2)" }).click();
+  await page.getByRole("button", { name: "Только в бот (2)" }).click();
   await expect(page.getByText("Отправлено: 2, не доставлено: 0.")).toBeVisible();
   expect(await sql(`SELECT "telegramId" FROM "BroadcastMessage" WHERE status='SENT' ORDER BY 1`)).toEqual([{ telegramId: "401" }, { telegramId: "402" }]);
-  await page.getByRole("button", { name: "Отправить всем (2)" }).click();
+  await page.getByRole("button", { name: "Только в бот (2)" }).click();
   await expect(page.getByText("Отправлять некому: этот текст уже получили все.")).toBeVisible();
+
+  // другая рассылка: одной кнопкой в группу и всем в боте
+  await sql(`UPDATE "EventSettings" SET "groupChatId"=-100777, "groupTitle"='Молодёжь', state='WAITING'`);
+  await page.reload();
+  await openTab(page, "Сообщения");
+  await expect(page.getByText(/Рассадка сейчас закрыта/)).toBeVisible();
+  await page.getByRole("button", { name: "Скоро откроется" }).click();
+  await expect(page.getByAltText("Баннер «Скоро откроется»")).toBeVisible();
+  await expect(page.getByText(/Рассадка сейчас закрыта/)).toHaveCount(0);
+  await page.getByRole("button", { name: "В группу и всем в боте (2)" }).click();
+  await expect(page.getByText("Пост в группе. В боте: Отправлено: 2, не доставлено: 0.")).toBeVisible();
+  expect(await sql(`SELECT count(*)::int AS n FROM "AuditLog" WHERE action='group_post'`)).toEqual([{ n: 1 }]);
 });
 
 test("поиск участников", async ({ page }) => {

@@ -40,7 +40,7 @@ export async function previewPost(adminId: number, text: string): Promise<Sent> 
   return (await botApi("sendMessage", message(adminId, text))).ok ? { ok: true } : { ok: false, error: "bot_blocked" };
 }
 
-export async function sendGroupPost(adminId: number, text: string): Promise<Sent> {
+export async function sendGroupPost(adminId: number, text: string, deliver = (chat: number) => botApi("sendMessage", message(chat, text))): Promise<Sent> {
   const s = await prisma.eventSettings.findUnique({ where: { id: 1 } });
   const chat = s?.groupChatId ? Number(s.groupChatId) : env.channelId;
   if (!chat) return { ok: false, error: "no_group" };
@@ -51,12 +51,12 @@ export async function sendGroupPost(adminId: number, text: string): Promise<Sent
     data: { groupPostedAt: now },
   });
   if (!count) return { ok: false, error: "just_posted" };
-  let sent = await botApi("sendMessage", message(chat, text));
+  let sent = await deliver(Number(chat));
   // обычная группа стала супергруппой: Telegram сообщает новый номер
   const moved = sent.parameters?.migrate_to_chat_id;
   if (!sent.ok && moved) {
     await prisma.eventSettings.update({ where: { id: 1 }, data: { groupChatId: BigInt(moved) } });
-    sent = await botApi("sendMessage", message(moved, text));
+    sent = await deliver(moved);
   }
   if (sent.ok) {
     await prisma.$transaction((tx) => audit(tx, adminId, "group_post", { text }));
