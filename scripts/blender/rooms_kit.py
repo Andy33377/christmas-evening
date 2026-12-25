@@ -379,7 +379,7 @@ def store(seed=1, m=None, stuff=(0xb68a5a, 0x5c7f9a, 0xd9d6cc, 0x7b4a35, 0x6b8f5
             with near_.on(q + d_ * (0.25 + i * 0.24), 1.62, 0.02):
                 pipe([(0, 0.02, 0), (0, 0, 0.05), (0, 0.03, 0.06)], 0.006, C.steel, 5)
                 garment(mat(f"apron_{c:x}", c), 0.62 - 0.22 * i, 0.24, 0.05, sleeves=False)
-        lamp(r, (r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, 20, 0.09)
+        lamp(r, (r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, min(20, 11 * (r.x1 - r.x0) * (r.z1 - r.z0)), 0.09)  # в тесном чулане та же лампа слепит
     return inside
 
 

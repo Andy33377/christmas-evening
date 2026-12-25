@@ -373,6 +373,11 @@ def bake_vertices(o, light_only=False, passes=0):
         buf[:, :3] = np.maximum(buf[:, :3], np.array([0.3, 0.25, 0.19]))  # изнанка веток не проваливается в черноту
     else:
         calm(o, buf, passes)
+        if o.name.startswith("ART"):
+            # углы картин прячутся под рамой и выходят чёрными: светим всю картину, как её самый светлый угол
+            for p in o.data.polygons:
+                q = buf[p.loop_start:p.loop_start + p.loop_total, :3]
+                q[:] = np.maximum(q[q.sum(1).argmax()], 0.32)
     buf[:, :3], buf[:, 3] = tonemap(buf[:, :3]), 1
     at.data.foreach_set("color", buf.ravel())
     scene.cycles.samples = SAMPLES
