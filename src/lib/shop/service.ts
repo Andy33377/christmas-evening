@@ -50,7 +50,13 @@ export async function handleShopPayment(update: PaymentUpdate, call: BotCall): P
   return true;
 }
 
-/** Что человек уже купил — маска из bit */
+/** Записать подаренную вещь. Одна расписка — одна запись, сколько бы раз её ни принесли */
+export async function acceptGift(telegramId: number, gift: { key: string; bit: number }) {
+  const item = ITEMS.find((i) => i.bit === gift.bit);
+  if (item) await prisma.purchase.createMany({ data: { chargeId: gift.key, telegramId: BigInt(telegramId), item: item.id, stars: 0 }, skipDuplicates: true });
+}
+
+/** Что у человека есть, купленное и подаренное, — маска из bit */
 export async function ownedMask(telegramId: number): Promise<number> {
   const rows = await prisma.purchase.findMany({ where: { telegramId: BigInt(telegramId) }, select: { item: true }, distinct: ["item"] });
   return ITEMS.reduce((mask, i) => (rows.some((r) => r.item === i.id) ? mask | i.bit : mask), 0);

@@ -3,12 +3,16 @@ import { tmaFetch } from "@/lib/telegram/webapp-client";
 import { GOLD, type Hero } from "@/lib/heroes";
 import { BASE_HERO, isHero, PHRASES, pack, unpack, type Card, type FromRelay, type Pose } from "./protocol";
 import { Track } from "./track";
+import { afterGift, dealMs, passMs, type Deal } from "./deal";
+import { PROPOSE } from "@/lib/shop/items";
 
 /** said — что человек сказал последним и когда (performance.now), wear — надетые вещи, hugged — когда начал обниматься */
 export type Other = { id: number; hero: Hero; name: string; track: Track; said: { text: string; at: number } | null; wear: number; hugged: number };
 
 export type Online = {
   others: Map<number, Other>;
+  /** кто кому что дарит сейчас; ключ — кто дарит */
+  deals: Map<number, Deal & { to: number }>;
   /** мой номер на общей прогулке; null — связи нет */
   readonly me: number | null;
   /** моя поза; уходит не чаще SEND_MS и только если изменилась */
@@ -22,6 +26,10 @@ export type Online = {
   wear(mask: number): void;
   /** предложить человеку обняться (ask) или согласиться на его предложение (yes) */
   hug(kind: "ask" | "yes", who: number): void;
+  /** подарить вещь (её номер), сделать предложение (PROPOSE) или передумать (0) */
+  offer(who: number, item: number): void;
+  /** ответить на подарок или предложение */
+  answer(who: number, yes: boolean): void;
   /** переподключиться: после покупки нужен новый пропуск */
   renew(): void;
   leave(): void;
@@ -36,11 +44,12 @@ const MOVED = 4001;
 /**
  * Войти в общую прогулку. Не получилось — человек просто гуляет один, а подключение тихо повторяется.
  * onCount — сколько людей в зале вместе со мной (null — связи нет), onServer — что умеет сервер,
- * onHear — кто-то сказал, onAct — зовут обняться или объятие началось, onLamps — какой сейчас свет в общем зале,
+ * onDeal — кто-то дарит, согласился или отказался, onGift — расписка о подарке мне, onHear — кто-то сказал, onAct — зовут обняться или объятие началось, onLamps — какой сейчас свет в общем зале,
  * onChange — пора нарисовать кадр.
  */
-export function joinHall({ hero, wear = 0, onCount, onServer, onHear, onAct, onLamps, onChange }: { hero: Hero; wear?: number; onCount: (n: number | null) => void; onServer: (version: number) => void; onHear: (name: string, text: string) => void; onAct: (who: number, kind: "ask" | "hug", target: number) => void; onLamps: (on: boolean[]) => void; onChange: () => void }): Online {
+export function joinHall({ hero, wear = 0, onCount, onServer, onHear, onAct, onDeal, onGift, onLamps, onChange }: { hero: Hero; wear?: number; onCount: (n: number | null) => void; onServer: (version: number) => void; onHear: (name: string, text: string) => void; onAct: (who: number, kind: "ask" | "hug", target: number) => void; onDeal: (from: number, to: number, deal: Deal) => void; onGift: (receipt: string) => void; onLamps: (on: boolean[]) => void; onChange: () => void }): Online {
   const others: Online["others"] = new Map();
+  const deals: Online["deals"] = new Map();
   let ws: WebSocket | null = null;
   let inside = false;
   let me: number | null = null;
@@ -90,6 +99,7 @@ export function joinHall({ hero, wear = 0, onCount, onServer, onHear, onAct, onL
       tries = 0;
       sent = "";
       others.clear();
+      deals.clear();
       m.all?.forEach(add);
       onServer(version);
       if (shown(hero) !== BASE_HERO[hero]) post(["h", shown(hero)]);
@@ -103,6 +113,7 @@ export function joinHall({ hero, wear = 0, onCount, onServer, onHear, onAct, onL
     }
     if (m.out) {
       others.delete(m.out);
+      for (const [from, d] of deals) if (from === m.out || d.to === m.out) deal(from, d.to, d.item, 0);
       count();
     }
     m.s?.forEach(([id, ...row]) => state(id, row));
@@ -123,7 +134,34 @@ export function joinHall({ hero, wear = 0, onCount, onServer, onHear, onAct, onL
       if (kind === "hug") for (const id of [who, target]) Object.assign(others.get(id) ?? {}, { hugged: performance.now() });
       onAct(who, kind, target);
     }
+    if (m.o) deal(...m.o);
+    if (m.g) onGift(m.g);
     onChange();
+  };
+  const deal = (from: number, to: number, item: number, state: 0 | 1 | 2) => {
+    const now = performance.now();
+    const was = deals.get(from);
+    if (!state && !was) return;
+    const d = { item, to, state: (["no", "ask", "yes"] as const)[state], asked: was && state !== 1 ? was.asked : now, at: now };
+    deals.set(from, d);
+    onDeal(from, to, d);
+    if (state === 1) return;
+    setTimeout(() => {
+      if (deals.get(from) === d) deals.delete(from);
+      onChange();
+    }, dealMs(d));
+    if (!state) return;
+    const [giver, taker] = [others.get(from), others.get(to)];
+    if (item === PROPOSE) {
+      if (taker) taker.said = { text: "Да!", at: now };
+      for (const o of [giver, taker]) if (o) o.hugged = now + dealMs(d); // после кольца обнимаются
+    }
+    // вещь меняет хозяина в тот миг, когда её передали
+    setTimeout(() => {
+      if (giver) giver.wear = afterGift("give", item, giver.wear);
+      if (taker) taker.wear = afterGift("take", item, taker.wear);
+      onChange();
+    }, passMs(item));
   };
 
   const drop = () => {
@@ -137,6 +175,7 @@ export function joinHall({ hero, wear = 0, onCount, onServer, onHear, onAct, onL
     if (inside || others.size) {
       inside = false;
       others.clear();
+      deals.clear();
       count();
       onChange();
     }
@@ -192,6 +231,7 @@ export function joinHall({ hero, wear = 0, onCount, onServer, onHear, onAct, onL
 
   return {
     others,
+    deals,
     get me() {
       return inside ? me : null;
     },
@@ -211,6 +251,8 @@ export function joinHall({ hero, wear = 0, onCount, onServer, onHear, onAct, onL
       if (version >= 4) post(["w", mask]);
     },
     hug: (kind, who) => void (version >= 4 && post(["a", kind, who])),
+    offer: (who, item) => void (version >= 5 && post(["o", who, item])),
+    answer: (who, yes) => void post(["r", who, yes ? 1 : 0]),
     renew() {
       tries = 0;
       drop();

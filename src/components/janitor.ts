@@ -4,7 +4,10 @@ import { floorAt } from "@/lib/walk";
 import { createHeading, under } from "./gait";
 import { glue, solid } from "./gear";
 import { footShadow, type HallScene } from "./hall-scene";
+import { dealPose } from "./gift";
 import { shakeAt } from "./hug";
+import { type Deal, passMs } from "@/lib/online/deal";
+import { PROPOSE } from "@/lib/shop/items";
 import { caption, discard, shakePoints } from "./others";
 import { loadKit, type Figure } from "./people";
 import { roomTinted } from "./room-light";
@@ -17,6 +20,10 @@ export type Janitor = {
   where(): { x: number; z: number; feet: number } | null;
   /** ему протянули руку; false — он занят */
   salam(): boolean;
+  /** ему дарят вещь или делают предложение: слушает и отвечает; false — руки заняты */
+  offered(deal: Deal): boolean;
+  /** ответ: подарок берёт, на предложение вежливо отказывает. Меняет deal.state */
+  replies(deal: Deal, now: number): void;
   /** начать прогулку заново */
   reset(): void;
   dispose(): void;
@@ -72,6 +79,9 @@ export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D
   const [low, high, dir] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   const hands = { L: new THREE.Vector3(), R: new THREE.Vector3(), k: { L: 0, R: 0 } };
   const chairHand = new THREE.Vector3();
+  let deal: Deal | null = null;
+  /** подаренная вещь: до какого времени она у него в руках, мс */
+  let gift = { item: 0, from: 0, until: 0 };
 
   const hush = () => {
     if (speech) discard(speech);
@@ -110,7 +120,13 @@ export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D
       const { sweep, bend, carry } = me;
       const meet = me.shake >= 0 && you ? shakeAt(me.shake * 1000) : null;
       const points = meet?.k && you ? shakePoints({ ...me.at, feet: me.feet }, me.yaw, you, meet.y) : null;
-      const given = meet ? THREE.MathUtils.smoothstep(me.shake, 0, 0.45) * (1 - THREE.MathUtils.smoothstep(me.shake, 2.9, 3.35)) : 0;
+      const got = performance.now();
+      if (gift.item && got > gift.from) figure.wear(got < gift.until ? gift.item : 0);
+      if (gift.item && got > gift.until) gift.item = 0;
+      if (deal && deal.state !== "ask" && got - deal.at > 2500) deal = null;
+      const taking = deal?.state === "yes" && you ? dealPose(deal, "take", got, { ...me.at, feet: me.feet }, me.yaw, you) : null;
+      const reaching = taking?.grasp?.k ?? { L: 0, R: 0 };
+      const given = reaching.R > 0 ? reaching.R : meet ? THREE.MathUtils.smoothstep(me.shake, 0, 0.45) * (1 - THREE.MathUtils.smoothstep(me.shake, 2.9, 3.35)) : 0;
       const busy = Math.max(bend, carry);
       low.set(arc * 0.32, 0.01 + lift, -0.62 + Math.abs(arc) * 0.08);
       high.set(-0.1 + arc * 0.06, 1.24, -0.2);
@@ -128,7 +144,7 @@ export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D
       hands.k.R = 1 - given;
       hands.k.L = Math.max(sweep, busy, given);
       const turnedDir = headed(me.at.x, me.at.z, me.yaw);
-      figure.pose(me.way, me.pace, now, { sit: 0, low: sweep * 0.18 + bend * 0.45, air: 0, hold: 0, pray: 0, wave: 0, dir: turnedDir, ground: far < 9 ? under(floorAt, me.at, me.yaw, me.feet) : undefined, grasp: self.who.broom ? hands : undefined, shake: meet && points ? { ...meet, ...points, k: meet.k * points.near, pat: self.who.broom ? 0 : meet.pat * points.near } : undefined });
+      figure.pose(me.way, me.pace, now, { sit: 0, low: sweep * 0.18 + bend * 0.45, air: 0, hold: 0, pray: 0, wave: 0, dir: turnedDir, ground: far < 9 ? under(floorAt, me.at, me.yaw, me.feet) : undefined, grasp: taking?.grasp ? (self.who.broom ? { L: reaching.L ? taking.grasp.L : hands.L, R: reaching.R ? taking.grasp.R : hands.R, k: { L: Math.max(hands.k.L, reaching.L), R: Math.max(hands.k.R, reaching.R) } } : taking.grasp) : self.who.broom ? hands : undefined, box: taking?.box, shake: meet && points ? { ...meet, ...points, k: meet.k * points.near, pat: self.who.broom ? 0 : meet.pat * points.near } : undefined });
 
       const text = Math.min(1, far / 3);
       for (const s of [name, speech]) s?.scale.set(s.userData.w * text, s.userData.h * text, 1);
@@ -140,12 +156,27 @@ export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D
     },
     where: () => (kolya && group.visible ? { ...kolya.me.at, feet: kolya.me.feet } : null),
     salam: () => !!kolya?.salam(),
+    offered(next) {
+      if (!kolya?.listen(6)) return false;
+      deal = next;
+      return true;
+    },
+    replies(d, now) {
+      Object.assign(d, { state: d.item === PROPOSE ? "no" : "yes", at: now });
+      const broom = self.who.broom;
+      kolya?.listen(broom && d.state === "yes" ? 7 : 4, d.state === "yes" ? "gift" : "propose");
+      // с метлой букет не поносишь: полюбовался и убрал, а брат Анатолий гуляет с ним дальше
+      if (d.state === "yes") gift = { item: d.item, from: now + passMs(d.item), until: now + (broom ? 6500 : 90_000) };
+    },
     reset() {
       kolya = null;
       headed = createHeading();
       said = null;
       hush();
       group.visible = false;
+      deal = null;
+      gift.item = 0;
+      figure.wear(0);
     },
     dispose() {
       hush();

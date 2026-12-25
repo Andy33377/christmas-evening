@@ -2,7 +2,7 @@
  * Звуки прогулки: дверь хлопнула или щёлкнула замком, стул упал, ладони хлопнули. Считаются на месте из шума, файлов нет.
  * Звучат только в ответ на действие самого человека или рядом с ним.
  */
-export type Sound = "slam" | "latch" | "creak" | "chair" | "clap";
+export type Sound = "slam" | "latch" | "creak" | "chair" | "clap" | "bells";
 
 /** Из чего звук: удар (низкий тон, который падает), шум через фильтр, громкость и длина, с */
 type Hit = { at?: number; tone?: [number, number]; noise?: number; q?: number; gain: number; len: number };
@@ -26,6 +26,11 @@ const HITS: Record<Sound, Hit[]> = {
     { noise: 1100, q: 1.2, gain: 0.42, len: 0.07 },
     { at: 0.09, noise: 900, q: 1.5, gain: 0.2, len: 0.06 },
   ],
+  // колокольчики после «да»
+  bells: [[0, 1047], [0.16, 1319], [0.32, 1568], [0.5, 2093], [0.78, 1568], [0.94, 2093], [1.2, 2637]].flatMap(([at, f]) => [
+    { at, tone: [f, f * 0.998] as [number, number], gain: 0.16, len: 1.1 },
+    { at, tone: [f * 2.76, f * 2.75] as [number, number], gain: 0.05, len: 0.4 },
+  ]),
   clap: [
     { noise: 1350, q: 0.9, gain: 0.5, len: 0.045 },
     { tone: [240, 130], gain: 0.16, len: 0.06 },

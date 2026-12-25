@@ -54,6 +54,21 @@ export function useShop(active: boolean, onBought: () => void, note: (text: stri
     });
   }, []);
 
+  /** вещь отдали или получили: пока сайт не записал, она всё равно уже в руках */
+  const change = useCallback((bit: number, mine: boolean) => {
+    if (mine) setOwned((mask) => mask | bit);
+    put((mask) => (mine ? mask | bit : mask & ~bit));
+  }, [put]);
+  /** отнести на сайт расписку о подарке, чтобы он остался и в следующий раз */
+  const claim = useCallback(async (receipt: string) => {
+    for (let i = 0; i < 4; i++) {
+      const r = await tmaFetch("/api/shop/gift", { method: "POST", body: JSON.stringify({ receipt }) }).catch(() => null);
+      if (r?.ok) return setOwned(((await r.json()) as { owned: number }).owned);
+      if (r && r.status < 500 && r.status !== 429) return;
+      await pause(2000 * (i + 1));
+    }
+  }, []);
+
   const tap = async (id: ItemId) => {
     const item = ITEMS.find((i) => i.id === id)!;
     if (owned & item.bit) {
@@ -92,5 +107,5 @@ export function useShop(active: boolean, onBought: () => void, note: (text: stri
     }
   };
 
-  return { owned, wear: owned & chosen, tap };
+  return { owned, wear: owned & chosen, tap, change, claim };
 }

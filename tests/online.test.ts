@@ -3,7 +3,7 @@ import WebSocket from "ws";
 import { wrap } from "@/components/others";
 import { createPace } from "@/components/pace";
 import { CHAT, pack, unpack, type FromRelay, type Pose } from "@/lib/online/protocol";
-import { createTicket } from "@/lib/online/ticket";
+import { createTicket, readGift } from "@/lib/online/ticket";
 import { Track } from "@/lib/online/track";
 import { cleanText, readTicket, startRelay } from "../server/online/relay.mjs";
 
@@ -199,7 +199,7 @@ describe("сервер прогулки", () => {
   it("чат: сообщение доходит до остальных чистым, слишком частые не проходят", async () => {
     const a = await join(11);
     const b = await join(12);
-    expect(a.got.find((m) => m.hi)!.v).toBe(4);
+    expect(a.got.find((m) => m.hi)!.v).toBe(5);
     for (const bad of ["", "  \n ", "\u200b\u202e", 5, null, { a: 1 }]) a.say(["m", bad]);
     a.say(["m", " Всем\n\u202e привет! "]);
     await expect.poll(() => b.got.find((m) => m.m)?.m).toEqual([a.got.find((m) => m.hi)!.hi, "Всем привет!"]);
@@ -263,6 +263,61 @@ describe("сервер прогулки", () => {
     await expect.poll(() => a.got.some((m) => m.p)).toBe(true);
     expect(a.got.some((m) => m.a)).toBe(false);
     for (const p of [a, b]) p.ws.close();
+  });
+
+  it("подарить можно только своё и с согласия; расписка годится одному человеку", async () => {
+    const [a, b, c] = [await join(61, "", false, { owns: 2 }), await join(62), await join(63)];
+    const id = (p: typeof a) => p.got.find((m) => m.hi)!.hi!;
+    const deals = (p: typeof a) => p.got.flatMap((m) => (m.o ? [m.o] : []));
+    b.say(["r", id(a), 1]); // ничего не дарили
+    for (const bad of [[id(a), 2], [id(b), 1], [id(b), 8], [id(b), 3], [9999, 2]]) a.say(["o", ...bad]); // себе, чужую вещь, без кольца, две сразу, никому
+    a.say(["w", 2]);
+    a.say(["o", id(b), 2]);
+    await expect.poll(() => deals(b)).toEqual([[id(a), id(b), 2, 1]]);
+    c.say(["r", id(a), 1]); // дарили не ему
+    b.say(["r", id(a), 1]);
+    b.say(["r", id(a), 1]); // согласие действует один раз
+    for (const p of [a, b, c]) await expect.poll(() => deals(p)).toEqual([[id(a), id(b), 2, 1], [id(a), id(b), 2, 2]]);
+    await expect.poll(() => b.got.some((m) => m.g)).toBe(true);
+    expect([...a.got, ...c.got].some((m) => m.g)).toBe(false);
+    const receipt = b.got.find((m) => m.g)!.g!;
+    expect(readGift(receipt, 62, SECRET)).toMatchObject({ bit: 2 });
+    for (const [who, key, at] of [[61, SECRET, 0], [62, "d".repeat(40), 0], [62, SECRET, 2 * 86_400_000]] as const) expect(readGift(receipt, who, key, Date.now() + at)).toBeNull();
+    expect(readTicket(receipt, SECRET)).toBeNull(); // войти по расписке нельзя
+    // букет теперь у второго: он может его надеть и передарить, а новый человек видит его уже там
+    const d = await join(64);
+    const worn = new Map(d.got.find((m) => m.hi)!.all!.map((p) => [p[0], p[4]]));
+    expect([worn.get(id(a)), worn.get(id(b))]).toEqual([0, 2]);
+    for (const p of [a, b, c, d]) p.ws.close();
+  });
+
+  it("предложение: «нет» ничего не меняет, после «да» кольца у обоих; издалека не выйдет", async () => {
+    const [a, b] = [await join(71, "", false, { owns: 1 }), await join(72)];
+    const id = (p: typeof a) => p.got.find((m) => m.hi)!.hi!;
+    const deals = (p: typeof a) => p.got.flatMap((m) => (m.o ? [m.o[3]] : []));
+    a.say(["o", id(b), 8]);
+    await expect.poll(() => deals(b)).toEqual([1]);
+    b.say(["r", id(a), 0]);
+    await expect.poll(() => deals(a)).toEqual([1, 0]);
+    a.say(["o", id(b), 8]);
+    a.say(["o", id(b), 0]); // передумал
+    await expect.poll(() => deals(b)).toEqual([1, 0, 1, 0]);
+    b.say(["r", id(a), 1]);
+    a.say(["o", id(b), 8]);
+    await expect.poll(() => deals(b)).toEqual([1, 0, 1, 0, 1]);
+    b.say(["r", id(a), 1]);
+    await expect.poll(() => deals(a).at(-1)).toBe(2);
+    await expect.poll(() => b.got.some((m) => m.g)).toBe(true);
+    const c = await join(73);
+    expect(c.got.find((m) => m.hi)!.all!.map((p) => p[4])).toEqual([1, 1]);
+    a.say(["s", [1, 0, 0, 0, 0, 0, -1, 0]]);
+    b.say(["s", [1, 900, 0, 0, 0, 0, -1, 0]]);
+    await expect.poll(() => c.got.flatMap((m) => m.s ?? []).length).toBe(2);
+    a.say(["o", id(b), 8]);
+    a.say(["p", 0]);
+    await expect.poll(() => c.got.some((m) => m.p)).toBe(true);
+    expect(c.got.some((m) => m.o)).toBe(false);
+    for (const p of [a, b, c]) p.ws.close();
   });
 
   it("свет один на всех: виден каждому, новичку тоже; все ушли — снова горит", async () => {

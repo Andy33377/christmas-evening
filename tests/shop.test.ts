@@ -1,10 +1,12 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { ITEMS } from "@/lib/shop/items";
-import { createItemInvoice, handleShopPayment, ownedMask } from "@/lib/shop/service";
+import { acceptGift, createItemInvoice, handleShopPayment, ownedMask } from "@/lib/shop/service";
 import { handlePayment } from "@/lib/tithe/service";
 import { shopSchema } from "@/lib/validation";
 import { resetDb } from "./helpers/db";
+import { createTicket, readGift } from "@/lib/online/ticket";
+import { giftReceipt, readTicket } from "../server/online/relay.mjs";
 
 beforeEach(() => resetDb());
 afterAll(() => prisma.$disconnect());
@@ -63,5 +65,14 @@ describe("вещи за звёзды", () => {
     // десятина про вещи ничего не знает
     await handlePayment(paid("c", "tithe"), call);
     expect(await prisma.purchase.count()).toBe(2);
+  });
+
+  it("подаренное записывается один раз и без звёзд", async () => {
+    const key = "s".repeat(40);
+    const code = (id: number) => readTicket(createTicket({ id, name: "", sees: false }, key), key)!.user;
+    const gift = readGift(giftReceipt(code(7), code(8), 2, key), 8, key)!;
+    await Promise.all([acceptGift(8, gift), acceptGift(8, gift)]);
+    expect(await ownedMask(8)).toBe(2);
+    expect(await prisma.purchase.findMany({ select: { stars: true, item: true } })).toEqual([{ stars: 0, item: "bouquet" }]);
   });
 });
