@@ -152,7 +152,7 @@ export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D
         if (me.says) group.add((speech = caption(me.says.text, true)));
       }
       const carries = source?.load();
-      if (carries) putChair(carries, { x: me.at.x - Math.sin(me.yaw) * 0.52, z: me.at.z - Math.cos(me.yaw) * 0.52, yaw: me.yaw, y: me.feet, tip: 0 }, true);
+      if (carries) putChair(carries, { x: me.at.x - Math.sin(me.yaw) * 0.52, z: me.at.z - Math.cos(me.yaw) * 0.52, yaw: me.yaw, y: me.feet }, true);
       at.set(me.at.x, me.feet + 1, me.at.z);
       const far = Math.hypot(me.at.x - camera.position.x, me.at.z - camera.position.z, Math.max(0, Math.abs(me.feet + 1.2 - camera.position.y) - 1));
       const visible = far > 0.45 && hall.sees(at, 1.3) && hall.shows(at);

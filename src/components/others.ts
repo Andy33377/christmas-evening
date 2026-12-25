@@ -206,9 +206,9 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
         const seat = sits ? pose.seat : -1;
         if (seat !== b.seat && b.seat >= 0) hall.pullChair(placeAt(b.seat)!, 0);
         if (sits) {
-          // без общих вещей человек сел на стул, который здесь сдвинут или уронен: у него самого стул на месте
+          // без общих вещей человек сел на стул, который здесь сдвинут: у него самого стул на месте
           const chair = online.shared ? undefined : looseChair(sits);
-          if (chair && astray(chair)) putChair(chair, { ...chair.home, tip: 0 }, true);
+          if (chair && astray(chair)) putChair(chair, chair.home, true);
           if (moving || seat !== b.seat) hall.pullChair(sits, pose.out);
           seats.set(sits, o.id);
         }

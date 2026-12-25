@@ -164,40 +164,22 @@ export function setDoor(key: string, open: boolean, slam = false) {
   for (const d of DOORS) if (d.key === key) Object.assign(d, { open, slam });
   leaves = DOORS.map(leaf);
 }
-/** Что только что стукнуло: створка захлопнулась или закрылась, стул упал. Прогулка забирает это и озвучивает */
+/** Что только что стукнуло: створка захлопнулась или закрылась, стул качнулся и встал. Прогулка забирает это и озвучивает */
 export type Knock = Spot & { y: number; kind: "slam" | "latch" | "chair" };
 export const knocks: Knock[] = [];
 
 // --- стулья, которые можно двигать ---
-/** tip — упавший стул: 0 стоит, 1 лежит на спинке, 2 — вперёд, 3 и 4 — на боку. pull — на сколько он отодвигается, чтобы сесть */
-export type Loose = Spot & { id: string; part: Part; kind: string; y: number; yaw: number; w: number; d: number; tip: number; pull: number; home: Spot & { yaw: number; y: number } };
+/** pull — на сколько стул отодвигается, чтобы сесть */
+export type Loose = Spot & { id: string; part: Part; kind: string; y: number; yaw: number; w: number; d: number; pull: number; home: Spot & { yaw: number; y: number } };
 const PULL = 0.48;
 export const LOOSE: Loose[] = [
-  ...SEATS.map((s) => ({ s, p: toWorld(s.x, s.y), yaw: chairYaw(s) })).map(({ s, p, yaw }) => ({ id: s.id, part: "hall" as Part, kind: "hall", ...p, y: 0, yaw, w: s.width / 100, d: s.height / 100, tip: 0, pull: PULL, home: { ...p, yaw, y: 0 } })),
+  ...SEATS.map((s) => ({ s, p: toWorld(s.x, s.y), yaw: chairYaw(s) })).map(({ s, p, yaw }) => ({ id: s.id, part: "hall" as Part, kind: "hall", ...p, y: 0, yaw, w: s.width / 100, d: s.height / 100, pull: PULL, home: { ...p, yaw, y: 0 } })),
   // в планах yaw 0 — сиденьем к +z, у людей и стульев зала — к −z
-  ...PARTS.flatMap((part) => PLANS[part].chairs.map((c, i) => ({ id: `${part}:${i}`, part, kind: c.kind, x: c.x, z: c.z, y: c.y, yaw: c.yaw + Math.PI, w: c.w, d: c.d, tip: 0, pull: 0, home: { x: c.x, z: c.z, yaw: c.yaw + Math.PI, y: c.y } }))),
+  ...PARTS.flatMap((part) => PLANS[part].chairs.map((c, i) => ({ id: `${part}:${i}`, part, kind: c.kind, x: c.x, z: c.z, y: c.y, yaw: c.yaw + Math.PI, w: c.w, d: c.d, pull: 0, home: { x: c.x, z: c.z, yaw: c.yaw + Math.PI, y: c.y } }))),
 ];
 const looseById = new Map(LOOSE.map((c) => [c.id, c]));
 export const looseChair = (id: string) => looseById.get(id);
-/** Высота стула: столько места он занимает, когда упал */
-const TALL_CHAIR = 0.84;
-/** Куда упал: направление в осях стула (x — вправо, z — к спинке) */
-const FALL: Record<number, [number, number]> = { 1: [0, 1], 2: [0, -1], 3: [1, 0], 4: [-1, 0] };
-/** Из осей стула в зал: спинка смотрит на (sin yaw, cos yaw) */
-const outward = (yaw: number, lx: number, lz: number) => ({ x: lx * Math.cos(yaw) + lz * Math.sin(yaw), z: -lx * Math.sin(yaw) + lz * Math.cos(yaw) });
-const seatBlock = (c: Pick<Loose, "x" | "z" | "yaw" | "tip" | "w" | "d" | "y" | "part">): Block => {
-  const [cos, sin] = [Math.cos(c.yaw), -Math.sin(c.yaw)];
-  let [x, z, w, d] = [c.x, c.z, c.w, c.d];
-  if (c.tip) {
-    const [lx, lz] = FALL[c.tip];
-    const off = (lx ? c.w : c.d) / 2 + TALL_CHAIR / 2;
-    const o = outward(c.yaw, lx * off, lz * off);
-    [x, z] = [x + o.x, z + o.z];
-    if (lx) w = TALL_CHAIR;
-    else d = TALL_CHAIR;
-  }
-  return { x, z, hw: w / 2, hd: d / 2, cos, sin, y: c.y, tall: false, part: c.part };
-};
+const seatBlock = (c: Pick<Loose, "x" | "z" | "yaw" | "w" | "d" | "y" | "part">): Block => ({ x: c.x, z: c.z, hw: c.w / 2, hd: c.d / 2, cos: Math.cos(c.yaw), sin: -Math.sin(c.yaw), y: c.y, tall: false, part: c.part });
 const seatBlocks = new Map(LOOSE.map((c) => [c.id, seatBlock(c)]));
 /** Стулья по клеткам: мешать могут только соседние, а во всей церкви их сотни */
 const AROUND = 1.5;
@@ -222,7 +204,7 @@ export const pinned = (id: string) => stuck(id);
 /** Стулья, которые сдвинул или поставил человек (или дядя Коля): общая прогулка рассылает их остальным */
 export const movedHere = new Set<Loose>();
 /** quiet — рассказывать остальным не нужно: стул ещё несут или его сдвинули не здесь */
-export function putChair(c: Loose, to: Partial<Pick<Loose, "x" | "z" | "yaw" | "tip" | "y">>, quiet = false) {
+export function putChair(c: Loose, to: Partial<Pick<Loose, "x" | "z" | "yaw" | "y">>, quiet = false) {
   if (!quiet) movedHere.add(c);
   Object.assign(c, to);
   seatBlocks.set(c.id, seatBlock(c));
@@ -242,7 +224,8 @@ export const LIFT = 0.2;
 export function takeChair(c: Loose): boolean {
   if (held || inHands(c) || stuck(c.id) || !opened.has(c.part)) return false;
   held = c;
-  putChair(c, { tip: 0 }, true);
+  rocks.delete(c);
+  shifted.add(c);
   return true;
 }
 /** Нести стул перед собой, спинкой к себе; у стены руки сгибаются */
@@ -253,22 +236,26 @@ export function holdChair(at: Spot, yaw: number, feet: number) {
 export function carryChair(c: Loose, at: Spot, yaw: number, feet: number) {
   const [dx, dz] = [-Math.sin(yaw), -Math.cos(yaw)];
   const far = Math.min(0.62, Math.max(0.3, clearance(at, dx, dz, 0.95, feet) - 0.3));
-  putChair(c, { x: at.x + dx * far, z: at.z + dz * far, yaw, y: feet + LIFT, tip: 0 }, true);
+  putChair(c, { x: at.x + dx * far, z: at.z + dz * far, yaw, y: feet + LIFT }, true);
 }
 /** Поставить стул перед собой, на свободное место рядом с тем, куда человек смотрит. false — некуда */
 export function dropChair(at: Spot, yaw: number, feet: number): boolean {
   const c = held;
   if (!c) return false;
-  const spots: (Spot & { yaw: number })[] = [];
+  const ahead = { x: at.x - Math.sin(yaw) * 0.62, z: at.z - Math.cos(yaw) * 0.62 };
+  const nearHome = Math.hypot(c.home.x - ahead.x, c.home.z - ahead.z) < 0.45 && Math.abs(c.home.y - feet) < 0.45;
+  // ставят почти на место — стул встаёт ровно в свой ряд
+  const spots: (Spot & { yaw: number })[] = nearHome ? [c.home] : [];
   for (const far of [0.62, 0.55, 0.72, 0.85, 1])
     for (const side of [0, 0.35, -0.35, 0.7, -0.7]) spots.push({ x: at.x - Math.sin(yaw + side) * far, z: at.z - Math.cos(yaw + side) * far, yaw });
   // в тесноте — туда, где он стоял
   if (Math.hypot(c.home.x - at.x, c.home.z - at.z) < 1.3 && Math.abs(c.home.y - feet) < 0.45) spots.push(c.home);
   for (const p of spots) {
     const y = floorAt(p, feet);
-    const next = seatBlock({ ...c, ...p, tip: 0, y });
+    const next = seatBlock({ ...c, ...p, y });
     if (Math.abs(y - feet) > 0.45 || hits(next, at, WALK.radius)) continue;
     if (p !== c.home) {
+      if (partAt(p, y) !== c.part) continue;
       if (corners(next).some((q) => !within(q, 0.01, y) || Math.abs(floorAt(q, y) - y) > 0.04)) continue;
       const around = new Set([next, ...corners(next)].flatMap((q) => near.get(cell(q.x, q.z)) ?? NONE));
       if ([...around, ...leaves].some((b) => standing(b, y) && overlap(next, b) > 0.01)) continue;
@@ -281,7 +268,7 @@ export function dropChair(at: Spot, yaw: number, feet: number): boolean {
   return false;
 }
 /** Стул не на своём месте */
-export const astray = (c: Loose) => !inHands(c) && (c.tip > 0 || Math.hypot(c.x - c.home.x, c.z - c.home.z) > 0.06 || Math.abs(Math.sin((c.yaw - c.home.yaw) / 2)) > 0.06);
+export const astray = (c: Loose) => !inHands(c) && (Math.hypot(c.x - c.home.x, c.z - c.home.z) > 0.06 || Math.abs(Math.sin((c.yaw - c.home.yaw) / 2)) > 0.06);
 
 /** Всё как было: двери, стулья, закрыты все помещения, кроме зала */
 export function resetWalk() {
@@ -290,9 +277,11 @@ export function resetWalk() {
   DOORS.forEach((d) => Object.assign(d, { open: !!PLANS[d.part].doors.find((p) => p.id === d.id)!.on, slam: false }));
   held = null;
   away.clear();
+  rocks.clear();
+  press = null;
   knocks.length = 0;
   leaves = DOORS.map(leaf);
-  for (const c of LOOSE) if (astray(c)) putChair(c, { ...c.home, tip: 0 });
+  for (const c of LOOSE) if (astray(c)) putChair(c, c.home);
   movedHere.clear();
   stuck = () => false;
 }
@@ -313,6 +302,7 @@ function overlap(a: Block, b: Block): number {
 }
 /** Можно ли поставить стул так: не глубже в стену или стол, чем он уже стоит, и не с лестницы */
 function fits(now: Block, next: Block): boolean {
+  if (partAt(next, next.y) !== next.part && partAt(now, now.y) === now.part) return false; // стул остаётся в своей части церкви
   if (corners(next).some((p) => !within(p, 0.01, next.y) || Math.abs(floorAt(p, next.y) - next.y) > 0.04)) return false;
   const around = new Set([next, ...corners(next)].flatMap((p) => near.get(cell(p.x, p.z)) ?? NONE));
   for (const b of [...around, ...leaves]) {
@@ -324,11 +314,11 @@ function fits(now: Block, next: Block): boolean {
 }
 /** Человек me толкает стул на (dx, dz), from — откуда пришёлся толчок: стул едет, поворачивается и задевает соседние. false — упёрся */
 function shove(c: Loose, dx: number, dz: number, me: Spot, from: Spot = me, depth = 0): boolean {
-  if (stuck(c.id) || !opened.has(c.part) || depth > 3) return false;
+  if (stuck(c.id) || !opened.has(c.part) || depth > 1) return false;
   const now = seatBlocks.get(c.id)!;
   // толчок сбоку от середины разворачивает стул
   const [rx, rz] = [from.x - now.x, from.z - now.z];
-  const twist = Math.max(-0.09, Math.min(0.09, (rz * dx - rx * dz) * 3.5));
+  const twist = Math.max(-0.05, Math.min(0.05, (rz * dx - rx * dz) * 2.2));
   for (const spin of [twist, 0]) {
     const next = seatBlock({ ...c, x: c.x + dx, z: c.z + dz, yaw: c.yaw + spin });
     if (!fits(now, next) || (hits(next, me, WALK.radius) && !hits(now, me, WALK.radius))) continue;
@@ -345,16 +335,25 @@ function shove(c: Loose, dx: number, dz: number, me: Spot, from: Spot = me, dept
   }
   return false;
 }
-/** С разбега стул падает в ту сторону, куда его толкнули, если там есть место */
-function topple(c: Loose, dx: number, dz: number, me: Spot): boolean {
-  if (c.tip || stuck(c.id) || !opened.has(c.part)) return false;
-  const [lx, lz] = [dx * Math.cos(c.yaw) - dz * Math.sin(c.yaw), dx * Math.sin(c.yaw) + dz * Math.cos(c.yaw)];
-  const tip = Math.abs(lz) > Math.abs(lx) ? (lz > 0 ? 1 : 2) : lx > 0 ? 3 : 4;
-  const next = seatBlock({ ...c, tip });
-  if (hits(next, me, WALK.radius) || !fits(seatBlocks.get(c.id)!, next) || LOOSE.some((o) => o !== c && !inHands(o) && o.part === c.part && overlap(next, seatBlocks.get(o.id)!) > 0.03)) return false;
-  putChair(c, { tip });
-  return true;
+/**
+ * Стул качнулся от удара и встаёт обратно: сам он не падает. x и z — куда толкнули, в осях стула; t — сколько прошло, мс; a — размах, рад.
+ * Это только вид: место стула не меняется.
+ */
+export type Rock = { x: number; z: number; a: number; t: number };
+export const rocks = new Map<Loose, Rock>();
+function rock(c: Loose, dx: number, dz: number, a: number) {
+  if (rocks.has(c) || stuck(c.id)) return;
+  const [x, z] = [dx * Math.cos(c.yaw) - dz * Math.sin(c.yaw), dx * Math.sin(c.yaw) + dz * Math.cos(c.yaw)];
+  const side = Math.abs(x) > Math.abs(z);
+  rocks.set(c, { x: side ? Math.sign(x) : 0, z: side ? 0 : Math.sign(z), a, t: 0 });
+  shifted.add(c);
 }
+/** Во что человек упёрся и сколько уже давит, м непройденного пути */
+let press: { c: Loose; far: number } | null = null;
+/** Ножки сразу не едут: задетый на ходу стул остаётся на месте, сдвинется только тот, на который давят */
+const GRIP = 0.22;
+/** Насколько толкать стул медленнее, чем идти рядом с ним */
+const HEAVY = 0.7;
 
 /** Комната, в которой находится точка */
 export const roomAt = ({ x, z }: Spot, feet: number, gap = 0): Room | undefined => PLACES.find((r) => opened.has(r.part) && inBox(r, { x, z }, -gap) && feet > r.y - 0.7 && feet < r.y + r.h - 0.3);
@@ -412,39 +411,72 @@ export const pushing = { count: 0 };
 /**
  * Шаг с обходом: если прямо не пройти, человек скользит вдоль препятствия. feet — высота ступней: в прыжке можно
  * оказаться там, куда шагом не подняться. Спуститься можно с любой высоты. force — с какой скоростью человек налетает
- * на стулья: 0 — обходит их, иначе толкает, а с разбега роняет.
+ * на стулья: 0 — обходит их, иначе толкает, а с разбега они качаются.
  */
 export function move(from: Spot, dx: number, dz: number, feet = floorAt(from), force = 0): Spot {
   const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.05));
   pushing.count = 0;
+  let touched = false;
   let at = from;
   for (let i = 0; i < steps; i++) {
-    const [sx, sz] = [dx / steps, dz / steps];
-    if (force > 0) {
-      const ahead = { x: at.x + sx, z: at.z + sz };
-      for (let k = 0; k < 3; k++) {
-        const c = inTheWay(ahead, feet);
-        // стул, внутри которого человек уже стоит, он не толкает, а выходит из него
-        if (!c || !(force > 1.75 && topple(c, sx, sz, at)) && !shove(c, sx, sz, at)) break;
-        pushing.count++;
+    let [sx, sz] = [dx / steps, dz / steps];
+    const slide = (a: number) => ({ x: at.x + (sx * Math.cos(a) - sz * Math.sin(a)) * Math.cos(a), z: at.z + (sx * Math.sin(a) + sz * Math.cos(a)) * Math.cos(a) });
+    const open = (p: Spot) => free(p, feet) && floorAt(p, feet) - feet <= WALK.climb;
+    const c = force > 0 ? inTheWay({ x: at.x + sx, z: at.z + sz }, feet) : undefined;
+    // задел краем — обходит; упёрся — давит, пока стул не поедет
+    if (c && ![0.5, -0.5, 1, -1].some((a) => open(slide(a)))) {
+      touched = true;
+      pushing.count++;
+      if (press?.c !== c) {
+        press = { c, far: 0 };
+        rock(c, sx, sz, force > 1.75 ? 0.15 : 0.035);
+      }
+      press.far += Math.hypot(sx, sz);
+      if (press.far > GRIP) {
+        [sx, sz] = [sx * HEAVY, sz * HEAVY];
+        for (let k = 0; k < 2; k++) {
+          const next = inTheWay({ x: at.x + sx, z: at.z + sz }, feet);
+          if (!next || !shove(next, sx, sz, at)) break;
+        }
       }
     }
-    const next = [0, 0.5, -0.5, 1, -1, 1.35, -1.35]
-      .map((a) => ({ x: at.x + (sx * Math.cos(a) - sz * Math.sin(a)) * Math.cos(a), z: at.z + (sx * Math.sin(a) + sz * Math.cos(a)) * Math.cos(a) }))
-      .find((p) => free(p, feet) && floorAt(p, feet) - feet <= WALK.climb);
+    const next = [0, 0.5, -0.5, 1, -1, 1.35, -1.35].map(slide).find(open);
     if (!next) break;
     at = next;
     feet = Math.max(feet, floorAt(at, feet));
   }
+  if (force > 0 && !touched && (dx || dz)) press = null;
   return at;
 }
-/** Ближайшее свободное место: закрытая дверь или придвинутый стул могли оказаться прямо на человеке */
-export function escape(at: Spot, feet: number): Spot {
+/** Идёт ли створка этой двери сквозь человека, пока открывается или закрывается */
+function swept(d: Door, at: Spot, feet: number): boolean {
+  if (Math.abs(feet - d.y) > 1.2) return false;
+  const [dx, dz] = [at.x - d.hinge.x, at.z - d.hinge.z];
+  const far = Math.hypot(dx, dz);
+  if (far > d.w + WALK.radius) return false;
+  const [lo, hi] = [Math.min(d.shut, d.ajar), Math.max(d.shut, d.ajar)];
+  const side = Math.asin(Math.min(1, WALK.radius / Math.max(far, 0.01)));
+  const mid = (lo + hi) / 2;
+  const off = Math.atan2(-dz, dx) - mid;
+  return Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < (hi - lo) / 2 + side * 0.6;
+}
+/** Прямой путь между точками не идёт сквозь стену */
+const direct = (a: Spot, b: Spot, feet: number) => [0.25, 0.5, 0.75].every((k) => within({ x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k }, 0.02, feet));
+/** Ближайшее свободное место: закрытая дверь или придвинутый стул могли оказаться прямо на человеке. door — дверь, которая сейчас двигается: из-под створки отходят */
+export function escape(at: Spot, feet: number, door?: string): Spot {
+  const moving = door ? DOORS.filter((d) => d.key === door) : [];
+  if (free(at, feet) && !moving.some((d) => swept(d, at, feet))) return at;
+  if (moving.length)
+    for (let r = 0.05; r < 1.5; r += 0.05)
+      for (let a = 0; a < 24; a++) {
+        const p = { x: at.x + Math.cos((a * Math.PI) / 12) * r, z: at.z + Math.sin((a * Math.PI) / 12) * r };
+        if (free(p, feet) && !moving.some((d) => swept(d, p, feet)) && direct(at, p, feet) && Math.abs(floorAt(p, feet) - feet) <= WALK.climb) return p;
+      }
   if (free(at, feet)) return at;
   for (let r = 0.05; r < 1.2; r += 0.05)
     for (let a = 0; a < 16; a++) {
       const p = { x: at.x + Math.cos((a * Math.PI) / 8) * r, z: at.z + Math.sin((a * Math.PI) / 8) * r };
-      if (free(p, feet) && Math.abs(floorAt(p, feet) - feet) <= WALK.climb) return p;
+      if (free(p, feet) && direct(at, p, feet) && Math.abs(floorAt(p, feet) - feet) <= WALK.climb) return p;
     }
   return at;
 }
@@ -513,8 +545,8 @@ export const [BROOM] = spotsOf("broom");
 export const [DESK] = spotsOf("pc");
 
 /** Стул, на который можно сесть. loose — его можно двигать; у лавок и диванов его нет */
-export type Chair = Spot & { id: string; yaw: number; y: number; pull: number; tip: number; loose: Loose | null };
-const PEWS: Chair[] = [...spotsOf("seat"), ...spotsOf("pc")].map((s, i) => ({ id: `${s.kind}:${i}`, x: s.x, z: s.z, y: s.y, yaw: s.yaw + Math.PI, pull: 0, tip: 0, loose: null, part: s.part }));
+export type Chair = Spot & { id: string; yaw: number; y: number; pull: number; loose: Loose | null };
+const PEWS: Chair[] = [...spotsOf("seat"), ...spotsOf("pc")].map((s, i) => ({ id: `${s.kind}:${i}`, x: s.x, z: s.z, y: s.y, yaw: s.yaw + Math.PI, pull: 0, loose: null, part: s.part }));
 /** Номер места для общей прогулки: сначала стулья, потом лавки и диваны; −1 — такого нет */
 const PLACES_TO_SIT = [...LOOSE, ...PEWS].map((c) => c.id);
 const placeNumbers = new Map(PLACES_TO_SIT.map((id, i) => [id, i]));
@@ -534,7 +566,7 @@ export function chairAhead(at: Spot, yaw: number, vacant: (id: string) => boolea
     best = make();
     least = score;
   };
-  for (const c of LOOSE) if (!inHands(c) && opened.has(c.part)) look(c, () => ({ id: c.id, x: c.x, z: c.z, y: c.y, yaw: c.yaw, pull: c.pull, tip: c.tip, loose: c }));
+  for (const c of LOOSE) if (!inHands(c) && opened.has(c.part)) look(c, () => ({ id: c.id, x: c.x, z: c.z, y: c.y, yaw: c.yaw, pull: c.pull, loose: c }));
   for (const c of PEWS) if (opened.has((c as Chair & { part: Part }).part)) look(c, () => c);
   return best;
 }

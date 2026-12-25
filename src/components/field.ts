@@ -29,7 +29,7 @@ export class Field {
   private rank: Uint8Array;
 
   /** height и radius — шар вокруг предмета, по нему проверяется, виден ли он */
-  constructor(private spots: { x: number; z: number }[], private height: number, private radius: number, private levels: (i: number) => Level[]) {
+  constructor(private spots: { x: number; z: number; y?: number }[], private height: number, private radius: number, private levels: (i: number) => Level[]) {
     this.matrices = new Float32Array(spots.length * 16);
     this.colors = new Float32Array(spots.length * 3).fill(1);
     this.order = spots.map((_, i) => i);
@@ -50,6 +50,12 @@ export class Field {
     }
   }
 
+  /** Предмет переехал: в кадре ли он, решает новое место, а не то, где он стоял */
+  move(i: number, x: number, z: number, y: number) {
+    this.spots[i] = { x, z, y };
+    this.touch();
+  }
+
   /** Место или цвет предметов изменились: записать заново */
   touch() {
     for (let i = 0; i < this.spots.length; i++) for (const l of this.levels(i)) l.ids.fill(-1);
@@ -60,8 +66,8 @@ export class Field {
     const dirty = new Set<Level>();
     for (const l of all) l.shown = 0;
     for (const i of this.order) {
-      const { x, z } = this.spots[i];
-      if (frustum && !frustum.intersectsSphere(ball.set(ball.center.set(x, this.height, z), this.radius))) continue;
+      const { x, z, y = 0 } = this.spots[i];
+      if (frustum && !frustum.intersectsSphere(ball.set(ball.center.set(x, y + this.height, z), this.radius))) continue;
       const l = this.levels(i)[this.rank[i]];
       const k = l.shown++;
       if (l.ids[k] === i) continue;

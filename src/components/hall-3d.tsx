@@ -7,7 +7,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HALL, SEATS, TABLES } from "@/lib/hall-layout";
 import type { Hero } from "@/lib/heroes";
 import { CHAINS, type Part } from "@/lib/rooms";
-import { atSwitches, atTithe, ceilingAt, chairAhead, clearance, deskChair, doorAhead, doorOpen, dropChair, escape, floorAt, free, heldChair, holdChair, knocks, LIFT, move, openPart, partAt, pinChairs, pinned, placeNumber, pushing, putChair, resetWalk, setDoor, SIT_SECONDS, sitting, switchAhead, takeChair, turn, WALK, WALK_START, type Chair, type Spot } from "@/lib/walk";
+import { atSwitches, atTithe, ceilingAt, chairAhead, clearance, deskChair, doorAhead, doorOpen, dropChair, escape, floorAt, free, heldChair, holdChair, knocks, LIFT, move, openPart, partAt, pinChairs, pinned, placeNumber, pushing, resetWalk, setDoor, SIT_SECONDS, sitting, switchAhead, takeChair, turn, WALK, WALK_START, type Chair, type Spot } from "@/lib/walk";
 import { LAMPS, seatById, STAGE_FOCUS, toWorld, VENUE } from "@/lib/venue";
 import { Snowfall } from "./app/winter";
 import { createHallScene } from "./hall-scene";
@@ -507,7 +507,13 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       things: hall.things,
       others,
       locals,
-      onDoor: (at) => walker && play("creak", Math.hypot(at.x - walker.at.x, at.z - walker.at.z, (at.y - walker.feet - 1) * 2)),
+      onDoor: (at, key) => {
+        const w = walker;
+        if (!w) return;
+        play("creak", Math.hypot(at.x - w.at.x, at.z - w.at.z, (at.y - w.feet - 1) * 2));
+        const to = w.chair || w.air ? w.at : escape(w.at, w.feet, key);
+        if (to !== w.at) w.slip = to;
+      },
       onMoved: () => {
         const w = walker;
         if (w && !w.chair && !w.air && !free(w.at, w.feet)) w.slip = escape(w.at, w.feet);
@@ -694,7 +700,10 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
         setDoor(key, open, slam);
         if (open) play("creak");
         haptic("tap");
-        if (w && !free(w.at, w.feet)) w.slip = escape(w.at, w.feet);
+        if (w) {
+          const to = escape(w.at, w.feet, slam ? undefined : key);
+          if (to !== w.at) w.slip = to;
+        }
       }, true); // с места не сходит: ручка открытой двери — в соседней комнате, за ней человек ушёл бы сам
     /** Что стукнуло за кадр: звук, а от хлопка рядом вздрагивает и камера */
     const hear = () => {
@@ -848,11 +857,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       const steady = !w.air && !w.chair;
       if (load && act) inp.take = true; // «действие» со стулом в руках его ставит
       if (w.chair) w.chair.leaving ||= act || jump || push > 0.35;
-      else if (act && steady && seatNear?.tip) {
-        // упавший стул сначала поднимают
-        putChair(seatNear.loose!, { tip: 0 });
-        if (!free(w.at, w.feet)) w.slip = escape(w.at, w.feet);
-      } else if (act && steady) {
+      else if (act && steady) {
         if (seatNear) w.chair = { seat: seatNear, k: 0, leaving: false, last: w.at, free: false };
       } else if (jump && steady && !load) {
         w.up = WALK.jump;
@@ -1108,7 +1113,7 @@ export default function Hall3D({ frame: area, statuses, onSeatTap, focusSeatId, 
       }
       online?.send({ x: here.x, z: here.z, feet: w.feet, yaw: w.body, sit, low: crouched, pray: prayer, hold, kneel: gift ? 0 : kneel, air: w.air, seat: w.chair ? placeNumber(w.chair.seat.id) : -1, out });
       offerDesk(!!w.chair && deskChair(w.chair.seat) && w.chair.k === 1 && !w.chair.leaving);
-      offer(w.hug ? null : w.chair ? (w.chair.leaving ? null : "stand") : load ? "put" : seatNear ? (seatNear.tip ? "lift" : seatNear.loose && !pinned(seatNear.id) ? "sit" : "bench") : null);
+      offer(w.hug ? null : w.chair ? (w.chair.leaving ? null : "stand") : load ? "put" : seatNear ? (seatNear.loose && !pinned(seatNear.id) ? "sit" : "bench") : null);
       return (
         push > 0 || turned || !!(w.spin.x || w.spin.y) || act || w.quake > 0 || inp.take || !!w.press || !!w.slip || !!w.hug || !!called || (p.on && p.knees ? p.kneel < 1 : p.kneel > 0) || greeting < 1700 || glancing || (p.on ? p.k < 1 : p.k > 0) || lamp !== null || !!tap || w.pace > 0.02 || w.air || w.dip > 0 || w.feet !== floor || w.low !== low ||
         Math.abs(w.boom - reach) > 0.004 || camera.fov !== wide || (!!w.chair && (w.chair.leaving || w.chair.k < 1)) || (!reduced && !!(wearRef.current & GEAR.sparkler))

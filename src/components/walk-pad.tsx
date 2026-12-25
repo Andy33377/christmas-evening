@@ -12,7 +12,7 @@ import { haptic } from "@/lib/telegram/webapp-client";
 export type WalkInput = { side: number; ahead: number; run: boolean; low: boolean; lookX: number; lookY: number; zoom: number; jump: boolean; act: boolean; pray: boolean; kneel: boolean; hug: boolean; yes: number | null; /** подарить вещь или сделать предложение */ gift: number | null; /** ответ на подарок */ reply: { from: number; yes: boolean } | null; lamp: number | null; door: boolean; /** захлопнуть дверь с размаху */ slam: boolean; /** взять стул в руки или поставить */ take: boolean; say: number | string | null; gave: boolean; use: boolean; tap: { x: number; y: number } | null };
 export const stillInput = (): WalkInput => ({ side: 0, ahead: 0, run: false, low: false, lookX: 0, lookY: 0, zoom: 1, jump: false, act: false, pray: false, kneel: false, hug: false, yes: null, gift: null, reply: null, lamp: null, door: false, slam: false, take: false, say: null, gave: false, use: false, tap: null });
 /** Что предложить у стула: сесть (и взять его в руки, если он не прибит), встать, поднять упавший, поставить или ничего */
-export type ChairAct = "sit" | "bench" | "stand" | "lift" | "put" | null;
+export type ChairAct = "sit" | "bench" | "stand" | "put" | null;
 /** Дверь перед человеком: что с ней можно сделать */
 export type DoorAct = "open" | "close" | null;
 
@@ -269,11 +269,11 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
         {desk && <PadButton label="Смотреть камеры" text="Камеры" Icon={MonitorPlay} onPress={watch} className="fade h-12 px-5" />}
         {chair && !near && (
           <div className="flex gap-2">
-            {(chair === "sit" || chair === "lift") && <PadButton label="Взять стул" text="Взять" Icon={Grab} onPress={take} className="fade h-12 px-4" />}
+            {chair === "sit" && <PadButton label="Взять стул" text="Взять" Icon={Grab} onPress={take} className="fade h-12 px-4" />}
             {chair === "put" ? (
               <PadButton label="Поставить стул" text="Поставить" Icon={Armchair} onPress={take} className="fade h-12 px-5" />
             ) : (
-              <PadButton label={chair === "stand" ? "Встать" : chair === "lift" ? "Поднять стул" : "Сесть на стул"} text={chair === "stand" ? "Встать" : chair === "lift" ? "Поднять" : "Сесть"} Icon={chair === "stand" ? PersonStanding : Armchair} onPress={act} className="fade h-12 px-5" />
+              <PadButton label={chair === "stand" ? "Встать" : "Сесть на стул"} text={chair === "stand" ? "Встать" : "Сесть"} Icon={chair === "stand" ? PersonStanding : Armchair} onPress={act} className="fade h-12 px-5" />
             )}
           </div>
         )}

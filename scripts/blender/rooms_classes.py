@@ -39,8 +39,7 @@ soffit(O.N, arch_points(0.38, 1.27, 2.1), 0, -0.15, bark, P(0.82, F0 + 1.2, -3.2
 O.finish(ochre, ceil, [(1.02, ochre_w), (HB, bark)])
 LB.finish(ochre, ceil, [(1.3, ochre_w), (2.64, bark)])
 for s in (O.W, O.E):
-    for a, b in s.free(1.02):
-        s.slab(a, b, 1.005, 1.035, 0, 0.012, cap)
+    trim(s, 1.005, 1.035, 0.012, cap)
 # две ступени вниз с площадки
 for k, (z1, y) in enumerate(((-3.62, F0), (-3.92, F0 - 0.17))):
     for pts, see in (([(-0.3, y, -3.35 if k == 0 else -3.62), (2.0, y, -3.35 if k == 0 else -3.62), (2.0, y, z1), (-0.3, y, z1)], P(1, 0, -3.6)), ([(-0.3, y, z1), (2.0, y, z1), (2.0, y - 0.17, z1), (-0.3, y - 0.17, z1)], P(1, y, -6))):
@@ -99,6 +98,24 @@ closet(O.E, 6.42, eight, "eight", study, 0.84, 2.04, (2.3, 2.6, 2.3), wall=white
 for z in (3.4, 2.2, 1.0):
     with O.E.on(z, 1.68):
         canvas("ornament", 0.3, 0.86)
+# охристый коридор к празднику: еловая гирлянда под потолком, картины и доска
+for s_, u0, u1 in ((O.W, 0.7, 3.7), (O.W, 5.0, 5.95), (O.E, -2.6, 5.7)):
+    bow_garland(s_, u0, u1, 2.14, 0.1, 0.05, 46, 0.04, 0.15)
+for z, name_, w_ in ((-1.6, "worlds", 0.44), (-2.35, "sun", 0.36), (-0.4, "moldova", 0.46)):
+    with O.E.on(z, 1.62):
+        canvas(name_, w_, None, 0.02, C.oak, 0.022)
+with O.W.on(2.2, 1.6):
+    corkboard(1.1, 0.78, C.oak)
+    for x_, y_, n_, w_ in ((-0.34, 0.06, "notice", 0.26), (0.0, 0.02, "schedule", 0.32), (0.35, 0.07, "poster", 0.25)):
+        with place(x_, y_, 0.026):
+            art(n_, w_)
+with OF.N.on(-0.15, 1.58):
+    canvas("moldova", 0.4, None, 0.02, C.oak, 0.022)
+with OF.S.on(-1.7, 1.6):
+    canvas("landing", 0.6, None, 0.02, C.oak, 0.022)
+with OF.S.on(-2.6, 1.62):
+    art("calendar", 0.36)
+bow_garland(OF.S, -5.6, -0.5, 2.14, 0.1, 0.05, 40, 0.04, 0.15)
 for z in (6.2, 2.6, -1.4):
     if z == 6.2:
         panel(O, 0.82, z, 20, 0.28)
@@ -128,9 +145,8 @@ frame(O.W, *OFD, 2.06, mat("frame_red", 0x4a1f16), 0.05, 0.02)
 door("office", (0.215, OFD[0] + 0.01), (0.215, OFD[1] - 0.01), 2.04, 172, pine_leaf, y=F0)
 OF.finish(lamin, ceil, [(1.0, boards), (HB, white)])
 for s in (OF.N, OF.S, OF.W, OF.E):
-    for a, b in s.free(1.0):
-        s.slab(a, b, 0.985, 1.025, 0, 0.02, cap)
-        s.slab(a, b, 0, 0.055, 0, 0.016, cap)
+    trim(s, 0.985, 1.025, 0.02, cap)
+    trim(s, 0, 0.055, 0.016, cap)
 # балка у входа
 bx(0.35, 0.26, 2.63, -1.35, F0 + HB - 0.13, -0.975, C.white)
 with OF.N.on(-0.75):  # высокий шкаф сбоку от двери

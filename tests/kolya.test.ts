@@ -22,12 +22,12 @@ describe("дядя Коля", { timeout: 40_000 }, () => {
     expect(findWay(path.at(-1)!, from)(1e6)).not.toBeNull();
   });
 
-  it("поднимает упавшие и расставляет сдвинутые стулья, занятые не трогает", () => {
+  it("расставляет сдвинутые стулья, занятые не трогает", () => {
     PARTS.forEach(openPart);
     const hall = LOOSE.filter((c) => c.part === "hall");
     const [a, b, c] = [hall[3], hall[40], hall[90]];
-    // стулья отодвинуты назад и уронены там, где есть место
-    for (const [q, tip] of [[a, 1], [b, 0], [c, 0]] as const) putChair(q, { x: q.x + Math.sin(q.yaw) * 0.3, z: q.z + Math.cos(q.yaw) * 0.3, tip });
+    // стулья отодвинуты назад, где есть место
+    for (const q of [a, b, c]) putChair(q, { x: q.x + Math.sin(q.yaw) * 0.3, z: q.z + Math.cos(q.yaw) * 0.3 });
     pinChairs((id) => id === c.id);
     const k = createKolya(spot(1.6, 1.8), seeded());
     let steps = 0;

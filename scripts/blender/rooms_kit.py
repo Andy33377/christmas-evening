@@ -11,6 +11,7 @@ STACK = [Matrix.Identity(4)]
 SURF, SMALL, WOODS, GLASS, LEAFY, BULBS = [], [], [], [], [], []
 LUMPS, FAR = [], []  # снег сугробов — ему приложение рисует искры; FAR — поверхности со своей картинкой света (улица)
 WALK = {"zones": [], "floors": [], "blocks": [], "rooms": [], "doors": [], "switches": [], "chairs": [], "spots": []}
+MIRRORS = []  # зеркала маленьких комнат
 LOOSE, SCREENS, ARTS = [], [], []  # створки и стулья двигаются в приложении, экраны оно рисует само
 HUNG = {}  # картинки на створках: приложение вешает их на саму дверь
 KIND = {}  # материал поверхности → фактура, которую дорисует приложение
@@ -168,12 +169,17 @@ class Room:
         """Отделка строится в самом конце, когда известны все проёмы. Параметры — как у build."""
         self.look = (a, kw)
 
+    def flat_(self, col, name, y, m):
+        """Пол или потолок заходит за стены на полсантиметра: иначе на стыке светится щель."""
+        x0, x1, z0, z1 = self.x0 - 0.005, self.x1 + 0.005, self.z0 - 0.005, self.z1 + 0.005
+        SURF.append(flat_to(col, name, [P(x0, y, z0), P(x1, y, z0), P(x1, y, z1), P(x0, y, z1)], m, self.mid))
+
     def build(self, floor, ceil, bands, skirting=None, bands_of=None):
         """bands — [(до какой высоты, материал), …] снизу вверх; bands_of — свои полосы для отдельных стен."""
         if floor:
-            SURF.append(flat_to("FLOOR", "floor", [P(x, self.y, z) for x, z in ((self.x0, self.z0), (self.x1, self.z0), (self.x1, self.z1), (self.x0, self.z1))], floor, self.mid))
+            self.flat_("FLOOR", "floor", self.y, floor)
         if ceil:
-            SURF.append(flat_to("ROOF", "ceiling", [P(x, self.y + self.h, z) for x, z in ((self.x0, self.z0), (self.x1, self.z0), (self.x1, self.z1), (self.x0, self.z1))], ceil, self.mid))
+            self.flat_("ROOF", "ceiling", self.y + self.h, ceil)
         for key in "NSWE":
             s, lo = getattr(self, key), 0.0
             for hi, m in (bands_of or {}).get(key, bands):
@@ -202,6 +208,21 @@ def _free(self, y):
 
 
 Side.free = _free
+TRIM = []
+
+
+def trim(side, y0, y1, q, m, lo=None, hi=None):
+    """Рейка вдоль всей стены. Ставится в самом конце, когда известны все двери: иначе она перечёркивает проём."""
+    TRIM.append((side, y0, y1, q, m, lo, hi))
+
+
+def trims():
+    for side, y0, y1, q, m, lo, hi in TRIM:
+        for a, b in side.free((y0 + y1) / 2):
+            a, b = a if lo is None else max(a, lo), b if hi is None else min(b, hi)
+            if b - a > 0.05:
+                side.slab(a, b, y0, y1, 0, q, m)
+    TRIM.clear()
 
 
 def zone(x0, x1, z0, z1, y, h, y1=None, name=None):
@@ -227,7 +248,8 @@ def opening(side, u0, u1, h, to, m, floor=None, other=None, y0=0.0, door=None, l
         low = ya == yb == y0
         if low and not floor:
             continue
-        SURF.append(flat_to("WALLS", "reveal", [side.at(ua, ya + (0.002 if low else 0), 0), side.at(ub, yb + (0.002 if low else 0), 0), side.at(ub, yb + (0.002 if low else 0), -q), side.at(ua, ya + (0.002 if low else 0), -q)], floor if low else m, mid))
+        up = 0.002 if low else 0
+        SURF.append(flat_to("WALLS", "reveal", [side.at(ua, ya + up, 0.002), side.at(ub, yb + up, 0.002), side.at(ub, yb + up, -q - 0.002), side.at(ua, ya + up, -q - 0.002)], floor if low else m, mid))
     if y0 == 0.0 and door is not False:
         a, b = sorted((side.line, to))
         ys = [r.y, other.room.y if other else r.y]
@@ -308,6 +330,21 @@ def closet(side, u, build, name, inside, w=0.82, h=2.04, size=(1.2, 1.1, 2.3), s
     return c
 
 
+def garment(m, ln, wide=0.42, thick=0.1, sleeves=True, y=0.0):
+    """Одежда на крючке или плечиках: плечи, складки, расклёшенный низ, рукава. Верх в начале координат, лицом в +z."""
+    def body(i, j):  # i — вокруг, j — сверху вниз
+        a = i * 2 * math.pi
+        w = wide / 2 * (0.32 + 0.68 * min(1, j / 0.1) ** 0.6) * (1 - 0.1 * math.sin(math.pi * min(1, j * 1.4)) + 0.1 * j)
+        d = thick / 2 * (0.6 + 0.5 * j) * (1 + 0.28 * j * math.sin(a * 5 + 1))
+        return P(w * math.cos(a), y - 0.05 * min(1, j / 0.1) - ln * j, d * math.sin(a))
+    put(grid("DECOR", "garment", 24, 9, body, m))
+    if sleeves:
+        for s in (-1, 1):
+            put(tube("DECOR", "sleeve", [P(s * wide * 0.44, y - 0.07, 0), P(s * wide * 0.53, y - 0.3, 0.012), P(s * wide * 0.55, y - 0.62, 0.03)], lambda t: thick * (0.52 - 0.12 * t), 10, m))
+        pipe([(-0.06, y + 0.0, thick * 0.3), (0, y - 0.05, thick * 0.42), (0.06, y + 0.0, thick * 0.3), (0, y + 0.015, -thick * 0.25)], 0.016, m, 6, True)
+        pipe([(0, y - 0.06, thick * 0.38), (0, y - ln * 0.96, thick * 0.6)], 0.004, C.steel, 4)
+
+
 def store(seed=1, m=None, stuff=(0xb68a5a, 0x5c7f9a, 0xd9d6cc, 0x7b4a35, 0x6b8f5a)):
     """Чулан: стеллаж с коробками у дальней стены, ведро и швабра."""
     def inside(r, k):
@@ -325,6 +362,7 @@ def store(seed=1, m=None, stuff=(0xb68a5a, 0x5c7f9a, 0xd9d6cc, 0x7b4a35, 0x6b8f5
                         break
                     if g.random() < 0.82:
                         boxes(x + bw / 2, 0.18, [(bw, bh, 0.26, g.choice(stuff), 0)], y + 0.004)
+                        bx(bw * 0.42, 0.045, 0.002, x + bw / 2, y + bh * 0.55, 0.3115, C.paper, cut=0)
                     x += bw + g.uniform(0.02, 0.07)
         side_ = getattr(r, "E" if k in "NS" else "S")
         q = side_.span[0] if (OUT[k][0] + OUT[k][1]) > 0 else side_.span[1]
@@ -333,7 +371,15 @@ def store(seed=1, m=None, stuff=(0xb68a5a, 0x5c7f9a, 0xd9d6cc, 0x7b4a35, 0x6b8f5
             cyl(0, 0.16, 0.0, 0.24, 0.1, C.blue, 0.13, 12)
             pipe([(0.02, 0.05, 0.16), (0.03, 1.35, 0.04)], 0.011, C.oak, 5)
             bx(0.26, 0.05, 0.1, 0.02, 0.27, 0.16, mat("mop", 0x8d97b0), 0.02, cut=0)
-        lamp(r, (r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, 9, 0.09)
+        near_ = getattr(r, "W" if k in "NS" else "N")  # напротив — крючки с халатом, сумкой и веником
+        q = near_.span[0] if (OUT[k][0] + OUT[k][1]) > 0 else near_.span[1]
+        d_ = 1 if (OUT[k][0] + OUT[k][1]) > 0 else -1
+        near_.slab(*sorted((q + d_ * 0.14, q + d_ * 0.6)), 1.6, 1.68, 0, 0.018, C.oak, cut=0)
+        for i, c in enumerate((0x4f6f8f, 0xa88b5c)):
+            with near_.on(q + d_ * (0.25 + i * 0.24), 1.62, 0.02):
+                pipe([(0, 0.02, 0), (0, 0, 0.05), (0, 0.03, 0.06)], 0.006, C.steel, 5)
+                garment(mat(f"apron_{c:x}", c), 0.62 - 0.22 * i, 0.24, 0.05, sleeves=False)
+        lamp(r, (r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, 20, 0.09)
     return inside
 
 
@@ -378,9 +424,34 @@ def toilet(r, k):
         bx(0.32, 0.01, 0.2, 0, 0.886, 0.17, mat("bowl_in", 0xd3dcde), 0.004, cut=0)
         cyl(0, 0.1, 0.0, 0.76, 0.06, w, 0.05, 12)
         pipe([(0, 0.88, 0.05), (0, 1.02, 0.06), (0, 1.03, 0.16)], 0.011, C.chrome, 6)
-        bx(0.42, 0.56, 0.012, 0, 1.5, 0.008, mat("mirror_base", 0x8c9496), cut=0)
+        mirror(0.44, 0.6, 0, 1.5)
+        bx(0.46, 0.018, 0.12, 0, 1.14, 0.062, C.white, 0.004, cut=0)  # полочка: мыло, стакан, веточка
+        cyl(-0.15, 0.065, 1.149, 1.25, 0.026, mat("soap", 0x7fb3a6), 0.026, 12)
+        pipe([(-0.15, 1.25, 0.065), (-0.15, 1.29, 0.065), (-0.15, 1.29, 0.105)], 0.006, C.chrome, 5)
+        cyl(0.16, 0.065, 1.149, 1.21, 0.028, C.white, 0.034, 12)
+        leafy(0.16, 1.2, 0.065, 0.06, 0.12, 6, 0.06, 0.02, seed=3, stems=4)
         solid(0.42, 0.32, 0, 0.16)
-    lamp(r, (r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, 14, 0.11)
+    d_ = OUT[k][0] + OUT[k][1]
+    with side_.on(m_ + d_ * 0.36, 1.12):  # полотенце на кольце
+        pipe([(0.07 * math.cos(q), 0.07 * math.sin(q), 0.03) for q in (k_ * math.pi / 6 for k_ in range(12))], 0.006, C.chrome, 5, True)
+        garment(mat("towel", 0xb9544a), 0.4, 0.2, 0.04, sleeves=False, y=-0.03)
+    with s.on(a + 0.17, 0, 0.16):  # ёршик и ведёрко
+        cyl(0, 0, 0, 0.13, 0.05, C.white, 0.055, 12)
+        cyl(0, 0, 0.13, 0.42, 0.008, C.chrome, sides=6)
+    with s.on(b - 0.15, 0, 0.17):
+        cyl(0, 0, 0, 0.26, 0.085, C.steel, 0.1, 14)
+        disc_y(0, 0.26, 0, 0.104, 0.014, C.dark, 14)
+    with s.on((a + b) / 2, 1.62):
+        canvas("landing", 0.34, 0.34, 0.02, C.oak, 0.02)
+    with s.on((a + b) / 2, 0, 0.78):
+        bx(0.56, 0.014, 0.36, 0, 0.012, 0, mat("bath_mat", 0x7f8f9a), 0.005)
+    lamp(r, (r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, 17, 0.11)
+
+
+def mirror(w, h, x, y):
+    """Зеркало в тонкой раме, спиной к z=0. Отражение рисует приложение: снимок комнаты вокруг человека."""
+    bx(w + 0.04, h + 0.04, 0.014, x, y, 0.009, C.steel, 0.004, cut=0)
+    put(flat_to("DECOR", "glass_plate", [P(x + a * w / 2, y + b * h / 2, 0.0175) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))], mat("mirror_dark", 0x262c2e), P(x, y, 1)), MIRRORS)
 
 
 def coats(r, k):
@@ -392,16 +463,23 @@ def coats(r, k):
     g = random.Random(5)
     n = int((b - a - 0.2) / 0.135)
     for i in range(n):
-        c = g.choice((0x2b3444, 0x4a3328, 0x5d2b2b, 0x39463a, 0x6f6a62, 0x1f2024))
+        c = (0x4f6485, 0x8a5f45, 0x9a4747, 0x5f7a60, 0xa39b8c, 0x4a4d57, 0xb08a4e)[(i * 3 + 1) % 7]
         ln = g.uniform(0.72, 1.0)
-        with s.on(a + 0.16 + i * 0.135, 1.56, 0.28):
-            with place(0, 0, 0, math.pi / 2 + g.uniform(-0.12, 0.12)):
-                bx(0.42, ln, 0.095, 0, -ln / 2, 0, mat(f"coat_{c:x}", c), 0.04, cut=0.4)
-                bx(0.2, 0.07, 0.08, 0, 0.01, 0, mat(f"coat_{c:x}", c), 0.03, cut=0)
+        with s.on(a + 0.16 + i * 0.135, 1.53, 0.28):
+            pipe([(0, 0.02, 0), (0, 0.085, 0), (0, 0.11, 0.02), (0, 0.095, 0.035)], 0.004, C.steel, 4)
+            with place(0, 0, 0, math.pi / 2 + g.uniform(-0.16, 0.16)):
+                garment(mat(f"coat_{c:x}", c), ln, 0.42, 0.1)
+    for i, c in enumerate((0x2a2422, 0x5b3a28, 0x2f3338)):  # обувь на полу
+        for q in (-0.055, 0.055):
+            with s.on(a + 0.28 + i * 0.4 + q, 0, 0.26):
+                put(grid("DECOR", "boot", 14, 6, lambda i_, j: P(0.045 * math.cos(i_ * 6.2832) * math.cos(j * 1.4), 0.004 + 0.1 * j, (0.12 * math.sin(i_ * 6.2832) + 0.02) * math.cos(j * 1.1)), mat(f"boot_{c:x}", c)))
+                cyl(0, -0.05, 0.05, 0.24, 0.045, mat(f"boot_{c:x}", c), 0.05, 10)
     for i, c in enumerate((0xb3342c, 0xd9d6cc, 0x2f4238)):
         with s.on(a + 0.3 + i * 0.36, 1.79, 0.18):
             put(grid("DECOR", "hat", 12, 5, lambda i_, j: P(0.11 * math.cos(j * 1.57) * math.cos(i_ * 6.2832), 0.14 * math.sin(j * 1.57), 0.11 * math.cos(j * 1.57) * math.sin(i_ * 6.2832)), mat(f"hat_{c:x}", c)))
-    lamp(r, (r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, 12, 0.1)
+            put(tube("DECOR", "brim", [P(0, 0, 0), P(0, 0.045, 0)], 0.118, 16, mat(f"hat_{c:x}", c)))
+            bulb((0, 0.15, 0), 0.03, C.paper, 2)
+    lamp(r, (r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, 18, 0.1)
 
 
 def switch(side, u, *rooms, y=1.02, m=None):
@@ -436,6 +514,16 @@ def art_mesh(name):
     return o
 
 
+def mirrors(chunk):
+    if not MIRRORS:
+        return []
+    o = join(MIRRORS, f"MIRROR_{chunk}")
+    MIRRORS.clear()
+    o.data.color_attributes.active_color = o.data.color_attributes.new("bake", "FLOAT_COLOR", "CORNER")
+    bake_vertices(o)
+    return [o]
+
+
 def hung():
     """Картинки на дверях, каждая дверь отдельно: ART_door_<дверь>"""
     out = []
@@ -443,6 +531,18 @@ def hung():
         ARTS[:] = objs
         out.append(art_mesh(f"ART_door_{name}"))
     ARTS.clear()
+    return out
+
+
+def even(colors, base):
+    """Створку запекают в одном положении, у стены или в проёме, и тень от него остаётся на ней чёрным пятном навсегда.
+    Свет по створке выравниваем: общий тон от лучше освещённых мест, от своей тени — четверть."""
+    out = colors.copy()
+    lum = colors[:, :3].sum(1) / np.maximum(base.sum(1), 1e-3)
+    tone = max(np.percentile(lum, 70), 0.3)
+    tint = colors[:, :3][lum >= tone].sum(0) / np.maximum(base[lum >= tone].sum(0), 1e-3) if (lum >= tone).any() else np.full(3, tone)
+    tint *= tone / max(tint.mean(), 1e-3)
+    out[:, :3] = np.clip(base * tint * (0.75 + 0.25 * np.clip(lum / tone, 0.2, 1.3))[:, None], 0, 1)
     return out
 
 
@@ -466,10 +566,13 @@ def split_loose():
     for f in me.polygons:
         q = int(part[f.vertices[0]])
         faces.setdefault(q // 1000, []).append((q % 1000, f.index))
+    base = [np.array(q.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value[:3], np.float32) for q in me.materials]
     kinds, out = {}, []
     for i, (name, m, _) in enumerate(LOOSE):
         polys = [me.polygons[k] for _, k in sorted(faces[i])]
         colors = np.concatenate([col[p.loop_start:p.loop_start + p.loop_total] for p in polys])
+        if name.startswith("DOOR_"):
+            colors = even(colors, np.concatenate([np.tile(base[p.material_index], (p.loop_total, 1)) for p in polys]))
         kinds.setdefault(name, []).append((m, polys, colors))
     for name, same in kinds.items():
         m, polys, _ = same[0]
@@ -1085,6 +1188,7 @@ def finish(chunk, tex=2048, exposure=1.0, world=(0.006, 0.007, 0.008), rays=0.6,
     """Запечь, разложить по фактурам и выгрузить. Рядом сохранить план для прогулки.
     split(точка) — True для предметов, которые выгружаются отдельной сеткой: то, что за спиной, телефон не рисует."""
     kit.EXPOSURE = exposure
+    trims()
     for q in ROOMS:
         if q.look:
             q.build(*q.look[0], **q.look[1])
@@ -1144,6 +1248,7 @@ def finish(chunk, tex=2048, exposure=1.0, world=(0.006, 0.007, 0.008), rays=0.6,
         out.append(o)
     if ARTS:
         out.append(art_mesh(f"ART_{chunk}"))
+    out += mirrors(chunk)
     out += hung()
     if SPRIGS.v:
         f = SPRIGS.build("DECOR", f"FOLIAGE_{chunk}")

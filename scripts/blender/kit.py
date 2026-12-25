@@ -267,6 +267,28 @@ def cached(name, make):
     return buf
 
 
+def spread(px, size):
+    """Пустые места развёртки и середина проёмов в запечённой картинке чёрные: издали чернота протекает на края стен.
+    Закрашиваем их цветом ближайших точек: картинка уменьшается вдвое, пока пустого не останется, потом собирается обратно."""
+    rgb = px.reshape(size, size, 4)[..., :3].copy()
+    full = rgb.sum(-1) > 1e-5
+    levels = [(rgb, full)]
+    while levels[-1][0].shape[0] > 1 and not levels[-1][1].all():
+        c, f = levels[-1]
+        n = c.shape[0] // 2
+        w = f[: n * 2, : n * 2, None].astype(np.float32)
+        s = (c[: n * 2, : n * 2] * w).reshape(n, 2, n, 2, 3).sum((1, 3))
+        k = w.reshape(n, 2, n, 2, 1).sum((1, 3))
+        levels.append((s / np.maximum(k, 1), k[..., 0] > 0))
+    for (c, f), (up, _) in zip(levels[-2::-1], levels[:0:-1]):
+        n = c.shape[0]
+        i = np.minimum(np.arange(n) // 2, up.shape[0] - 1)
+        c[~f] = up[i][:, i][~f]
+    out = px.reshape(size, size, 4).copy()
+    out[..., :3] = rgb
+    return out.ravel()
+
+
 def bake_texture(o, size, light_only=False, rays=1.0):
     """rays — доля лучей: на крупной картинке соседних точек больше, шум убирает сглаживание."""
     scene.cycles.samples = max(8, int(SAMPLES * rays))
@@ -287,7 +309,7 @@ def bake_texture(o, size, light_only=False, rays=1.0):
         img.pixels.foreach_get(px)
         return px
 
-    px = cached(f"{o.name}_{size}", make)
+    px = spread(cached(f"{o.name}_{size}", make), size)
     rgb = tonemap(denoise(px, size, light_only))
     srgb = np.where(rgb <= 0.0031308, rgb * 12.92, 1.055 * np.power(np.maximum(rgb, 1e-8), 1 / 2.4) - 0.055)
     out = bpy.data.images.new(o.name + "_bake", size, size, alpha=False)

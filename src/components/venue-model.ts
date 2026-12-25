@@ -199,7 +199,7 @@ export function flatten(root: THREE.Object3D, tiles: Tiles, special?: (m: THREE.
       } else if (/FLOOR/.test(name)) detail(m, "floor", tiles.wood, FLOOR_BODY);
       else if (/TABLES/.test(name)) detail(m, "cloth", tiles.weave, `if (wp.y < ${f(VENUE.tableHeight + 0.032)}) { ${weaveBody("r", 0.54, 0.5)} }`); // свечи и шарики выше скатерти, плетения на них нет
       else if (/STAGE/.test(name)) detail(m, "carpet", tiles.weave, weaveBody("b", 0.7, 0.9));
-      else if (/ROOM|INNER/.test(name) && !/TRIM/.test(name)) detail(m, "plaster", tiles.plaster, reliefBody([0.8, 2], 0.8, 0.35, 0.1));
+      else if (/ROOM|INNER/.test(name) && !/TRIM/.test(name)) detail(m, "plaster", tiles.plaster, reliefBody([0.8, 2], 0.45, 0.2, 0.06));
       else if (/CLOTH/.test(name)) detail(m, "linen", tiles.weave, weaveBody("r", 0.3, 0.42));
       else if (/SNOW/.test(name)) detail(m, "snow", tiles.weave, SNOW_BODY);
       else if (/GOLD/.test(name)) detail(m, "gold", tiles.weave, GOLD_BODY);

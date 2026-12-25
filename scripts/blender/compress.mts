@@ -208,7 +208,7 @@ for (const name of args.filter((a) => a !== "--lod")) {
     await doc.transform(weld());
     lightDoors(doc);
     addLods(doc);
-    await doc.transform(meshopt({ encoder: MeshoptEncoder, level: "medium", quantizePosition: 14, quantizeColor: 8 }));
+    await doc.transform(meshopt({ encoder: MeshoptEncoder, level: "medium", quantizePosition: 16, quantizeColor: 8 }));
     addHands(doc, name.replace(/^(person|walk)_/, ""));
   }
   await io.write(file, doc);

@@ -364,7 +364,7 @@ for t in (0.2, 0.5, 0.8):
 scene.world = bpy.data.worlds.new("w")
 scene.world.use_nodes = True
 scene.world.node_tree.nodes["Background"].inputs[0].default_value = (0.004, 0.005, 0.005, 1)
-small += R.SMALL + R.LUMPS + R.WOODS
+small += R.SMALL + R.LUMPS + R.WOODS + R.LEAFY
 clashes(plain + brick + tiles + small + shut_entry + shut_side)
 PLAN = R.write_plan("corridor")
 if "--check" in sys.argv:
@@ -392,8 +392,10 @@ for o in (PLAIN, BRICK, METRO):
 for o, only in ((SMALL, False), (WOODS, False), *((o, False) for o in SHUT), (FOL, True)):
     o.data.color_attributes.active_color = o.data.color_attributes.new("bake", "FLOAT_COLOR", "POINT" if only else "CORNER")
     bake_vertices(o, only)
+ART = [R.art_mesh("ART_HALLWAY")] if R.ARTS else []
+GLASSES = R.mirrors("HALLWAY")
 LEAVES = R.split_loose()
 use_baked()
 FLOOR["corridor"], FLOOR["plan"] = L["corridorHash"], PLAN["hash"]
-export("corridor.glb", (FLOOR, PLAIN, BRICK, METRO, SMALL, WOODS, *SHUT, *LEAVES, FOL, LAMPS))
+export("corridor.glb", (FLOOR, PLAIN, BRICK, METRO, SMALL, WOODS, *ART, *GLASSES, *SHUT, *LEAVES, FOL, LAMPS))
 log("ГОТОВО")
