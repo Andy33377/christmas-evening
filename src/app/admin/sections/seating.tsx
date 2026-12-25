@@ -249,7 +249,7 @@ export function SeatingSection() {
               <table className="w-full text-sm">
                 <thead className="sticky top-0 bg-surface text-left text-soft">
                   <tr>
-                    {["Имя и фамилия", "Стол", "Место"].map((h) => (
+                    {["Имя и фамилия", "Стол", "Место", ""].map((h) => (
                       <th key={h} className="py-2 pr-2 font-normal">
                         {h}
                       </th>
@@ -271,11 +271,25 @@ export function SeatingSection() {
                       </td>
                       <td className="pr-2 tabular-nums">{p.tableNumber}</td>
                       <td className="pr-2 tabular-nums">{p.seatNumber}</td>
+                      <td className="py-1.5 text-right" onClick={(e) => e.stopPropagation()}>
+                        <Btn
+                          kind="danger"
+                          className="h-9! px-3.5! text-[14px]!"
+                          aria-label={`Освободить ${label(p.seatId)}`}
+                          onClick={async () => {
+                            if (!(await confirmAction(`Освободить место? ${p.firstName} ${p.lastName}, ${label(p.seatId)}. Бронь будет отменена.`))) return;
+                            setMoving(null);
+                            run(() => api(`bookings/${p.bookingId}`, "DELETE"), `Освобождено: ${label(p.seatId)}`);
+                          }}
+                        >
+                          Освободить
+                        </Btn>
+                      </td>
                     </tr>
                   ))}
                   {!shown.length && (
                     <tr>
-                      <td colSpan={3} className="py-6 text-center text-soft">
+                      <td colSpan={4} className="py-6 text-center text-soft">
                         {query ? "Никого не нашли" : "Пока нет бронирований"}
                       </td>
                     </tr>
@@ -283,6 +297,23 @@ export function SeatingSection() {
                 </tbody>
               </table>
             </div>
+            {data.counts.taken > 0 && (
+              <div className="mt-4 border-t border-line pt-4">
+                <p className="mb-3 text-sm text-soft">Резервы останутся. Вернуть брони будет нельзя, поэтому сначала скачайте «Рассадку списком» в разделе «Экспорт».</p>
+                <Btn
+                  kind="danger"
+                  onClick={async () => {
+                    const open = data.state === "OPEN" ? " Рассадка открыта: места сразу смогут занять снова." : "";
+                    if (!(await confirmAction(`Освободить все занятые места (${data.counts.taken})? Все брони будут отменены.${open}`))) return;
+                    setMoving(null);
+                    setSelected(null);
+                    run(() => api("bookings", "DELETE"), (r: { cancelled: number }) => `Освобождено мест: ${r.cancelled}`);
+                  }}
+                >
+                  Освободить все места
+                </Btn>
+              </div>
+            )}
           </Card>
         </div>
       </div>

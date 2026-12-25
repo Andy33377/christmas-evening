@@ -44,6 +44,21 @@ export async function cancelBooking(adminId: number, bookingId: number): Promise
   });
 }
 
+/** Освободить все занятые места разом. Резервы остаются; кто где сидел — в журнале. */
+export async function cancelAllBookings(adminId: number): Promise<{ ok: true; cancelled: number }> {
+  return prisma.$transaction(async (tx) => {
+    // пока места заблокированы, никто не займёт их и не пересядет
+    await lockSeats(tx, SEATS.map((s) => s.id));
+    const bookings = await tx.booking.findMany({ include: { user: true }, orderBy: { seatId: "asc" } });
+    if (!bookings.length) return { ok: true, cancelled: 0 } as const;
+    const { count } = await tx.booking.deleteMany({ where: { id: { in: bookings.map((b) => b.id) } } });
+    await audit(tx, adminId, "cancel_all_bookings", {
+      bookings: bookings.map((b) => ({ seatId: b.seatId, userTelegramId: b.user.telegramId.toString(), name: `${b.user.firstName} ${b.user.lastName}` })),
+    });
+    return { ok: true, cancelled: count } as const;
+  });
+}
+
 export async function moveBooking(
   adminId: number,
   bookingId: number,
