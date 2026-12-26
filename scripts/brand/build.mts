@@ -10,7 +10,7 @@ import { C, mark, STICKERS } from "./art.mjs";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const out = `${root}assets/brand/`;
 mkdirSync(`${out}stickers`, { recursive: true });
-const data = (p: string) => `data:image/webp;base64,${readFileSync(root + p).toString("base64")}`;
+const data = (p: string) => `data:image/${p.endsWith(".jpg") ? "jpeg" : "webp"};base64,${readFileSync(root + p).toString("base64")}`;
 const hall = data("public/hall.webp");
 const facade = data("assets/venue/venue-facade.webp");
 
@@ -37,15 +37,17 @@ const banners: Banner[] = [
   { name: "banner-seating-1280x720", w: 1280, h: 720, image: data("assets/venue/venue-preview.webp"), pos: "60% 50%", title: "Рассадка открыта", text: "Выберите место в зале\nи посмотрите вид на сцену", size: 76, veil: left },
   // уходит людям в рассылке бота, поэтому лежит в public
   { name: "../../public/broadcast-seats", w: 1280, h: 720, image: data("assets/venue/venue-preview.webp"), pos: "60% 50%", title: "Выберите место", text: "Рассадка скоро откроется,\nзал уже можно осмотреть", size: 76, veil: left },
+  // подарки рисует scripts/brand/gifts.py
+  { name: "../../public/broadcast-gifts", w: 1280, h: 720, image: data("assets/brand/gifts-render.jpg"), title: "Подпишите\nподарки", text: "Напишите имя того,\nкому дарите", size: 66, veil: `linear-gradient(90deg,${C.bg} 0,${C.bg}d9 24%,${C.bg}00 47%)` },
   { name: "banner-friend-1280x720", w: 1280, h: 720, image: hall, pos: "0% 35%", title: "Тайный друг", text: "Откройте подарок и узнайте,\nкому вы готовите сюрприз", size: 76, veil: left, sticker: "gift" },
   { name: "cover-1920x1080", w: 1920, h: 1080, image: facade, pos: "50% 60%", title: "Рождественский вечер", text: "26 декабря 2026, 17:00\nЦерковь «Спасение», Бендеры", size: 104, veil: down },
 ];
 const bannerHtml = (b: Banner) => {
-  const side = b.veil === left;
+  const side = b.veil !== down;
   const pad = b.w * 0.056;
   return `<div class="f" style="width:${b.w}px;height:${b.h}px"><div class="img" style="background-image:url(${b.image});background-position:${b.pos ?? "center"}"></div><div class="veil" style="background:${b.veil}"></div>
 ${b.sticker ? `<div style="position:absolute;right:${b.w * 0.09}px;top:50%;transform:translateY(-50%);width:${b.h * 0.56}px">${STICKERS[b.sticker].svg}</div>` : ""}
-<div class="t" style="left:${pad}px;right:${pad}px;${side ? "top:0;bottom:0;justify-content:center" : `bottom:${pad * 0.85}px`};gap:${b.size * 0.3}px">${logo(b.size * 1.05)}<h1 style="font-size:${b.size}px">${b.title}</h1><p style="font-size:${b.size * 0.42}px;white-space:pre-line">${b.text}</p></div></div>`;
+<div class="t" style="left:${pad}px;right:${pad}px;${side ? "top:0;bottom:0;justify-content:center" : `bottom:${pad * 0.85}px`};gap:${b.size * 0.3}px">${logo(b.size * 1.05)}<h1 style="font-size:${b.size}px;white-space:pre-line">${b.title}</h1><p style="font-size:${b.size * 0.42}px;white-space:pre-line">${b.text}</p></div></div>`;
 };
 
 const avatar = `<div class="f" style="width:640px;height:640px;display:grid;place-items:center;background:radial-gradient(circle at 50% 36%,#3d6350,${C.surface} 58%,${C.bg})"><div style="padding-bottom:18px">${logo(330)}</div></div>`;

@@ -321,7 +321,7 @@ model BotUser {
 /// Общая рассылка от бота: картинка, текст и кнопка «Занять место»
 model Broadcast {
   id        Int                @id @default(autoincrement())
-  /// Какой баннер: soon — скоро откроется, open — рассадка открыта
+  /// Какой баннер: gifts — подпишите подарки, soon — скоро откроется, open — рассадка открыта
   kind      String             @default("soon")
   body      String
   createdAt DateTime           @default(now()) @db.Timestamptz(3)
