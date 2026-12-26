@@ -8,6 +8,7 @@ import path from "node:path";
 import { build } from "esbuild";
 import { chromium } from "playwright";
 import sharp from "sharp";
+import { NPC_IDS } from "../../src/lib/game/npc";
 import { GOLD, HEROES } from "../../src/lib/heroes";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
@@ -16,9 +17,9 @@ const [W, H] = [300, 400];
 
 const scene = `
 import * as THREE from "three";
-import { loadAvatar } from "@/components/people";
+import { avatarOf } from "@/components/npc-look";
 window.shoot = async (hero) => {
-  const a = await loadAvatar(hero);
+  const a = await avatarOf(hero);
   const scene = new THREE.Scene();
   const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
   r.setPixelRatio(3);
@@ -37,7 +38,8 @@ window.shoot = async (hero) => {
   const camera = new THREE.PerspectiveCamera(22, ${W / H}, 0.1, 20);
   // голова у всех на одной высоте кадра: девушки ниже ростом
   a.root.updateMatrixWorld(true);
-  const top = a.root.getObjectByName("head").getWorldPosition(new THREE.Vector3()).y;
+  const cap = ["passer", "ded", "neighbour"].includes(hero) ? 0.06 : 0; // место под шапку
+  const top = a.root.getObjectByName("head").getWorldPosition(new THREE.Vector3()).y + cap;
   camera.position.set(0, top - 0.08, -2.3);
   camera.lookAt(0, top - 0.24, 0);
   r.render(scene, camera);
@@ -62,7 +64,9 @@ const browser = await chromium.launch();
 const page = await browser.newPage();
 page.on("pageerror", (e) => console.error(String(e)));
 await page.goto(`http://127.0.0.1:${port}/`);
-for (const hero of [...HEROES, GOLD]) {
+// с именами — только их: npm run heroes:shots -- edik k
+const names = process.argv.slice(2);
+for (const hero of names.length ? names : [...HEROES, GOLD, ...NPC_IDS]) {
   const png = await page.evaluate((h) => (window as unknown as { shoot(h: string): Promise<string> }).shoot(h), hero);
   const { size } = await sharp(Buffer.from(png.split(",")[1], "base64")).resize(W * 2, H * 2).webp({ quality: 82 }).toFile(path.join(OUT, `${hero}.webp`));
   console.log(hero, Math.round(size / 1024), "КБ");

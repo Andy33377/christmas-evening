@@ -6,7 +6,7 @@ import { Car, Hand, MessageCircleHeart } from "lucide-react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HALL, SEATS, TABLES } from "@/lib/hall-layout";
-import type { Hero } from "@/lib/heroes";
+import { isNpcId, type Look, type Npc } from "@/lib/game/npc";
 import { CHAINS, type Part } from "@/lib/rooms";
 import { astray, atSwitches, atTithe, ceilingAt, chairAhead, clearance, deskChair, doorAhead, doorOpen, dropChair, escape, floorAt, free, heldChair, holdChair, isOpen, knocks, LIFT, move, openPart, partAt, pinChairs, pinned, placeNumber, pushing, resetWalk, setDoor, SIT_SECONDS, sitting, switchAhead, takeChair, turn, WALK, WALK_START, type Chair, type Spot } from "@/lib/walk";
 import { CORRIDOR, LAMPS, seatById, STAGE_FOCUS, toWorld, VENUE } from "@/lib/venue";
@@ -19,7 +19,7 @@ import { createOthers, shakePoints } from "./others";
 import type { Janitor } from "./janitor";
 import { createCamcorder, NO_CAMERA, type Camcorder, type CamView } from "./camcorder";
 import { BagWindow, Finder } from "./game/bag";
-import { createErrands, type ErrandScene, type ErrandView, type Offer } from "./errand-scene";
+import { createErrands, type Cast, type ErrandScene, type ErrandView, type Offer } from "./errand-scene";
 import { createWatch, type Watch } from "./watch";
 import { WatchScreen } from "./watch-screen";
 import { createHeading, under } from "./gait";
@@ -28,7 +28,8 @@ import { warmUp } from "./warm-up";
 import { roomLights } from "./room-light";
 import { createShared } from "./shared";
 import { loadExtra, loadPart } from "./venue-rooms";
-import { loadAvatar, loadGuests, type Avatar } from "./people";
+import { avatarOf } from "./npc-look";
+import { loadGuests, type Avatar } from "./people";
 import { TitheSheet } from "./tithe-sheet";
 import { ChatFeed, ChatPanel, type ChatLine } from "./walk-chat";
 import { DRIVER, PHRASES, SALAM } from "@/lib/online/protocol";
@@ -67,11 +68,11 @@ type Props = {
   /** открыто меню входа: оно непрозрачное, а зал под ним готовится к прогулке */
   lobby?: boolean;
   /** зал и этот персонаж готовы: войти можно без ожидания */
-  onPrepared?: (hero: Hero) => void;
+  onPrepared?: (hero: Look) => void;
   /** прогулка по залу от первого лица */
   walking?: boolean;
   /** кем человек идёт по залу и видит ли он себя со спины */
-  hero?: Hero | null;
+  hero?: Look | null;
   /** ник, под которым человека видят другие */
   nick?: string;
   /** задания и опыт человека */
@@ -116,7 +117,7 @@ const ARM = 0.48;
 /** С какого расстояния створку можно открыть нажатием на неё, м */
 const DOOR_TAP = 2.4;
 
-type Api = { focusTable: (n: number, seatId?: string) => void; stageView: (id: string) => void; cover: () => void; ready: (h: Hero) => Promise<void>; walk: () => void; join: (h: Hero) => void; wear: (mask: number) => void; renew: () => void; /** взять поручение; null — отложить */ errand: (id: Deed | null) => void; /** общая вещь на сервере прогулки; false — связи нет или в зале больше никого */ flag: (key: number, value: number) => boolean; leaveStageView: () => void; reset: () => void; invalidate: () => void; cam: Camcorder; hall: ReturnType<typeof createHallScene> };
+type Api = { focusTable: (n: number, seatId?: string) => void; stageView: (id: string) => void; cover: () => void; ready: (h: Look) => Promise<void>; walk: () => void; join: (h: Look) => void; wear: (mask: number) => void; renew: () => void; /** взять поручение; null — отложить */ errand: (id: Deed | null) => void; /** общая вещь на сервере прогулки; false — связи нет или в зале больше никого */ flag: (key: number, value: number) => boolean; leaveStageView: () => void; reset: () => void; invalidate: () => void; cam: Camcorder; hall: ReturnType<typeof createHallScene> };
 
 const TAP_PX = 8;
 /** Стена зала с дверью в коридор */
@@ -360,7 +361,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       if (online && others.step(online, now, view, walker && { ...walker.at, feet: walker.feet, free: !walker.chair && !walker.air && !walker.hug })) more = true;
       if (walker) {
         errands.follow(others.drivers);
-        if (errands.step(errandsAt ? (now - errandsAt) / 1000 : 0, now, { ...walker.at, yaw: walker.yaw, feet: walker.feet }, view, !reduced)) {
+        if (errands.step(errandsAt ? (now - errandsAt) / 1000 : 0, now, { ...walker.at, yaw: walker.yaw, feet: walker.feet }, view, !reduced, casting(now))) {
           if (reduced) tickLater(250);
           else more = true;
         }
@@ -404,11 +405,25 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
     let errandsAt = 0;
     let localsAsked = false;
     let rare: ReturnType<typeof setTimeout> | undefined;
+    /** кого играет человек с этим телефоном */
+    let role: Npc | null = null;
+    /** персонажи, за которых сейчас играют люди: своя фигура персонажа на это время пропадает */
+    const casting = (now: number): Cast => {
+      const at: Cast["at"] = new Map(
+        [...(online?.others.values() ?? [])].flatMap(({ npc, track }) => {
+          const pose = npc && track.at(now)?.pose;
+          return pose ? [[npc, { x: pose.x, z: pose.z, feet: pose.feet, yaw: pose.yaw }] as const] : [];
+        }),
+      );
+      return { at: role && walker ? new Map([...at, [role, { ...walker.at, feet: walker.feet, yaw: walker.yaw }]]) : at, self: role };
+    };
     const stepLocals = (now: number, view: THREE.PerspectiveCamera): boolean => {
       const since = localsAt ? (now - localsAt) / 1000 : 0;
       localsAt = now;
       const { at, feet, yaw } = walker!;
       const company = online ? others.people() : [];
+      const cast = casting(now).at;
+      (["k", "j"] as const).forEach((id, i) => locals[i]?.replace(cast.get(id) ?? null));
       let seen = false;
       for (const who of locals) if (who.step(since, reduced ? 0 : now / 1000, { ...at, feet, yaw }, view, company)) seen = true;
       return seen;
@@ -667,6 +682,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       // к дяде Коле подходит человек, а с другим человеком шагают навстречу оба
       const [cx, cz, half] = typeof other === "number" ? [(w.at.x + them.x) / 2, (w.at.z + them.z) / 2, gap / 2] : [them.x, them.z, gap];
       cb.current.quest.tried(typeof other === "number" ? "meet" : other === locals[1] ? "salamj" : null);
+      if (typeof other === "number" && shake && online?.others.get(other)?.npc === "j") cb.current.quest.tried("salamj");
       w.hug = { with: other, shake, clapped: false, yaw, x: cx + ux * half - Math.cos(yaw) * side, z: cz + uz * half + Math.sin(yaw) * side, at: performance.now() };
       w.pray.on = false;
       invalidate();
@@ -854,7 +870,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       touch(off.indexOf(Math.min(...off)));
     };
     let avatar: Avatar | null = null;
-    let wanted: Hero | null = null;
+    let wanted: Look | null = null;
     let serverVersion = 0;
     const heading = new THREE.Vector3();
     /** где руки держат стул, в осях фигуры */
@@ -1046,7 +1062,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       } else if (point && (inp.use || (tap && !reachable && ray.ray.distanceToPoint(point) < 0.5))) reachFor(point, () => cb.current.quest.use(ahead.id), true);
       else if (tap && !reachable && !boxAhead) {
         const who = others.at(ray.ray, MEET_M);
-        if (who !== null) cb.current.meet(online?.others.get(who)?.name ?? "");
+        if (who !== null) cb.current.meet(online?.others.get(who)?.nick ?? "");
       }
       if (upstairs) quest.passing(w.at, w.yaw);
       if (gave && !w.chair) reachFor(hall.tithe.slot, () => hall.tithe.drop());
@@ -1503,10 +1519,10 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
     };
     let dressing: Promise<void> = Promise.resolve();
     /** Надеть персонажа. Под меню он тоже рисуется заранее */
-    const dressUp = (name: Hero): Promise<void> => {
+    const dressUp = (name: Look): Promise<void> => {
       if (wanted === name) return dressing;
       wanted = name;
-      return (dressing = loadAvatar(name).then(
+      return (dressing = avatarOf(name).then(
         async (next) => {
           await prepare(next.root);
           if (disposed || wanted !== name || !before) return next.dispose();
@@ -1572,6 +1588,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       },
       ready: (name) => Promise.race([Promise.all([warmed, dressUp(name)]), wait(READY_MS)]).then(() => {}),
       join(name) {
+        role = isNpcId(name) ? name : null;
         if (!online) void prepare(gearSample());
         online ??= joinHall({
           hero: name,
@@ -1579,7 +1596,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
           onCount(n) {
             setTogether(n !== null);
             if (n === null) setServer((serverVersion = 0));
-            cb.current.onCompany?.(n === null ? null : [...(online?.others.values() ?? [])].map(({ id, name, hero }) => ({ id, name, hero })));
+            cb.current.onCompany?.(n === null ? null : [...(online?.others.values() ?? [])].map(({ id, name, nick, hero }) => ({ id, name, nick, hero })));
           },
           onServer: (v) => setServer((serverVersion = v)),
           onAct: meet,

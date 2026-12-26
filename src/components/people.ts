@@ -395,8 +395,8 @@ function animate(bone: Record<string, THREE.Object3D>, body: THREE.Mesh[], root:
   return { pose, wear: (mask) => gear.wear(mask), gear };
 }
 
-export async function loadAvatar(hero: Hero): Promise<Avatar> {
-  const name = heroModel(hero);
+export async function loadAvatar(hero: Hero | "k" | "j" | "m"): Promise<Avatar> {
+  const name = hero === "k" || hero === "j" || hero === "m" ? hero : heroModel(hero);
   const { scene } = await walkFile(name);
   const root = new THREE.Group();
   seatedOut(scene);

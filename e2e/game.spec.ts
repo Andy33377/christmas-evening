@@ -333,3 +333,57 @@ test("из зала можно выйти, даже если коридор за
   // за проёмом коридор, в его конце двери на лестницу и на улицу
   await holdUntil(page, ["KeyW"], page.getByRole("button", { name: /^(Открыть|Закрыть)/ }), 60_000);
 });
+
+test("персонажа играет живой человек: выдать в админке, войти в образе, остальные видят его вместо бота", async ({ page: admin, browser }) => {
+  test.setTimeout(170_000);
+  await admin.route("https://telegram.org/**", (r) => r.fulfill({ body: "", contentType: "text/javascript" }));
+  expect((await admin.request.post("/api/admin/npcs", { data: { npc: "edik", username: "actor_one" } })).status()).toBe(401);
+  await adminLogin(admin.request);
+  await admin.goto("/admin");
+  await admin.getByRole("button", { name: "Меню" }).click();
+  await admin.getByRole("dialog", { name: "Меню" }).getByRole("button", { name: "Игра" }).click();
+  await admin.getByRole("button", { name: /^Эдик/ }).click();
+  const sheet = admin.getByRole("dialog", { name: "Эдик" });
+  await shot(admin, "npc-admin");
+  await sheet.getByLabel("Username человека").fill("@Actor_One");
+  await sheet.getByRole("button", { name: "Выдать" }).click();
+  await expect(admin.getByRole("button", { name: /^Эдик @actor_one/ })).toContainText("Играет человек");
+
+  const open = async (id: number, username: string) => {
+    const page = await (await browser.newContext({ baseURL: E2E.baseURL, viewport: { width: 390, height: 700 }, reducedMotion: "reduce" })).newPage();
+    await openSeating(page, id, { mode: "3d", username });
+    await ready(page);
+    return page;
+  };
+  const [actor, guest] = await Promise.all([open(301, "Actor_One"), open(302, "guest_one")]);
+  const join = async (page: Page, nick: string, look?: "Парень") => {
+    await page.getByRole("button", { name: "Войти в зал" }).click();
+    const menu = page.getByRole("dialog", { name: "Вход в зал" });
+    if (look) await menu.getByRole("radio", { name: look }).click();
+    else await expect(menu.getByText("Вы играете: Эдик")).toBeVisible();
+    await menu.getByLabel("Ваш ник").fill(nick);
+    if (!look) await shot(page, "npc-menu");
+    await menu.getByRole("button", { name: "Войти", exact: true }).click();
+    await menu.waitFor({ state: "detached", timeout: 60_000 });
+  };
+  await Promise.all([join(actor, "Снежинка"), join(guest, "Метель", "Парень")]);
+  await guest.getByRole("button", { name: "Людей в зале: 2" }).click({ timeout: 30_000 });
+  const list = guest.getByRole("dialog", { name: "Кто в зале" });
+  await expect(list).toContainText("Эдик · Снежинка");
+  await list.getByRole("button", { name: /Эдик/ }).click();
+  await expect(guest.getByRole("dialog", { name: "Игрок" })).toContainText("Снежинка");
+  await guest.getByRole("dialog", { name: "Игрок" }).getByRole("button", { name: "Закрыть" }).click();
+  await list.getByRole("button", { name: "Закрыть" }).click();
+  // Эдик теперь стоит у входа, а не в студии: поручение берут у человека
+  await begin(guest, "Смонтируйте ролик");
+  await expect(guest.getByRole("button", { name: "Поговорить", exact: true })).toHaveCount(0);
+  await holdFrames(actor, ["KeyW"], 12);
+  await guest.waitForTimeout(1500);
+  await shot(guest, "npc-seen");
+  await actor.keyboard.press("KeyV");
+  await actor.waitForTimeout(1500);
+  await shot(actor, "npc-self");
+  await actor.context().close();
+  await expect(guest.getByLabel("Людей в зале: 1")).toBeVisible({ timeout: 20_000 });
+  await guest.context().close();
+});

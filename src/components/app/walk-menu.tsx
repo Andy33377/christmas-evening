@@ -8,6 +8,7 @@ import type { Game } from "@/components/game/use-game";
 import { PrimaryButton, SecondaryButton } from "@/components/ui";
 import { cleanNick, NICK, nickFits } from "@/lib/game/rules";
 import { haptic } from "@/lib/telegram/webapp-client";
+import { NPCS, type Npc } from "@/lib/game/npc";
 import { GOLD, type Hero } from "@/lib/heroes";
 
 type Sex = "man" | "woman";
@@ -19,6 +20,8 @@ const sexOf = (h: Hero): Sex => (LOOKS.woman.includes(h) ? "woman" : "man");
 type Props = {
   game: Game;
   gold: boolean;
+  /** персонаж от организатора: внешность выбирать не нужно */
+  npc: Npc | null;
   /** кого человек выбрал сейчас; null — ещё никого: пол по имени не угадываем */
   hero: Hero | null;
   onHero: (h: Hero) => void;
@@ -32,7 +35,7 @@ type Props = {
 };
 
 /** Меню перед прогулкой: кто вы, как вас зовут в игре. Оно непрозрачное: пока человек выбирает, зал под ним готовится, и входит он без рывков */
-export function WalkMenu({ game, gold, hero, onHero, ready, changing, onEnter, onOpen, onClose }: Props) {
+export function WalkMenu({ game, gold, npc, hero, onHero, ready, changing, onEnter, onOpen, onClose }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const { state, player } = game;
   /** null — человек ник не трогал: показываем его прежний или имя из Telegram */
@@ -98,6 +101,13 @@ export function WalkMenu({ game, gold, hero, onHero, ready, changing, onEnter, o
         </header>
 
         <div className="mt-3 flex flex-1 flex-col gap-5 short:mt-1 short:flex-row short:gap-6">
+          {npc ? (
+            <section aria-label="Ваша роль" className="flex flex-col items-center rounded-3xl bg-surface p-4 text-center short:flex-1">
+              <HeroPicture hero={npc} className="fade h-[clamp(11rem,32dvh,19rem)] w-auto" />
+              <h3 className="mt-3 font-display text-[22px] font-medium">Вы играете: {NPCS[npc].name}</h3>
+              <p className="mt-1 text-pretty text-[14px] leading-snug text-soft">Роль вам дал организатор. Все увидят вас в этом образе и с этим именем.</p>
+            </section>
+          ) : (
           <section className="short:flex-1">
             <div role="radiogroup" aria-label="Кем вы войдёте" className="grid grid-cols-2 gap-1 rounded-2xl bg-surface p-1">
               {(["man", "woman"] as const).map((s) => (
@@ -128,6 +138,7 @@ export function WalkMenu({ game, gold, hero, onHero, ready, changing, onEnter, o
             </div>
             {!sex && <p className="mt-2 text-center text-[13px] text-soft">Выберите, кем вы пойдёте по залу</p>}
           </section>
+          )}
 
           <section className="flex flex-col gap-4 short:flex-1 short:gap-3">
             <label className="block">
@@ -146,7 +157,7 @@ export function WalkMenu({ game, gold, hero, onHero, ready, changing, onEnter, o
                 className="h-12 w-full rounded-2xl bg-raised px-4 text-[17px] text-ivory outline-none ring-gold/70 focus:ring-2"
               />
               <span role={error ? "alert" : undefined} className={`mt-1.5 block text-[13px] leading-snug ${error ? "text-[#f3b4b4]" : "text-soft"}`}>
-                {error ?? "Его увидят все в зале и в рейтинге"}
+                {error ?? (npc ? "Его увидят в вашей карточке и в рейтинге" : "Его увидят все в зале и в рейтинге")}
               </span>
             </label>
             {player && (

@@ -49,7 +49,7 @@ export const unpack = ([at, x, z, feet, yaw, body, seat, out]: number[]): { at: 
   return { at, pose: { x: x / 100, z: z / 100, feet: down(feet / 100), yaw: yaw / 100, sit: part(1), low: part(10), pray: part(100), hold: part(1000), kneel: Math.floor(top / 2) / 4, air: top % 2 === 1, seat, out: out / 100 } };
 };
 
-export type Card = [id: number, hero: Hero, name: string, state: number[] | null, wear?: number];
+export type Card = [id: number, hero: Hero, /** у того, кто играет персонажа, — с его ролью (badge в game/npc.ts) */ name: string, state: number[] | null, wear?: number];
 export type FromRelay = { hi?: number; v?: number; all?: Card[]; in?: Card; out?: number; s?: number[][]; h?: [number, Hero]; p?: [number, number]; m?: [number, string]; l?: number[]; w?: [number, number]; a?: [number, "ask" | "hug", number]; o?: [number, number, number, 0 | 1 | 2]; g?: string } & News;
 /** Перемены в общих вещах: первым числом — кто это сделал, стул в чужих руках приходит и тому, кому сервер отказал */
 export type News = { f?: [who: number, key: number, value: number | null][]; c?: number[][]; k?: [who: number, chair: number][]; n?: number[][]; q?: [npc: number, secs: number]; host?: number; by?: number };

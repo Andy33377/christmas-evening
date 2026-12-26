@@ -1,5 +1,7 @@
 import type { NextRequest } from "next/server";
 import { env } from "@/lib/env";
+import { badge } from "@/lib/game/npc";
+import { npcOf } from "@/lib/game/npc-service";
 import { markHere, walker } from "@/lib/game/service";
 import { fail, getMiniAppUser, getSeatAccess, json, rateLimited } from "@/lib/http";
 import { createTicket, isGold } from "@/lib/online/ticket";
@@ -21,7 +23,10 @@ export async function GET(req: NextRequest) {
   if (access === "unavailable") return fail(503, "membership_unavailable");
   const player = await walker(user.id);
   if (player?.blocked) return fail(403, "blocked");
-  return json({ url: online.url, ticket: createTicket({ id: user.id, name: player?.nick ?? "", sees: true, owns: await ownedMask(user.id), gold: isGold(user.username) }, online.secret) });
+  // за персонажа играет человек: в пропуске едет его роль, остальные видят её вместо обычного вида
+  const npc = await npcOf(user.username);
+  const nick = player?.nick ?? "";
+  return json({ url: online.url, ticket: createTicket({ id: user.id, name: npc ? badge(npc, nick) : nick, sees: true, owns: await ownedMask(user.id), gold: isGold(user.username) }, online.secret) });
 }
 
 /** Телефон говорит, что человек гуляет по залу или вышел: для списка в админке */

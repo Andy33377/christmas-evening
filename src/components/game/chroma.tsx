@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { Hero } from "@/lib/heroes";
+import type { Look } from "@/lib/game/npc";
 import { BACKDROPS, SCENES, type Backdrop } from "@/lib/game/studio";
 import { PrimaryButton } from "@/components/ui";
 import { haptic } from "@/lib/telegram/webapp-client";
@@ -71,7 +71,7 @@ function Scene({ back }: { back: Backdrop | null }) {
 }
 
 /** Зелёный экран: Эдик описывает кадр, человек подбирает к нему фон */
-export function ChromaWindow({ hero, onDone, onClose }: { hero: Hero; onDone: () => void; onClose: () => void }) {
+export function ChromaWindow({ hero, onDone, onClose }: { hero: Look; onDone: () => void; onClose: () => void }) {
   const [n, setN] = useState(0);
   const [back, setBack] = useState<Backdrop | null>(null);
   const over = n === SCENES.length;

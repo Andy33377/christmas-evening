@@ -252,7 +252,7 @@ export function usePlay({ game, hall, draw, note, flag, clips }: { /** что ч
       {open.kind === "order" && <OrderWindow onDone={() => void did("order")} onClose={close} />}
       {open.kind === "montage" && <MontageWindow clips={clips} onDone={open.done} onClose={close} />}
       {open.kind === "script" && <ScriptWindow onDone={open.done} onClose={close} />}
-      {open.kind === "chroma" && <ChromaWindow hero={(player?.hero as Hero) ?? "a"} onDone={open.done} onClose={close} />}
+      {open.kind === "chroma" && <ChromaWindow hero={state?.npc ?? (player?.hero as Hero) ?? "a"} onDone={open.done} onClose={close} />}
       {open.kind === "gift" && <GiftWindow gift={open.gift} onClose={close} />}
       {open.kind === "manger" && <VerseWindow label="Ясли" title="Ясли" text={MANGER.text} reference={MANGER.ref} note={done.has("final") ? undefined : "Когда все шаги истории будут готовы, здесь можно повесить звезду."} onClose={close} />}
       {open.kind === "star" && <VerseWindow label="Звезда" title="Церковь готова к Рождеству!" text={STAR_VERSE.text} reference={STAR_VERSE.ref} note="Звезда останется над яслями: вы увидите её каждый раз, когда войдёте в зал." onClose={close} />}

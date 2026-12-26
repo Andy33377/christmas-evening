@@ -49,6 +49,13 @@ model AdminInvite {
   createdAt DateTime  @default(now()) @db.Timestamptz(3)
 }
 
+/// Кто из людей играет персонажа зала (src/lib/game/npc.ts). Нет записи — персонаж ходит сам.
+model NpcRole {
+  npc       String   @id
+  username  String   @unique // без @, в нижнем регистре
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
 /// Места генерируются из src/lib/hall-layout.ts (npm run db:seed).
 model Seat {
   id          String   @id // "T06-S05"

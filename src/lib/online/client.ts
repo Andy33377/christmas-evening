@@ -1,13 +1,14 @@
 import { censor } from "../../../server/online/censor.mjs";
 import { tmaFetch } from "@/lib/telegram/webapp-client";
+import { isNpcId, NPCS, readBadge, type Look, type Npc } from "@/lib/game/npc";
 import { GOLD, type Hero } from "@/lib/heroes";
 import { BASE_HERO, isHero, PHRASES, pack, SHARED, unpack, type Card, type FromRelay, type News, type Pose } from "./protocol";
 import { Track } from "./track";
 import { afterGift, dealMs, passMs, type Deal } from "./deal";
 import { PROPOSE } from "@/lib/shop/items";
 
-/** said — что человек сказал последним и когда (performance.now), wear — надетые вещи, hugged — когда начал обниматься */
-export type Other = { id: number; hero: Hero; name: string; track: Track; said: { text: string; at: number } | null; wear: number; hugged: number };
+/** hero — как выглядит, npc — кого играет, name — подпись над головой, nick — ник игрока, said — что человек сказал последним и когда (performance.now), wear — надетые вещи, hugged — когда начал обниматься */
+export type Other = { id: number; hero: Look; npc: Npc | null; name: string; nick: string; track: Track; said: { text: string; at: number } | null; wear: number; hugged: number };
 
 export type Online = {
   others: Map<number, Other>;
@@ -37,7 +38,7 @@ export type Online = {
   say(what: number | string): void;
   /** щёлкнул выключателем: свет меняется у всех */
   lamp(i: number, on: boolean): void;
-  setHero(hero: Hero): void;
+  setHero(hero: Look): void;
   /** надетые вещи, маска */
   wear(mask: number): void;
   /** предложить человеку обняться (ask) или согласиться на его предложение (yes) */
@@ -59,6 +60,9 @@ const ECHO_MS = 3000;
 /** Коды закрытия, после которых пробовать снова не нужно: зашли с другого устройства */
 const MOVED = 4001;
 
+/** Роль едет в пропуске, а сервер прогулки знает только обычных персонажей */
+const plain = (look: Look): Hero => (isNpcId(look) ? NPCS[look].base : look);
+
 /**
  * Войти в общую прогулку. Не получилось — человек просто гуляет один, а подключение тихо повторяется.
  * onCount — сколько людей в зале вместе со мной (null — связи нет), onServer — что умеет сервер,
@@ -66,9 +70,10 @@ const MOVED = 4001;
  * onWorld — перемены в дверях, стульях и свете (fresh — всё целиком, только что вошли),
  * onChange — пора нарисовать кадр.
  */
-export function joinHall({ hero, wear = 0, onCount, onServer, onHear, onAct, onDeal, onGift, onLamps, onWorld, onChange }: { hero: Hero; wear?: number; onCount: (n: number | null) => void; onServer: (version: number) => void; onHear: (name: string, text: string) => void; onAct: (who: number, kind: "ask" | "hug", target: number) => void; onDeal: (from: number, to: number, deal: Deal) => void; onGift: (receipt: string) => void; onLamps: (on: boolean[]) => void; onWorld: (news: News, fresh: boolean) => void; onChange: () => void }): Online {
+export function joinHall({ hero: look, wear = 0, onCount, onServer, onHear, onAct, onDeal, onGift, onLamps, onWorld, onChange }: { hero: Look; wear?: number; onCount: (n: number | null) => void; onServer: (version: number) => void; onHear: (name: string, text: string) => void; onAct: (who: number, kind: "ask" | "hug", target: number) => void; onDeal: (from: number, to: number, deal: Deal) => void; onGift: (receipt: string) => void; onLamps: (on: boolean[]) => void; onWorld: (news: News, fresh: boolean) => void; onChange: () => void }): Online {
   const others: Online["others"] = new Map();
   const deals: Online["deals"] = new Map();
+  let hero = plain(look);
   let ws: WebSocket | null = null;
   let inside = false;
   let me: number | null = null;
@@ -122,7 +127,8 @@ export function joinHall({ hero, wear = 0, onCount, onServer, onHear, onAct, onD
   };
   const add = ([id, h, name, row, worn]: Card) => {
     if (!isHero(h)) return;
-    others.set(id, { id, hero: h, name: censor(name), track: new Track(), said: null, wear: worn ?? 0, hugged: -Infinity });
+    const { npc, nick } = readBadge(censor(name));
+    others.set(id, { id, hero: npc ?? h, npc, name: npc ? NPCS[npc].name : nick, nick, track: new Track(), said: null, wear: worn ?? 0, hugged: -Infinity });
     if (row) state(id, row);
   };
   const read = (m: FromRelay) => {
@@ -158,7 +164,7 @@ export function joinHall({ hero, wear = 0, onCount, onServer, onHear, onAct, onD
     }
     m.s?.forEach(([id, ...row]) => state(id, row));
     const changed = m.h && others.get(m.h[0]);
-    if (changed && isHero(m.h![1])) changed.hero = m.h![1];
+    if (changed && !changed.npc && isHero(m.h![1])) changed.hero = m.h![1];
     const [who, text] = m.m ?? (m.p ? [m.p[0], PHRASES[m.p[1]]] : []);
     const talker = who && others.get(who);
     if (talker && text) {
@@ -303,7 +309,8 @@ export function joinHall({ hero, wear = 0, onCount, onServer, onHear, onAct, onD
       post(["l", i, on ? 1 : 0]);
     },
     say: (what) => void post([typeof what === "number" ? "p" : "m", what]),
-    setHero(next) {
+    setHero(to) {
+      const next = plain(to);
       if (next === hero) return;
       hero = next;
       post(["h", shown(next)]);

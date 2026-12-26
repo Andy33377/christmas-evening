@@ -4,8 +4,8 @@ import { advance, asksFor, begin, follower, goals, inBay, passenger, priceOf, RE
 import { FILM, inShot } from "@/lib/game/camera";
 import { BAYS, CARS, isNpc, PASSERS, STUDIO, type Npc, type Place, type PropId, type Studio } from "@/lib/game/errands";
 import type { Deed } from "@/lib/game/rules";
+import { NPCS } from "@/lib/game/npc";
 import { createPasser, stepPasser, type Passer } from "@/lib/passer";
-import type { Hero } from "@/lib/heroes";
 import { REGISTER } from "@/lib/venue";
 import { doorOpen, floorAt, free, parkCars, setDoor, sight, toCar, type Car, type Spot } from "@/lib/walk";
 import { dropProps, hold, prop } from "./errand-props";
@@ -14,7 +14,8 @@ import { solid } from "./gear";
 import { footShadow, type HallScene } from "./hall-scene";
 import type { Janitor } from "./janitor";
 import { caption, discard } from "./others";
-import { loadFigures, loadKit, type Figure, type FigureKit } from "./people";
+import { loadLook } from "./npc-look";
+import type { Figure, FigureKit } from "./people";
 import { roomTinted } from "./room-light";
 import { play } from "./sounds";
 import { glowTexture } from "./venue-model";
@@ -25,6 +26,8 @@ export type ErrandView = { id: Deed; title: string; text: string; left: number; 
 /** Что можно сделать прямо здесь: touch — дотронуться рукой, drive — сесть за руль */
 export type Offer = { kind: "touch" | "talk" | "drive"; label: string; at: THREE.Vector3; run: () => void };
 type Me = Spot & { yaw: number; feet: number };
+/** Персонажи, за которых сейчас играют люди, и где эти люди. self — кого играет человек с этим телефоном */
+export type Cast = { at: ReadonlyMap<Npc, Me>; self: Npc | null };
 
 type Host = {
   hall: HallScene;
@@ -44,37 +47,12 @@ type Host = {
   invalidate: () => void;
 };
 
-/** Эдик в своей куртке и без шапки: он в помещении */
-const HEROES: Record<Exclude<keyof typeof PASSERS, "edik">, { hero: Hero; hat: number; brim: number; beard?: number }> = {
-  passer: { hero: "e", hat: 0x2f4a63, brim: 0x24394d },
-  ded: { hero: "c", hat: 0x4a3a2c, brim: 0x6b5642, beard: 0xc9c6bf },
-  neighbour: { hero: "f", hat: 0x8d3340, brim: 0xeadfcd },
-};
 type Who = keyof typeof PASSERS;
 const WHO = Object.keys(PASSERS) as Who[];
 const PAINT = [0xb79f78, 0x2b5688];
 /** Столько мест бывает в одном шаге */
 const PINS = 6;
 const NEAR_NPC = 2;
-
-/** Вязаная шапка: на улице зима */
-function hat({ hat, brim, beard }: (typeof HEROES)[keyof typeof HEROES], glue: THREE.Material): THREE.Mesh {
-  const dome = new THREE.SphereGeometry(0.112, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.52).scale(0.93, 1.05, 1.1);
-  const cuff = new THREE.TorusGeometry(0.108, 0.02, 8, 24).rotateX(Math.PI / 2).scale(0.93, 1.35, 1.1);
-  const paint = (g: THREE.BufferGeometry, hex: number) => {
-    const c = new THREE.Color(hex);
-    return g.setAttribute("color", new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => [c.r, c.g, c.b]).flat(), 3));
-  };
-  const m = new THREE.Mesh(paint(dome, hat), glue);
-  m.add(new THREE.Mesh(paint(cuff, brim), glue));
-  if (beard) {
-    // седая борода и усы; шапка сидит на 13 см выше оси головы
-    const chin = new THREE.SphereGeometry(0.062, 16, 12).scale(0.98, 0.95, 0.62).translate(0, -0.212, -0.078);
-    const lip = (s: number) => new THREE.SphereGeometry(0.02, 10, 8).scale(1.35, 0.5, 0.6).rotateZ(s * -0.35).translate(s * 0.021, -0.166, -0.118);
-    for (const g of [chin, lip(-1), lip(1)]) m.add(new THREE.Mesh(paint(g, beard), glue));
-  }
-  return m;
-}
 
 /** Кузов красной машины из модели двора перекрашивается; фары, стёкла и снег остаются как были */
 function painted(mesh: THREE.Mesh, hex: number): THREE.Mesh {
@@ -173,24 +151,18 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
 
   // --- прохожие ---
   type Body = { kit: FigureKit; figure: Figure; group: THREE.Group; foot: THREE.Object3D; headed: ReturnType<typeof createHeading> };
-  type Local = { who: Who; me: Passer; body: Body | null; asked: boolean; name: THREE.Sprite; speech: THREE.Sprite | null; until: number };
+  type Local = { who: Who; me: Passer; body: Body | null; asked: boolean; /** его играет человек: своей фигуры не видно */ real: boolean; name: THREE.Sprite; speech: THREE.Sprite | null; until: number };
   const shadow = footShadow();
-  const wool = roomTinted(solid(0xffffff, { vertexColors: true, side: THREE.DoubleSide, roughness: 0.95 }));
-  const people: Local[] = WHO.map((who) => ({ who, me: createPasser(PASSERS[who].home), body: null, asked: false, name: caption(PASSERS[who].name, false), speech: null, until: 0 }));
+  const people: Local[] = WHO.map((who) => ({ who, me: createPasser(PASSERS[who].home), body: null, asked: false, real: false, name: caption(PASSERS[who].name, false), speech: null, until: 0 }));
   /** below — Эдик внизу, остальные на улице: каждого грузим, только когда к нему идут */
   const summon = async (below: boolean) => {
     for (const p of people) {
       if (p.asked || (p.who === "edik") !== below) continue;
       p.asked = true;
       try {
-        const kit = await (p.who === "edik" ? loadKit("m") : loadFigures(HEROES[p.who].hero));
+        const kit = await loadLook(p.who);
         const figure = kit.make();
         const g = new THREE.Group();
-        if (p.who !== "edik") {
-          const cap = hat(HEROES[p.who], wool);
-          cap.position.set(0, 0.135, -0.012);
-          figure.root.getObjectByName("head")?.add(cap);
-        }
         const foot = new THREE.Mesh(shadow.geometry, shadow.material);
         g.add(figure.root, foot);
         await prepare(new THREE.Group().add(kit.sample));
@@ -211,8 +183,25 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
     if (p.speech) discard(p.speech);
     p.speech = null;
   };
+  let cast: Cast = { at: new Map(), self: null };
+  /** гостя ведут или везут: живой человек за другим не пойдёт, поэтому на это время персонаж снова свой у каждого */
+  const escorted = (id: Npc) => !!run?.errand.steps.some((s) => (s.kind === "lead" || s.kind === "ride") && s.who === id);
+  const recast = () => {
+    for (const p of people) {
+      const at = cast.at.get(p.who);
+      if (at && !escorted(p.who)) {
+        // стоит там же, где человек: туда ведёт указатель, оттуда персонаж и пойдёт, если его позовут с собой
+        p.me = { ...createPasser(PASSERS[p.who].home), at: { x: at.x, z: at.z }, feet: at.feet, yaw: at.yaw };
+        p.real = true;
+      } else if (p.real) {
+        p.real = false;
+        if (!at) p.me = createPasser(PASSERS[p.who].home);
+      }
+    }
+  };
   const tell = (id: Npc, text?: string) => {
     if (!text) return;
+    if (cast.at.has(id) && !(personOf(id) && !personOf(id)!.real)) return note(`${NPCS[id].name}: ${text}`);
     if (id === "k" || id === "j") return local(id)?.tell(text);
     const p = personOf(id)!;
     hush(p);
@@ -222,7 +211,7 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
     else note(`${PASSERS[id as Who].name}: ${text}`);
   };
   const whereIs = (id: Npc): (Spot & { feet: number }) | null => {
-    if (id === "k" || id === "j") return local(id)?.place() ?? null;
+    if (id === "k" || id === "j") return cast.at.get(id) ?? local(id)?.place() ?? null;
     const { me } = personOf(id)!;
     return { ...me.at, feet: me.feet };
   };
@@ -305,11 +294,14 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
     if (p && spot) Object.assign(p.me, { at: spot, feet: floorAt(spot, cars[mine!].y), stays: true });
   };
 
-  const start = (id: Deed) => {
+  /** met — человек стоит рядом с тем, кто просит */
+  const start = (id: Deed, met = false) => {
     kept.clear();
     run = begin(id);
     sending = false;
     if (!run) return;
+    // за персонажа играет человек, а гостя придётся вести: встречаем его на обычном месте
+    if (!met) for (const p of people) if (p.real && escorted(p.who)) p.me = createPasser(PASSERS[p.who].home);
     if (!STUDIO.includes(run.errand)) void summon(false);
     // прохожие возвращаются на улицу, пока их никто не видит, а дедушкина машина — к воротам
     for (const p of people) if (p.me.stays && !p.body?.group.visible) p.me = createPasser(PASSERS[p.who].home);
@@ -329,6 +321,10 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
   const drawPasser = (p: Local, now: number, camera: THREE.PerspectiveCamera): boolean => {
     const { body, me } = p;
     if (!body) return false;
+    if (p.real) {
+      hush(p);
+      return (body.group.visible = false);
+    }
     const rides = passenger(run) === p.who && mine !== null;
     const far = Math.hypot(me.at.x - camera.position.x, me.at.z - camera.position.z);
     vector.set(me.at.x, me.feet + 1, me.at.z);
@@ -389,6 +385,7 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
       }
       if (!run) {
         for (const id of [...WHO, "j", "k"] as const) {
+          if (id === cast.self) continue;
           const at = whereIs(id);
           const errand = at && reach(at, NEAR_NPC) < Infinity ? asksFor(id, done()) : null;
           if (errand)
@@ -397,7 +394,7 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
               label: errand.steps[0].label,
               at: new THREE.Vector3(at!.x, at!.feet + 1.1, at!.z),
               run() {
-                start(errand.id);
+                start(errand.id, true);
                 void pass(0);
               },
             };
@@ -452,7 +449,7 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
     drive(dt: number, ahead: number, side: number, walkers: readonly Spot[]): number {
       const c = cars[mine!];
       const v = c.v;
-      const block = people.filter((p) => p.body && !(passenger(run) === p.who)).map((p) => p.me.at);
+      const block = people.filter((p) => p.body && !p.real && !(passenger(run) === p.who)).map((p) => p.me.at);
       const hit = drive(c, ahead, side, dt, [...others(), ...hall.traffic()], [...walkers, ...block]);
       const a = autos[mine!];
       if (dt > 0) a.dip += (THREE.MathUtils.clamp((c.v - v) / dt, -9, 9) * 0.0045 - a.dip) * (1 - Math.exp(-dt * 6));
@@ -513,8 +510,10 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
       return { far, turn: Math.atan2(me.x - near.x, me.z - near.z) - me.yaw, level: near.feet - me.feet > 1.5 ? 1 : near.feet - me.feet < -1.5 ? -1 : 0 };
     },
     /** true — что-то на виду движется */
-    step(dt: number, now: number, me: Me | null, camera: THREE.PerspectiveCamera, moving: boolean): boolean {
+    step(dt: number, now: number, me: Me | null, camera: THREE.PerspectiveCamera, moving: boolean, now_: Cast): boolean {
       if (!walking) return false;
+      cast = now_;
+      recast();
       let seen = false;
       const outside = me && me.feet > -1 && me.x < -7 && me.z < 20;
       if (outside || (run && !STUDIO.includes(run.errand))) void summon(false);
@@ -522,7 +521,7 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
       for (const p of people) {
         // пока нижнего этажа нет, под ним нет и пола
         if (p.who === "edik" && !p.body) continue;
-        for (let left = Math.min(dt, 1); left > 0; left -= 0.05) stepPasser(p.me, PASSERS[p.who].home, PASSERS[p.who].stroll, mine === null ? me : null, Math.min(left, 0.05));
+        if (!p.real) for (let left = Math.min(dt, 1); left > 0; left -= 0.05) stepPasser(p.me, PASSERS[p.who].home, PASSERS[p.who].stroll, mine === null ? me : null, Math.min(left, 0.05));
         if (drawPasser(p, moving ? now / 1000 : 0, camera)) seen = true;
       }
       // привели: гость рядом с нужным местом
@@ -567,8 +566,10 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
       taken.clear();
       CARS.forEach((c, i) => (cars[i] = parkedCar(c)));
       autos.forEach((a) => a.set(0));
+      cast = { at: new Map(), self: null };
       for (const p of people) {
         p.me = createPasser(PASSERS[p.who].home);
+        p.real = false;
         hush(p);
         if (p.body) p.body.group.visible = false;
       }
@@ -599,7 +600,6 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
       group.removeFromParent();
       dropProps();
       halo.dispose();
-      wool.dispose();
       shadow.geometry.dispose();
       shadow.material.map?.dispose();
       shadow.material.dispose();
