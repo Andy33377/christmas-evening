@@ -240,13 +240,14 @@ switch(K.N, 5.05, "Кухня")
 switch(D.E, 9.14, "Столовая", "Кладовая")
 lamp(L, 4.7, 8.85, 20, 0.14)
 lamp(L, 6.9, 8.85, 20, 0.14)
-# светлая дверь на улицу, за ней заснеженный пятачок с забором
+# светлая дверь прямо на стоянку: крыльцо, козырёк и фонарь снаружи — в rooms_back.py
 ash = mat("ash_door", 0xb7a68f)
+opening(L.E, 8.36, 9.28, 2.08, 8.96, white, marble)
 for a, b, y0, y1 in ((8.3, 8.36, 0, 2.14), (9.28, 9.34, 0, 2.14), (8.3, 9.34, 2.08, 2.14)):
     L.E.slab(a, b, y0, y1, 0, 0.07, C.dark, cut=0)
 
 
-def ash_leaf(w, h, s):
+def ash_leaf(w, h):
     bx(w, h, 0.05, w / 2, h / 2 + 0.006, 0, ash, 0.004)
     for f_ in (-1, 1):
         bx(0.04, 0.22, 0.012, w - 0.07, 1.0, f_ * 0.031, C.black, cut=0)
@@ -254,51 +255,8 @@ def ash_leaf(w, h, s):
         pipe([(0.1, 0.35, f_ * 0.03), (w - 0.1, 0.35, f_ * 0.03)], 0.006, C.dark, 4)
 
 
-def porch(r, k):
-    lump = mat("snow_lump", 0xeef3fa)
-    r.look[1]["bands_of"] = {"W": [(3.3, white)]}  # стена дома вокруг двери
-    planks_, sky_ = mat("fence_planks", 0x8a6a50), mat("night_sky", 0x1b2a44, emit=0.35)
-    for s in (r.N, r.S, r.E):
-        a, b = s.span
-        n = round((b - a) / 0.14)
-        for i in range(n):
-            u = a + (b - a) * (i + 0.5) / n
-            s.slab(u - 0.062, u + 0.062, 0.02, 1.86 + 0.03 * (i % 2), 0.02, 0.045, planks_)
-        for y in (0.45, 1.45):
-            s.slab(a, b, y, y + 0.08, 0.045, 0.08, planks_)
-        s.slab(a, b, 1.89, 1.95, 0, 0.09, lump, 0.02)
-        for i in range(9):  # лампочки на заборе
-            t = i / 8
-            u, y = a + (b - a) * (0.04 + 0.92 * t), 1.78 - 0.1 * 4 * ((t * 2) % 1) * (1 - (t * 2) % 1)
-            v = s.xyz(u, y, 0.11)
-            bulb(v, 0.022, mat("edison", 0xffd79a, emit=1.6))
-            BULBS.append(P(*v))
-        put_flat(s, [(a, 0), (b, 0), (b, r.h), (a, r.h)], 0.001, sky_)
-    flat([(r.x0, r.h, r.z0), (r.x1, r.h, r.z0), (r.x1, r.h, r.z1), (r.x0, r.h, r.z1)], sky_, (r.x0 + 1, 1, r.z0 + 1))
-    g = random.Random(9)
-    for x, z, q in ((r.x1 - 0.3, r.z0 + 0.35, 0.42), (r.x1 - 0.35, r.z1 - 0.4, 0.5), (r.x0 + 0.5, r.z1 - 0.2, 0.3)):
-        put(grid("DECOR", "drift", 14, 5, lambda i, j: P(x + q * j * math.cos(i * 6.2832), 0.004 + 0.24 * q * math.cos(j * 1.57), z + q * j * math.sin(i * 6.2832)), lump))
-    with place(r.x1 - 0.55, r.y, 9.0):  # ёлочка в снегу
-        cyl(0, 0, 0, 0.3, 0.05, C.brown, sides=8)
-        for q, (y0, r_) in enumerate(((0.22, 0.46), (0.55, 0.37), (0.86, 0.27), (1.13, 0.17))):
-            put(grid("DECOR", "fir_tier", 22, 3, lambda i, j, y0=y0, r_=r_: P(r_ * (1 - j) * math.cos(i * 6.2832) * (1 + 0.16 * math.cos(i * 6.2832 * 11)), y0 + 0.46 * j - 0.03 * (1 - j) * math.cos(i * 6.2832 * 11), r_ * (1 - j) * math.sin(i * 6.2832) * (1 + 0.16 * math.cos(i * 6.2832 * 11))), mat("fir_porch", 0x3d6b48)))
-            for i in range(5 - q):
-                w_ = i * 2 * math.pi / (5 - q) + q * 0.7
-                p_ = (r_ * 0.86 * math.cos(w_), y0 + 0.08, r_ * 0.86 * math.sin(w_))
-                bulb(p_, 0.03, (C.red, mat("edison", 0xffd79a, emit=1.6), C.yellow)[(i + q) % 3], 2)
-        solid(0.6, 0.6)
-    with r.S.on(r.x0 + 0.5, 0, 0.1):  # лопата для снега
-        pipe([(0, 0.3, 0.12), (0.04, 1.45, 0.02)], 0.014, C.oak, 5)
-        bx(0.36, 0.34, 0.02, 0, 0.17, 0.14, C.blue, 0.01, cut=0)
-    with r.W.on(9.55, 2.3):
-        bx(0.12, 0.16, 0.1, 0, 0, 0.05, C.dark, 0.01, cut=0)
-        bulb((0, -0.1, 0.08), 0.045, lamp_on)
-    light("POINT", "porch_lamp", P(r.x0 + 0.25, 2.1, 9.55), 48, 0xffd9a8, shadow_soft_size=0.06)
-    light("AREA", "porch_moon", P((r.x0 + r.x1) / 2, r.h - 0.1, (r.z0 + r.z1) / 2), 22, 0xa9c4ff, P((r.x0 + r.x1) / 2, 0, (r.z0 + r.z1) / 2), size=1.8)
-
-
-snow = surf("snow_porch", 0xe8eef6, "SNOW")
-closet(L.E, 8.82, ash_leaf, "back", porch, 0.92, 2.06, (2.2, 2.3, 3.3), wall=white, floor=snow, bands=[(3.3, None)], gap=0.24, turn_=100, flip=False, sky=True)
+door("back", (8.24, 8.368), (8.24, 9.272), 2.06, -95, ash_leaf, opened=False)
+light("AREA", "doorway", P(8.95, 1.2, 8.82), 9, 0xe6e4f0, P(8.2, 1.0, 8.82), size=0.85)  # откосы за закрытой дверью: иначе они чёрные
 with place(7.55, 0, 8.8):
     bx(0.62, 0.014, 1.0, 0, 0.008, 0, mat("doormat", 0x2c211c), 0.004)
 # полка с блоками питания, урна, олеандр

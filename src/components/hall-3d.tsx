@@ -8,7 +8,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HALL, SEATS, TABLES } from "@/lib/hall-layout";
 import { isNpcId, type Look, type Npc } from "@/lib/game/npc";
 import { CHAINS, type Part } from "@/lib/rooms";
-import { astray, atSwitches, atTithe, ceilingAt, chairAhead, clearance, deskChair, doorAhead, doorOpen, dropChair, escape, floorAt, free, heldChair, holdChair, isOpen, knocks, LIFT, move, openPart, partAt, pinChairs, pinned, placeNumber, pushing, resetWalk, setDoor, SIT_SECONDS, sitting, switchAhead, takeChair, turn, WALK, WALK_START, type Chair, type Spot } from "@/lib/walk";
+import { astray, atSwitches, atTithe, ceilingAt, chairAhead, clearance, deskChair, doorAhead, doorOpen, doorWaits, dropChair, escape, floorAt, free, heldChair, holdChair, isOpen, knocks, LIFT, move, openPart, partAt, pinChairs, pinned, placeNumber, pushing, resetWalk, setDoor, SIT_SECONDS, sitting, switchAhead, takeChair, turn, waitsAhead, WALK, WALK_START, type Chair, type Spot } from "@/lib/walk";
 import { CORRIDOR, LAMPS, seatById, STAGE_FOCUS, toWorld, VENUE } from "@/lib/venue";
 import { Snowfall } from "./app/winter";
 import { createHallScene } from "./hall-scene";
@@ -1037,6 +1037,11 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
         waitNote = performance.now() + 8000;
         setToast("Коридор ещё загружается. Подождите немного");
       }
+      const waiting = idle && performance.now() > waitNote ? waitsAhead(w.at, w.yaw, w.feet) : null;
+      if (waiting && waiting !== "corridor.hall") {
+        waitNote = performance.now() + 8000;
+        setToast("За этой дверью ещё загружается. Подождите немного");
+      }
       if (!w.press || w.press.done) offerDoor(leaf ? (leaf.open ? "close" : "open") : null);
       // дверь: кнопкой, клавишей «действие», если рядом нет стула, или нажатием на саму створку
       const pushDoor = door || (act && !seatNear);
@@ -1050,7 +1055,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
         const doors = hall.leaves();
         const [hit] = ray.intersectObjects(doors.map((d) => d.mesh), false);
         const touched = hit && hit.distance < DOOR_TAP + w.boom && doors.find((d) => d.mesh === hit.object);
-        if (touched) swing(touched.key, leaf?.key === touched.key ? leaf.handle : hit.point);
+        if (touched && !doorWaits(touched.key)) swing(touched.key, leaf?.key === touched.key ? leaf.handle : hit.point);
       }
       const boxAhead = !w.chair && atTithe(w.at, w.yaw, w.feet);
       offerTithe(boxAhead);

@@ -64,7 +64,7 @@ for (xa, ya), (xb, yb) in zip(zip(arc_x, arc_y), list(zip(arc_x, arc_y))[1:]):
 # тот же скат с другой стороны и стена под ним: их видно с улицы
 for (xa, ya), (xb, yb) in zip(zip(arc_x, arc_y), list(zip(arc_x, arc_y))[1:]):
     FAR.append(flat_to("ROOF", "roof", [P(-xa, ya, Z_FRONT), P(-xb, yb, Z_FRONT), P(-xb, yb, Z_BACK), P(-xa, ya, Z_BACK)], snow if ya > EAVE + 0.5 else roof, P(14, 30, 4)))
-FAR.append(flat_to("WALLS", "side_far", [P(-FX, G, Z_FRONT), P(-FX, G, Z_BACK), P(-FX, EAVE, Z_BACK), P(-FX, EAVE, Z_FRONT)], plaster, P(30, 2, 0)))
+FAR.append(holed_wall("WALLS", "side_far", lambda z, y: P(-FX, y, z), (Z_FRONT, Z_BACK, G, EAVE), [(8.36, 9.28, G, 2.08)], plaster, P(30, 2, 0)))  # проём двери на стоянку (rooms_ground.py)
 # кромка снега на крыше: неровный валик, ряды черепицы под ним и сосульки
 sheet_up(44, 4, lambda i, j: (FX - 0.42 + 0.75 * j, EAVE + 0.13 + (0.0 if j == 0 else (0.16 + 0.05 * wave(i * 25, 2)) * (0.8 if j < 0.3 else 1)) + 0.75 * j * 1.15 * (1 - 0.35 * j), Z_FRONT + (Z_BACK - Z_FRONT) * i))
 icicles((FX - 0.52, EAVE - 0.04, Z_FRONT + 0.2), (FX - 0.52, EAVE - 0.04, Z_BACK - 0.2), 74, 0.34, 3)

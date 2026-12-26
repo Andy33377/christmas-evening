@@ -59,6 +59,7 @@ export const LINKS: Link[] = [
   { parts: ["back", "yard"], x: 0, y: 3, z: 4, r: 14, far: 60 },
   { parts: ["back", "yard"], x: -14, y: 2, z: 8, r: 18, far: 60 },
   { parts: ["back", "yard"], x: 15, y: 2, z: -24, r: 16, far: 60 },
+  { parts: ["ground", "back"], x: 8.6, y: 1.1, z: 8.82, r: 1.3, door: "ground.back" },
   { parts: ["ground", "cellar"], x: 7, y: -1.6, z: 9.9, r: 2.4 },
   { parts: ["cellar", "classes"], x: 0.8, y: -1.7, z: 7.9, r: 1.3 },
 ];
@@ -67,4 +68,4 @@ export const LINKS: Link[] = [
  * В каком порядке приходят модели. Часть открывается, когда готово всё, что из неё видно: сначала дальние комнаты, потом
  * ближние, иначе за дверью была бы пустота. Не загрузилась одна — закрыты и те, что за ней следуют в цепочке.
  */
-export const CHAINS: Exclude<Part, "hall" | "corridor">[][] = [["annex"], ["back", "yard", "entry"], ["classes", "cellar", "ground"]];
+export const CHAINS: Exclude<Part, "hall" | "corridor">[][] = [["annex"], ["classes", "cellar", "ground"], ["back", "yard", "entry"]];

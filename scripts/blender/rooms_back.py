@@ -731,7 +731,8 @@ with place(27.9, G, 24.6, math.pi / 2 + 0.05):  # велосипед у огра
 E_ = -FX
 for lo, hi, m in ((G, G + 0.62, brick_p), (G + 0.62, EAVE, plaster_f)):
     x = E_ + (0.05 if m is brick_p else 0.02)
-    face([(x, lo, Z_FRONT), (x, lo, Z_BACK), (x, hi, Z_BACK), (x, hi, Z_FRONT)], m, (90, 1, 4), FAR if m is plaster_f else None)
+    cut = [(a, b, max(lo, c), min(hi, d)) for a, b, c, d in ((8.36, 9.28, G, 2.08),) if d > lo and c < hi]  # дверь с площадки (rooms_ground.py)
+    (SURF if m is brick_p else FAR).append(holed_wall("WALLS", m.name, lambda z, y, x=x: P(x, y, z), (Z_FRONT, Z_BACK, lo, hi), cut, m, P(90, 1, 4)))
 bx(0.5, 0.06, Z_BACK - Z_FRONT, E_ + 0.24, EAVE + 0.02, (Z_BACK + Z_FRONT) / 2, C.white, cut=1.2)
 pipe([(E_ + 0.52, EAVE + 0.02, Z_FRONT), (E_ + 0.52, EAVE + 0.02, Z_BACK)], 0.06, C.plastic, 6)
 sheet_up(44, 4, lambda i, j: (E_ + 0.46 - 0.75 * j, EAVE + 0.13 + (0.0 if j == 0 else (0.16 + 0.05 * wave(i * 25, 2)) * (0.8 if j < 0.3 else 1)) + 0.75 * j * 1.15 * (1 - 0.35 * j), Z_FRONT + (Z_BACK - Z_FRONT) * i))
@@ -740,12 +741,33 @@ lights_along([(E_ + 0.57, EAVE - 0.02, Z_FRONT + 0.1), (E_ + 0.57, EAVE - 0.02, 
 for z in (-5.8, -2.3, 1.2, 4.7, 11.6, 14.6):
     with place(E_ + 0.02, G + 1.45, z, math.pi / 2):
         arch_lit(1.5, 1.95, 30)
-for z in (Z_FRONT + 0.3, 8.2, Z_BACK - 0.3):
+for z in (Z_FRONT + 0.3, 7.2, Z_BACK - 0.3):
     pipe([(E_ + 0.5, EAVE - 0.02, z), (E_ + 0.1, EAVE - 0.4, z), (E_ + 0.1, G + 0.15, z), (E_ + 0.28, G + 0.05, z)], 0.05, C.plastic, 7)
-for z in (3.0, 9.3):
+for z in (3.0, 10.28):
     with place(E_ + 0.02, 2.5, z, math.pi / 2):
         outdoor_unit()
-sheet_up(36, 5, lambda i, j: (E_ + 0.05 + (0.8 + 0.2 * wave(3, i * 25)) * j, G - 0.02 + (0.28 + 0.1 * wave(1, i * 25)) * (1 - j) ** 1.4 * min(1, 9 * i, 9 * (1 - i)), Z_FRONT + 0.1 + (Z_BACK - Z_FRONT - 0.3) * i))
+for z0_, z1_ in ((Z_FRONT + 0.1, 7.95), (9.7, Z_BACK - 0.2)):  # сугроб под стеной, у двери разметено
+    sheet_up(round((z1_ - z0_) * 1.5), 5, lambda i, j: (E_ + 0.05 + (0.8 + 0.2 * wave(3, z0_ + (z1_ - z0_) * i)) * j * min(1, 0.4 + 5 * i, 0.4 + 5 * (1 - i)), G - 0.02 + (0.28 + 0.1 * wave(1, z0_ + (z1_ - z0_) * i)) * (1 - j) ** 1.4 * min(1, 9 * i, 9 * (1 - i)), z0_ + (z1_ - z0_) * i))
+# дверь с площадки на стоянку: крыльцо, наличник, козырёк, фонарь
+DY = -0.14
+with place(E_, 0, 8.82, math.pi / 2):  # x — вдоль стены, z — от неё
+    bx(1.5, DY - G, 1.15, 0, (DY + G) / 2, 0.575, C.grey, 0.012)
+    bx(0.94, -DY, 0.07, 0, DY / 2 - 0.004, 0.035, C.grey)  # порог
+    bx(0.8, 0.014, 0.5, 0, DY + 0.008, 0.42, C.black, 0.004, cut=0.4)
+    for s in (-1, 1):
+        bx(0.08, 2.08 - DY, 0.05, s * 0.5, (2.08 + DY) / 2, 0.055, C.plastic, 0.004)
+        pipe([(s * 0.66, 1.95, 0.05), (s * 0.66, 2.12, 0.5), (s * 0.66, 2.36, 0.85)], 0.013, C.dark, 5)
+    bx(1.08, 0.08, 0.05, 0, 2.12, 0.055, C.plastic, 0.004)
+    bx(1.5, 0.04, 0.95, 0, 2.4, 0.5, wine, 0.008)
+    bx(1.46, 0.07, 0.9, 0, 2.455, 0.5, lump, 0.03)
+    bx(0.14, 0.1, 0.12, 0, 2.31, 0.12, C.dark, 0.01, cut=0)
+    bulb((0, 2.24, 0.14), 0.045, lamp_lit)
+    with place(1.0, G, 0.16, 0.1):  # лопата для снега
+        pipe([(0, 0.3, 0.0), (0.03, 1.4, -0.1)], 0.014, C.oak, 5)
+        bx(0.36, 0.34, 0.02, 0, 0.17, 0.02, C.blue, 0.01, cut=0)
+step(E_, E_ + 1.15, 8.07, 9.57, DY)
+lights_along([(E_ + 0.98, 2.37, 8.07), (E_ + 0.98, 2.37, 9.57)], 6.0, 0.04)
+light("POINT", "side_door_lamp", P(E_ + 0.3, 2.15, 8.82), 45, 0xffd9a8, shadow_soft_size=0.07)
 face([(E_, G, -8.55), (13.2, G, -8.55), (13.2, G + 1.9, -8.55), (E_, G + 1.9, -8.55)], concrete, (11, 1, 30), FAR)
 bx(13.2 - E_, 0.08, 0.34, (E_ + 13.2) / 2, G + 1.93, -8.58, lump, 0.03, cut=0.7)
 solid_at(13.32, -10.5, 0.3, 13.0, True)

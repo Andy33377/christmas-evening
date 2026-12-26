@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { SEATS, TABLES } from "@/lib/hall-layout";
 import { CORRIDOR, NURSERY, LAMPS, SWITCHES, TITHE, toWorld } from "@/lib/venue";
 import { CHAINS, LINKS, PARTS, PLACES } from "@/lib/rooms";
-import { astray, atSwitches, atTithe, ceilingAt, chairAhead, clearance, DESK, doorAhead, doorOpen, DOORS, dropChair, escape, floorAt, free, heldChair, holdChair, inSight, isOpen, LIFT, LOOSE, looseChair, move, openPart, partAt, pinChairs, putChair, resetWalk, roomAt, setDoor, sitting, switchAhead, takeChair, turn, WALK, WALK_START, type Spot, carFits } from "@/lib/walk";
+import { astray, atSwitches, atTithe, ceilingAt, chairAhead, clearance, DESK, doorAhead, doorOpen, DOORS, dropChair, escape, floorAt, free, heldChair, holdChair, inSight, isOpen, LIFT, LOOSE, looseChair, move, openPart, partAt, pinChairs, putChair, resetWalk, roomAt, setDoor, sitting, switchAhead, takeChair, turn, WALK, WALK_START, type Spot, carFits, waitsAhead } from "@/lib/walk";
 
 const STEP = 0.1;
 type Place = Spot & { feet: number };
@@ -373,6 +373,33 @@ describe("прогулка по залу", { timeout: 40_000 }, () => {
     const attic = PLACES.find((r) => r.name === "Чердак")!;
     for (let x = attic.x0 + 0.4; x < attic.x1 - 0.4; x += 0.5)
       for (let z = attic.z0 + 0.4; z < attic.z1 - 0.4; z += 0.5) if (free({ x, z }, attic.y)) expect(floorAt({ x, z }, attic.y)).toBeCloseTo(attic.y);
+  });
+
+  it("с площадки за залом выходят прямо на стоянку, а дверь ждёт, пока улица загрузится", () => {
+    const inside: Spot = { x: 7.4, z: 8.82 };
+    openPart("corridor");
+    expect(waitsAhead({ x: 5, z: 7 }, Math.PI, 0), "дверь из зала").toBe("ground.hall");
+    openPart("ground");
+    expect(waitsAhead(inside, -Math.PI / 2, 0)).toBe("ground.back");
+    expect(doorAhead(inside, -Math.PI / 2, 0)).toBeNull();
+    openAll();
+    expect(waitsAhead(inside, -Math.PI / 2, 0)).toBeNull();
+    expect(doorAhead(inside, -Math.PI / 2, 0)?.key).toBe("ground.back");
+    const walk = (dx: number) => {
+      let [at, feet] = [dx > 0 ? inside : { x: 13, z: 8.82 }, dx > 0 ? 0 : -0.3];
+      for (let i = 0; i < 130; i++) {
+        at = move(at, dx, 0, feet);
+        feet = floorAt(at, feet);
+      }
+      return { ...at, feet };
+    };
+    setDoor("ground.back", false);
+    expect(walk(0.05).x).toBeLessThan(8.3);
+    setDoor("ground.back", true);
+    expect(walk(0.05)).toMatchObject({ feet: -0.3 });
+    expect(walk(0.05).x).toBeGreaterThan(12);
+    expect(walk(-0.05).feet).toBe(0);
+    expect(walk(-0.05).x).toBeLessThan(7.8);
   });
 
   it("пока модели нет, в помещение не войти; этажи не путаются", () => {
