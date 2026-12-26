@@ -21,11 +21,12 @@ pave, pave_far = surf("paving_back", 0x8d8279, "PAVE"), surf("paving_lot", 0x948
 snow, snow_far = surf("snow_back", 0xe8eef6, "SNOW"), surf("snow_garden", 0xe8eef6, "SNOW")
 stone, concrete = surf("shell_stone", 0xb9ab93, "BRICK"), surf("concrete_fence", 0xb4b0a6, "BARK")
 
-for name, x0, x1, z0, z1 in (("Задний двор", -22.0, LOT, Z_BACK + 1.6, Z_END), ("Задний двор", -1.4, -FX, Z_BACK, Z_BACK + 1.6), ("Задний двор", -17.6, FX, Z_BACK + 1.6, 22.0), ("Стоянка", 13.2, LOT, Z_GATE, Z_FRONT), ("Стоянка", -FX, LOT, Z_FRONT, Z_BACK + 1.6)):
+for name, x0, x1, z0, z1 in (("Задний двор", -22.0, LOT, Z_BACK + 1.6, Z_END), ("Задний двор", 0.05, -FX, Z_BACK, Z_BACK + 1.6), ("Задний двор", -17.6, FX, Z_BACK + 1.6, 22.0), ("Стоянка", 13.2, LOT, Z_GATE, Z_FRONT), ("Стоянка", -FX, LOT, Z_FRONT, Z_BACK + 1.6)):
     WALK["rooms"].append({"name": name, "x0": x0, "x1": x1, "z0": z0, "z1": z1, "y": G, "h": 9.0, "sees": list(VIEW)})
 # пристройка — не препятствие, а дыра в полу: внутри неё туалет из модели коридора
 zone(-17.2, 9.4, 22.05, Z_END - 0.3, G, 9.0)
-zone(-1.38, 9.4, Z_BACK + 0.12, 23.0, G, 9.0)
+zone(0.07, 9.4, Z_BACK + 0.12, 23.0, G, 9.0)  # под лестницей тоже туалет
+zone(-1.38, 1.0, 21.0, 23.0, G, 9.0)
 zone(-17.6, FX + 0.02, Z_BACK - 0.6, 23.0, G, 9.0)  # сюда выходит двор у входа
 zone(-10.0, -6.75, 19.75, 23.0, G, 9.0)
 zone(9.05, LOT - 0.25, Z_FRONT + 0.1, Z_END - 0.3, G, 9.0)
@@ -200,7 +201,8 @@ for k in range(N_ST):  # рифлёные ступени без подступё
     if k % 3 == 1:
         sheet_up(5, 3, lambda i, j: (SX0 + 0.06 + (SX1 - SX0 - 0.12) * i, y + 0.045 * math.sin(i * math.pi) ** 0.5 * math.sin(j * math.pi) ** 0.6 * (1 + 0.4 * wave(i * 6, k)), z - 0.02 + (run / 2) * j))
     step(SX0, SX1, z - run / 2, z + run / 2, y)
-zone(SX0, SX1, SZ - 0.5, FOOT + 0.3, G, 9.0, TOP)
+zone(SX0, SX1, 20.2, FOOT + 0.3, G, 9.0, TOP)  # выше — отдельно: под верхними ступенями туалет
+zone(SX0, SX1, SZ - 0.5, 20.9, 1.6, 9.0, TOP)
 for x in (SX0 + 0.02, SX1 - 0.02):  # косоуры
     a, b = (x, TOP - 0.12, SZ), (x, G + 0.02, FOOT)
     put(recalc(add("DECOR", "rust", [P(x + e, y + d, z) for e in (-0.03, 0.03) for (_, y, z) in (a, b) for d in (0, -0.18)], [(0, 1, 3, 2), (4, 6, 7, 5), (0, 2, 6, 4), (1, 5, 7, 3), (0, 4, 5, 1), (2, 3, 7, 6)], rust)))
@@ -209,7 +211,7 @@ for x in (SX0, SX1):
     for k, t in enumerate((0.12, 0.33, 0.7)):  # облезлая жёлтая краска
         y = TOP + (G + rise - TOP) * t + 1.0
         pipe([(x, y + 0.004, SZ + (FOOT - SZ) * t), (x, y - 0.075, SZ + (FOOT - SZ) * t + 0.11)], 0.0315, chips, 6)
-with place((SX0 + SX1) / 2, G - 0.25, (Z_BACK + 21.95) / 2):  # под лестницу не зайти
+with place((SX0 + SX1) / 2, G - 1.1, (Z_BACK + 21.95) / 2):  # под лестницу со двора не зайти, а туалету за стеной не мешает
     solid(SX1 - SX0, 21.95 - Z_BACK, tall=False)
 # площадка из аэродромных плит: ряды круглых отверстий
 LX1 = 0.05
