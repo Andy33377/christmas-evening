@@ -636,6 +636,7 @@ export function createHallScene(): HallScene {
           if (l.far) {
             // двор и участок за церковью: важно только, куда смотрит камера и далеко ли до них
             if (l.parts[0] !== q.part || open.has(l.parts[1]) || q.far) continue;
+            if (q.eye.y > 3.4 && q.eye.z < 16.7 && q.eye.z > 8 && Math.abs(q.eye.x) < 7.5) continue; // с чердака двора не видно: дверь смотрит в сад
             portal.center.set(l.x, l.y, l.z);
             portal.radius = l.r;
             if (portal.center.distanceTo(q.eye as THREE.Vector3) < l.far && frustum.intersectsSphere(portal)) queue.push({ part: l.parts[1], eye: q.eye, far: 1 });
