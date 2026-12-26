@@ -62,12 +62,19 @@ export async function warmUp(renderer: THREE.WebGLRenderer, root: THREE.Object3D
     renderer.initTexture(t);
     await frame();
   }
-  for (const o of pieces) if (!(o instanceof Reflector)) await draw(() => dot(renderer, root, o, camera, scene, spare));
+  // клетки одной разрезанной сетки (dice) делят вершины: видеокарта получает их одним разом
+  const batches = new Map<object, THREE.Object3D[]>();
+  for (const o of pieces) {
+    if (o instanceof Reflector) continue;
+    const shared = (o as THREE.Mesh).geometry?.attributes?.position ?? o;
+    batches.set(shared, [...(batches.get(shared) ?? []), o]);
+  }
+  for (const batch of batches.values()) await draw(() => dot(renderer, root, batch, camera, scene, spare));
   spare?.dispose();
 }
 
-/** Нарисовать одну часть предмета в одну точку холста (и снимка отражения); всё остальное на это время спрятано */
-function dot(renderer: THREE.WebGLRenderer, root: THREE.Object3D, piece: THREE.Object3D, camera: THREE.Camera, scene: THREE.Scene, spare: THREE.WebGLRenderTarget | null) {
+/** Нарисовать части предмета в одну точку холста (и снимка отражения); всё остальное на это время спрятано */
+function dot(renderer: THREE.WebGLRenderer, root: THREE.Object3D, batch: THREE.Object3D[], camera: THREE.Camera, scene: THREE.Scene, spare: THREE.WebGLRenderTarget | null) {
   const parent = root.parent;
   const was = new Map<THREE.Object3D, boolean>();
   const show = (o: THREE.Object3D, yes: boolean) => {
@@ -76,10 +83,11 @@ function dot(renderer: THREE.WebGLRenderer, root: THREE.Object3D, piece: THREE.O
   };
   for (const o of scene.children) if (!(o as THREE.Light).isLight) show(o, false);
   root.traverse((o) => show(o, false));
-  for (let o: THREE.Object3D | null = piece; o; o = o === root ? null : o.parent) show(o, true);
+  for (const piece of batch) for (let o: THREE.Object3D | null = piece; o; o = o === root ? null : o.parent) show(o, true);
   if (!parent) scene.add(root);
-  const [culled, shadows, target] = [piece.frustumCulled, renderer.shadowMap.needsUpdate, renderer.getRenderTarget()];
-  piece.frustumCulled = false;
+  const culled = batch.map((o) => o.frustumCulled);
+  const [shadows, target] = [renderer.shadowMap.needsUpdate, renderer.getRenderTarget()];
+  for (const o of batch) o.frustumCulled = false;
   renderer.shadowMap.needsUpdate = false;
   renderer.setScissorTest(true);
   renderer.setScissor(0, 0, 1, 1);
@@ -94,7 +102,7 @@ function dot(renderer: THREE.WebGLRenderer, root: THREE.Object3D, piece: THREE.O
     renderer.setRenderTarget(target);
     renderer.setScissorTest(false);
     renderer.shadowMap.needsUpdate = shadows;
-    piece.frustumCulled = culled;
+    batch.forEach((o, i) => (o.frustumCulled = culled[i]));
     if (!parent) root.removeFromParent();
     was.forEach((yes, o) => (o.visible = yes));
   }
