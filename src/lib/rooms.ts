@@ -67,4 +67,4 @@ export const LINKS: Link[] = [
  * В каком порядке приходят модели. Часть открывается, когда готово всё, что из неё видно: сначала дальние комнаты, потом
  * ближние, иначе за дверью была бы пустота. Не загрузилась одна — закрыты и те, что за ней следуют в цепочке.
  */
-export const CHAINS: Exclude<Part, "hall" | "corridor">[][] = [["annex"], ["yard", "entry"], ["classes", "cellar", "ground"], ["back"]];
+export const CHAINS: Exclude<Part, "hall" | "corridor">[][] = [["annex"], ["back", "yard", "entry"], ["classes", "cellar", "ground"]];
