@@ -74,12 +74,17 @@ diffuseColor.rgb *= 1. + n1 * .22 + n2 * .2 + n3 * .3;
 diffuseColor.rgb += vec3(.85, .92, 1.) * smoothstep(.3, .42, n1 + n2 * .6) * .22 * step(.35, diffuseColor.g);`;
 
 /** Фонари улицы и светильник над входом блестят на льду и мокрой плитке. n — наклон неровностей, wet — где мокро */
-const SHINES = [...PLANS.yard.spots.filter((s) => s.kind === "lamp"), { x: -9.4, y: 2.3, z: 10 }].map((s) => `vec3(${f(s.x)}, ${f(s.y)}, ${f(s.z)})`);
-const glints = (n: string, wet: string, sharp: number, k: number) => `
+const lampsOf = (at: { x: number; y: number; z: number }[]) => at.map((s) => `vec3(${f(s.x)}, ${f(s.y)}, ${f(s.z)})`);
+const SHINES = lampsOf([...PLANS.yard.spots.filter((s) => s.kind === "lamp"), { x: -9.4, y: 2.3, z: 10 }]);
+/** В саду на каждой площадке блестят только свои фонари: вокруг ёлки и вокруг катка */
+const gardenLamps = (x: number, z: number, reach: number) => lampsOf(PLANS.garden.spots.filter((s) => s.kind === "lamp" && Math.hypot(s.x - x, s.z - z) < reach));
+const SQUARE_LAMPS = gardenLamps(-11.2, 35.5, 10);
+const RINK_LAMPS = gardenLamps(11, 32.8, 12);
+const glints = (n: string, wet: string, sharp: number, k: number, lamps = SHINES) => `
 {
   vec3 gr = reflect(normalize(wp - cameraPosition), normalize(vec3(${n}.x, 1., ${n}.y)));
   float shine = 0.;
-${SHINES.map((s) => `  { vec3 l = ${s} - wp; float d2 = dot(l, l); shine += pow(max(dot(gr, l * inversesqrt(d2)), 0.), ${f(sharp)}) / (1. + d2 * .006); }`).join("\n")}
+${lamps.map((s) => `  { vec3 l = ${s} - wp; float d2 = dot(l, l); shine += pow(max(dot(gr, l * inversesqrt(d2)), 0.), ${f(sharp)}) / (1. + d2 * .006); }`).join("\n")}
   diffuseColor.rgb += vec3(1., .72, .42) * shine * ${f(k)} * ${wet};
 }`;
 const ROAD_Z = -25.975;
@@ -105,12 +110,22 @@ diffuseColor.rgb += vec3(.85, .92, 1.) * smoothstep(.3, .42, a4 + a2 * .6) * .16
 const PAVE = `
 float b1 = texture2D(tile, wp.xz / 3.7).b - .5, b2 = texture2D(tile, wp.zx / .61).b - .5, b3 = texture2D(tile, wp.xz / .17).b - .5;
 diffuseColor.rgb *= .94 + b3 * .5 + b2 * .25;`;
-const paved = () => `${PAVE}
+const paved = (lamps = SHINES) => `${PAVE}
 ${tiled(0.21, 0.17, 0.011, 0.42, { shift: 0.5, tone: 0.3, gloss: 0 })}
 float lies = smoothstep(-.02, .3, b1 * 1.5 + b2 * .45 + b3 * .1 - .02) * .85;
 lies = max(lies, (1. - body) * near * .8 * smoothstep(-.3, .05, b1 + b2 * .5));
-${glints("(vec2(b2, b3) * .2)", "(1. - lies) * body", 46, 0.34)}
+${glints("(vec2(b2, b3) * .2)", "(1. - lies) * body", 46, 0.34, lamps)}
 diffuseColor.rgb = mix(diffuseColor.rgb, min(diffuseColor.rgb * vec3(2.6, 3.2, 4.1), vec3(.93, .95, 1.)) * (1. + b3 * .3), lies * smoothstep(.55, .75, wn.y));`;
+
+/** Лёд катка: тёмный и гладкий, исчерчен коньками, местами припорошен; в нём отражаются фонари */
+const ICE = `
+float a1 = texture2D(tile, wp.xz / 2.9).b - .5, a2 = texture2D(tile, wp.zx / .37).b - .5, a3 = texture2D(tile, vec2(wp.x * .3 + wp.z * .9, wp.x * .9 - wp.z * .3) / vec2(3.1, .11)).b - .5, a4 = texture2D(tile, vec2(wp.x * .9 + wp.z * .2, wp.z * .9 - wp.x * .2) / vec2(2.7, .09)).b - .5;
+float up2 = 1. - abs(normalize(cameraPosition - wp).y);
+diffuseColor.rgb = mix(diffuseColor.rgb * vec3(.5, .62, .74), vec3(.3, .4, .56), up2 * up2 * .55);
+diffuseColor.rgb += vec3(.5, .58, .66) * (smoothstep(.16, .3, a3) + smoothstep(.18, .32, a4)) * .16;
+float dust = smoothstep(.1, .4, a1 + a2 * .5);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .7, .8), dust * .5);
+${glints("(vec2(a2, a3) * .05)", "(1. - dust * .8)", 260, .7, RINK_LAMPS)}`;
 
 /** Снег на хвое: лежит шапками на верхней стороне лап, у концов веток его меньше. Снизу ветка тёмная */
 const FROST = `
@@ -134,7 +149,9 @@ function finish(m: THREE.MeshBasicMaterial, name: string, t: Tiles, x: Extra): b
   else if (kind === "METRO") detail(m, "r-metro", t.weave, tiled(0.2, 0.1, 0.004, 0.55, { shift: 0.5, gloss: 0.3 }));
   else if (kind === "MARBLE") detail(m, "r-marble", x.marble, veins(2.4, 1.6) + tiled(0.6, 0.6, 0.003, 0.6, { tone: 0.04, gloss: 0.4 }));
   else if (kind === "VEINED") detail(m, "r-veined", x.marble, veins(1.6, 2.6) + tiled(0.6, 0.6, 0.004, 0.6, { tone: 0.05, gloss: 0.3 }));
+  else if (kind === "PAVE" && name.includes("garden")) detail(m, "r-square", t.weave, paved(SQUARE_LAMPS));
   else if (kind === "PAVE") detail(m, "r-pave", t.weave, paved());
+  else if (kind === "ICE") detail(m, "r-ice", t.weave, ICE);
   else if (kind === "ROAD") detail(m, "r-road", t.weave, ROAD);
   else if (kind === "TROD") detail(m, "r-trod", t.weave, TROD);
   else if (kind === "BRICK") detail(m, "r-brick", x.brick, reliefBody([1.8, 1.8], 1.1, 0.75, 0.06));
@@ -142,7 +159,7 @@ function finish(m: THREE.MeshBasicMaterial, name: string, t: Tiles, x: Extra): b
   else if (kind === "BOARDS") detail(m, "r-boards", t.grain, planks(0.12, 3.2, 1.9));
   else if (kind === "PINE") detail(m, "r-pine", t.grain, PINE);
   else if (kind === "CARPET") detail(m, "r-carpet", t.weave, "diffuseColor.rgb *= 1. + (texture2D(tile, flatUv / .7).b - .5) * .9;");
-  else if (kind === "FOLIAGE" && name.includes("yard")) {
+  else if (kind === "FOLIAGE" && /yard|garden/.test(name)) {
     m.map = t.sprig;
     m.alphaTest = 0.4;
     detail(m, "r-frost", t.weave, FROST);

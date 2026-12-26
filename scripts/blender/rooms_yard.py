@@ -80,6 +80,15 @@ for z0_, z1_, to in ((Z_FRONT - 0.09, Z_FRONT + 0.3, SMALL), (Z_BACK - 0.3, Z_BA
         n_ = len(outline_) - 1
         sheet_up(n_ * 2, 3, lambda i, j: (lambda k, f_: (outline_[k][0] + (outline_[k + 1][0] - outline_[k][0]) * f_, outline_[k][1] + (outline_[k + 1][1] - outline_[k][1]) * f_ + lift_ + (0.1 * math.sin(j * math.pi) ** 0.5 * (0.8 + 0.4 * wave(i * 40, z0_)) if m is lump else 0), z0_ + (z1_ - z0_) * j))(min(n_ - 1, int(i * n_)), i * n_ - min(n_ - 1, int(i * n_))), m)
 lights_along([(x, y - 0.06, Z_FRONT - 0.13) for x, y in outline_[1:-1]], 3.4, 0.05)
+# задняя стена: её видно из сада. Огни по дуге, красный цоколь и три фонаря
+lights_along([(x, y - 0.06, Z_BACK + 0.13) for x, y in outline_[1:-1]], 3.4, 0.05)
+bx(-2 * FX, 0.42, 0.05, 0, G + 0.21, Z_BACK + 0.026, mat("socle_back", 0x7a2a26), 0.01, cut=1.2)
+for x in (-6.2, 0.0, 6.2):
+    pipe([(x, 2.55, Z_BACK + 0.02), (x, 2.68, Z_BACK + 0.16), (x, 2.58, Z_BACK + 0.26)], 0.014, C.black, 5)
+    bulb((x, 2.46, Z_BACK + 0.26), 0.1, lamp_lit, 2)
+    light("POINT", "back_lamp", P(x, 2.3, Z_BACK + 0.5), 30, 0xffc27a, shadow_soft_size=0.12)
+sheet_up(30, 5, lambda i, j: (-8.6 + 17.2 * i, G + (0.34 + 0.1 * wave(i * 17, 4)) * (1 - j) ** 1.4 * min(1, 9 * i, 9 * (1 - i)), Z_BACK + 0.05 + (0.8 + 0.2 * wave(i * 17, 9)) * j))
+
 # крест от пристройки до самого верха
 cross_m = mat("cross_wood", 0x3b2a26)
 bx(0.24, 4.6, 0.12, 0, EAVE + RISE - 2.2, Z_FRONT - 0.09, cross_m, 0.01, cut=0.5)

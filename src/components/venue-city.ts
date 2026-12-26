@@ -280,7 +280,8 @@ function createTrees(): THREE.Mesh {
   const strew = (n: number, x0: number, x1: number, z0: number, z1: number, h = 5) => {
     for (let i = 0; i < n; i++) plant(x0 + (x1 - x0) * q(), z0 + (z1 - z0) * q(), h + q() * 4);
   };
-  strew(46, -60, 40, 31, 53); // сад за церковью
+  strew(14, -60, -45, 27, 54); // по сторонам сада за церковью
+  strew(14, 25, 40, 27, 54);
   strew(34, -62, 42, -64, -55);
   strew(22, -60, 40, -46, -42, 6);
   strew(22, -66, -44, -14, 26);

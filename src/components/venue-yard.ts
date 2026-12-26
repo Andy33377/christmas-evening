@@ -4,7 +4,7 @@ import { createCity } from "./venue-city";
 import { glowTexture, twinkle } from "./venue-model";
 
 /**
- * Живое на улице: небо, снегопад, дым из труб, свет фонарей и редкие машины. Показывается вместе с двором.
+ * Живое на улице: небо, снегопад, дым из труб, свет фонарей и редкие машины. Показывается вместе с двором и садом.
  * Снег падает вокруг камеры, поэтому хлопьев нужно немного.
  */
 const FLAKES = 900;
@@ -73,7 +73,7 @@ void main() {
   p = mod(p - cameraPosition + box * .5, box) - box * .5 + cameraPosition;
   vec4 m = viewMatrix * vec4(p, 1.);
   // под крышу снег не залетает
-  bool roofed = p.x > -9.05 && p.z > -8.5 || p.x > -3.3 && p.x < 8.1 && p.z > -12.9;
+  bool roofed = p.x > -9.05 && p.z > -8.5 && p.z < 17.1 || p.x > -3.3 && p.x < 8.1 && p.z > -12.9;
   a = (roofed ? 0. : 1.) * step(-.3, p.y) * smoothstep(.3, 1.2, -m.z) * (1. - smoothstep(6., 9., -m.z)) * (.55 + k * .4);
   gl_PointSize = clamp((14. + k * 14.) / max(-m.z, .1), 1.5, 16.);
   gl_Position = projectionMatrix * m;
@@ -92,7 +92,7 @@ void main() {
   return group;
 }
 
-const spots = (kind: string) => PLANS.yard.spots.filter((s) => s.kind === kind);
+const spots = (kind: string) => [...PLANS.yard.spots, ...PLANS.garden.spots].filter((s) => s.kind === kind);
 
 /** Ореолы фонарей */
 function createLamps(): THREE.Points {
@@ -149,6 +149,54 @@ void main() {
   return smoke;
 }
 
+const SPARKS = 34;
+/** Костёр в саду: язычки пламени и искры поднимаются и гаснут */
+function createFire(): THREE.Points {
+  const at: number[] = [];
+  const seed: number[] = [];
+  for (const s of spots("fire"))
+    for (let i = 0; i < SPARKS; i++) {
+      at.push(s.x, s.y, s.z);
+      seed.push(i);
+    }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(at, 3));
+  g.setAttribute("seed", new THREE.Float32BufferAttribute(seed, 1));
+  const fire = new THREE.Points(
+    g,
+    new THREE.ShaderMaterial({
+      uniforms: { time: twinkle, map: { value: glowTexture() } },
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `uniform float time; attribute float seed; varying vec4 tint;
+void main() {
+  float h = fract(sin(seed * 12.99) * 43758.5), spark = step(${(SPARKS - 8).toFixed(1)}, seed);
+  float t = fract(h + time * mix(.9 + h * .5, .35 + h * .2, spark));
+  vec3 p = position;
+  float a = seed * 2.4, r = .3 * fract(h * 71.) * (1. - t * .8);
+  p.x += cos(a) * r + sin(time * 3. + seed) * .07 * t * (1. + spark * 4.);
+  p.z += sin(a) * r + cos(time * 2.6 + seed) * .07 * t * (1. + spark * 4.);
+  p.y += t * mix(1.35 + h * .5, 3., spark);
+  float k = smoothstep(0., .12, t) * (1. - t);
+  tint = vec4(mix(vec3(1., .62, .2), vec3(.95, .2, .04), smoothstep(.1, .8, t)), k * mix(.95, 1., spark));
+  vec4 m = viewMatrix * vec4(p, 1.);
+  gl_PointSize = min(mix(.95 * (1.15 - t), .06, spark) * projectionMatrix[1][1] * 420. / max(-m.z, .6), 240.);
+  gl_Position = projectionMatrix * m;
+}`,
+      fragmentShader: `uniform sampler2D map; varying vec4 tint;
+void main() {
+  gl_FragColor = vec4(tint.rgb, texture2D(map, gl_PointCoord).a * tint.a);
+  #include <colorspace_fragment>
+}`,
+    }),
+  );
+  fire.frustumCulled = false;
+  fire.renderOrder = 2;
+  return fire;
+}
+
 /** Пятно света фар на дороге: ярче у машины, дальше расходится и гаснет */
 function beam(): THREE.Mesh {
   const g = new THREE.PlaneGeometry(9, 4.2).rotateX(-Math.PI / 2).translate(6.4, 0.05, 0);
@@ -195,7 +243,7 @@ const CRUISE = 7.5;
 /** Двор с улицей: группа для сцены и шаг. who — все, кто сейчас стоит на улице: машина их пропускает */
 export function createYardLife(cars: THREE.Mesh[]) {
   const group = new THREE.Group();
-  group.add(createSky(), createCity(), createLamps(), createSmoke());
+  group.add(createSky(), createCity(), createLamps(), createSmoke(), createFire());
   const lanes: Lane[] = cars.map((mesh, i) => {
     const root = new THREE.Group();
     const dir = i ? -1 : 1;

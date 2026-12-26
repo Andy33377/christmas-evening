@@ -174,9 +174,7 @@ for x, z in LAMPS:
     park_lamp(x, z, G)
 for (xa, za), (xb, zb) in zip(LAMPS, LAMPS[1:] + LAMPS[:1]):  # огни от фонаря к фонарю
     lights_along([(xa + (xb - xa) * t, G + 2.98 - 2.0 * t * (1 - t), za + (zb - za) * t) for t in (i / 12 for i in range(13))], 2.6, 0.0, -0.05)
-for v in (-43, 0, 43, 137, 180, 223):
-    if v in (0, 180):
-        continue
+for v in (-43, 43, 137, 223):
     a = math.radians(v)
     bench(TREE[0] + 8.0 * math.cos(a), TREE[1] + 8.0 * math.sin(a), -a - math.pi / 2)
 bin_(TREE[0] + 8.2 * math.cos(1.0), TREE[1] + 8.2 * math.sin(1.0), G)
@@ -204,8 +202,7 @@ for i, ((xa, za), (xb, zb)) in enumerate(zip(rim, rim[1:] + rim[:1])):
         solid(ln + 0.06, 0.16)
         if i % 2:
             drift(0, -0.45 if i < 22 else 0.45, 0.55, 0.22, 0, 0.6, i)
-for r in (0.42, 0.44):  # следы коньков: дуги на льду
-    pass
+# следы коньков: дуги на льду
 scratch = mat("rink_line", 0xdfeaf3)
 for k in range(26):
     cx, cz, r, a0 = RX + q.uniform(-4.4, 4.4), RZ + q.uniform(-2.4, 2.4), q.uniform(0.7, 2.2), q.uniform(0, 6)
@@ -331,7 +328,6 @@ def stall(x, z, yaw, color, goods, seed):
                 for k in range(3):
                     bx(0.245, 0.05, 0.04, px, h - 0.55 - k * 0.2, -0.1, wrap[(i + 3) % 5], cut=0)
         solid(w + 0.15, d + 0.1, tall=True)
-    return
 
 
 for x, z, yaw, color, goods, sd in ((-22.0, 31.6, 0.0, 0xa8242c, "Пряники", 3), (-26.0, 31.6, 0.0, 0x2c5a3e, "Чай и какао", 4), (-22.0, 39.5, math.pi, 0x2d4f86, "Свечи и звёзды", 5), (-26.0, 39.5, math.pi, 0xb0702a, "Варежки", 6)):
@@ -555,12 +551,12 @@ def snow_wall(xa, za, xb, zb):
         def f(i, j):
             u = -ends + 2 * ends * i
             t = j * math.pi
-            top_ = 1.22 + 0.1 * wave(xa + u, za, 1.3)
+            top_ = 1.95 + 0.1 * wave(xa + u, za, 1.3)
             return u, max(0.0, top_ * math.sin(t) ** 0.36) - 0.02, 0.25 * math.copysign(abs(math.cos(t)) ** 0.5, math.cos(t)) * (1 + 0.12 * wave(u * 2 + xa, za + j * 3))
         sheet_up(6 * max(1, round(ln / CELL)), 9, f)
         for s in (-1, 1):  # торцы
-            sheet_up(5, 3, lambda i, j: (s * (ends - 0.02 + 0.1 * math.sin(j * math.pi / 2)), (1 - j) * 1.18 * math.sin(max(0.02, min(0.98, i)) * math.pi) ** 0.36, 0.24 * math.cos(i * math.pi)), up=(s, 0, 0))
-        solid(ln + 0.42, 0.46)
+            sheet_up(5, 3, lambda i, j: (s * (ends - 0.02 + 0.1 * math.sin(j * math.pi / 2)), (1 - j) * 1.9 * math.sin(max(0.02, min(0.98, i)) * math.pi) ** 0.36, 0.24 * math.cos(i * math.pi)), up=(s, 0, 0))
+        solid(ln + 0.42, 0.46, tall=True)
 
 
 for j in range(NZ + 1):  # стены вдоль x: соседние куски — одной стеной
@@ -587,11 +583,10 @@ spruce(*far_cell, 1.7, 0.55, G, 91, lights=True, toys=True)
 light("POINT", "maze_tree", P(far_cell[0], G + 1.5, far_cell[1] + 0.9), 20, 0xffc27a, shadow_soft_size=0.2)
 for x, z in ((3.0, 41.6), (12.0, 51.2)):
     park_lamp(x, z, G)
-for i in (0.0, 0.35, 0.7, 1.0):
-    with place(MX - 0.1, G, MZ + CELL * (1 + i) if i in (0.0, 1.0) else MZ + CELL * 1.5):
-        if i in (0.0, 1.0):  # фонарики у входа
-            bx(0.16, 0.22, 0.16, 0, 1.4, 0, lamp_lit, 0.01, cut=0)
-            bx(0.22, 0.03, 0.22, 0, 1.53, 0, iron, 0.01, cut=0)
+for i in (1, 2):  # фонарики у входа
+    with place(MX, G, MZ + CELL * i):
+        bx(0.16, 0.22, 0.16, 0, 2.08, 0, lamp_lit, 0.01, cut=0)
+        bx(0.22, 0.03, 0.22, 0, 2.21, 0, iron, 0.01, cut=0)
 
 # ---------- снеговики и крепость ----------
 snowman(-3.6, 48.4, G, math.pi - 0.3)
@@ -626,7 +621,7 @@ for k in range(26):  # мелкие сугробы, чтобы поле не б�
     if math.hypot(x - TREE[0], z - TREE[1]) < 10.5 or (x > 2 and 26 < z) or (x < WALL_X + 2 and z < 26) or (-29 < x < -18 and 30 < z < 41) or math.hypot(x - FX_, z - FZ_) < 4 or abs(x + 11.2) < 2.4 or z > 45:
         continue
     drift(x, z, q.uniform(0.6, 1.3), q.uniform(0.1, 0.2), G - 0.01, seed=k)
-footprints([(-11.0, 20.4), (-11.5, 24.0), (-11.0, 27.6)], G + 0.004, 0.37, 0.1, 31)
+footprints([(-11.0, 20.4), (-11.5, 23.4), (-11.2, 25.9)], G + 0.004, 0.37, 0.1, 31)
 footprints([(-7.5, 27.0), (-3.6, 23.6), (4.0, 24.0), (9.0, 24.6)], G - 0.012, 0.38, 0.1, 32)
 footprints([(-28.6, 34.6), (-31.2, 31.2), (-32.6, 30.0)], G + 0.002, 0.36, 0.1, 33)
 footprints([(-16.0, 43.4), (-13.0, 47.6), (-6.0, 47.0), (-3.4, 46.6)], G - 0.012, 0.36, 0.1, 34)

@@ -110,7 +110,7 @@ export function inSight(eye: Spot & { y: number }, l: Link): boolean {
   const key = `${x},${y},${z},${l.x},${l.z}`;
   let yes = sights.get(key);
   if (yes === undefined) {
-    const across = Math.abs(l.z - 7.65) < 0.3 || Math.abs(l.z + 7.65) < 0.01 || l.parts.includes("cellar"); // проём в стене вдоль x
+    const across = Math.abs(l.z - 7.65) < 0.3 || Math.abs(l.z + 7.65) < 0.01 || l.parts.includes("cellar") || l.parts.includes("garden"); // проём в стене вдоль x
     yes = [-0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6].some((k) => {
       const to = { x: l.x + (across ? k : 0), z: l.z + (across ? 0 : k) };
       const n = Math.ceil(Math.hypot(to.x - x, to.z - z) / 0.1);
@@ -179,11 +179,13 @@ let parked: Block[] = [];
 export const parkCars = (cars: readonly Car[]) => void (parked = cars.map(carBlock));
 /** Открытые ворота машине не мешают: узкий проём и без них непросто пройти */
 const shutLeaves = () => leaves.filter((_, i) => !DOORS[i].open);
+/** Дальше калитки сада машины не ездят */
+const GATEWAY = 18.5;
 /** Может ли машина оказаться здесь: не на сугробе, не в воротах, не в другой машине и не на человеке. Из тесноты выехать можно */
 export function carFits(now: Car, next: Car, cars: readonly Car[], people: readonly Spot[]): boolean {
   const [a, b] = [carBlock(now), carBlock(next)];
   const rim = corners(b);
-  if (![...rim, ...rim.map((p, i) => ({ x: (p.x + rim[(i + 1) % 4].x) / 2, z: (p.z + rim[(i + 1) % 4].z) / 2 }))].every((p) => within(p, 0.01, CAR.y))) return false;
+  if (![...rim, ...rim.map((p, i) => ({ x: (p.x + rim[(i + 1) % 4].x) / 2, z: (p.z + rim[(i + 1) % 4].z) / 2 }))].every((p) => p.z < GATEWAY && within(p, 0.01, CAR.y))) return false;
   const around = new Set<Block>();
   for (let i = -3; i <= 3; i++)
     for (let j = -1; j <= 1; j++) {

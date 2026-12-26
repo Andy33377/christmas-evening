@@ -63,6 +63,35 @@ export const PASSERS: Record<Exclude<Npc, "k" | "j">, { name: string; home: Plac
   neighbour: { name: NPCS.neighbour.name, home: yard(1.6, -19.7), stroll: yard(5.6, -19.4) },
 };
 
+const garden = (x: number, z: number, y?: number, feet = -0.27): Place => ({ x, z, feet, y });
+/** Сад за церковью: места — из rooms_garden.py */
+export const GARDEN: readonly Errand[] = [
+  { id: "gtree", title: "Зажгите фонарики у большой ёлки", steps: [{ kind: "use", leaves: "lantern", at: [garden(-15.6, 35.5, 0.05), garden(-11.2, 31.1, 0.05), garden(-6.8, 35.5, 0.05), garden(-11.2, 39.9, 0.05)], label: "Зажечь", text: "Сад за церковью: калитка в глубине двора. Поставьте четыре фонарика вокруг ёлки" }] },
+  {
+    id: "gfire", title: "Поддержите костёр",
+    steps: [
+      { kind: "take", prop: "logs", at: garden(-35.6, 36, 0.05), label: "Взять дрова", text: "В саду за церковью, у костра, стоит поленница" },
+      { kind: "give", at: garden(-33.9, 35.5, 0.4), label: "Подбросить", text: "Подбросьте дрова в костёр", says: "Разгорелся! Садитесь ближе, грейтесь." },
+    ],
+  },
+  {
+    id: "gcocoa", title: "Угостите дедушку какао",
+    steps: [
+      { kind: "take", prop: "cup", at: garden(-26, 33.2, 1.05), label: "Взять какао", text: "Ярмарка в саду за церковью: ларёк «Чай и какао»" },
+      { kind: "give", at: "ded", label: "Угостить", text: "Отнесите какао дедушке Ивану, он у ворот на улице", says: "Сладкое! С самого детства такого не пил." },
+    ],
+  },
+  { id: "grink", title: "Расчистите каток", steps: [{ kind: "use", prop: "heap", at: [garden(6.6, 31.2, 0.02), garden(10.4, 34.8, 0.02), garden(13.4, 30.6, 0.02), garden(15.6, 34.6, 0.02)], label: "Убрать снег", text: "Каток в саду за церковью, справа от ёлки. Уберите с него четыре кучки снега" }] },
+  {
+    id: "gslide", title: "Скатитесь с горки",
+    steps: [
+      { kind: "use", at: [garden(-31.6, 48.8, 0.9, 1.33)], label: "Сесть", text: "Горка в дальнем углу сада за церковью. Поднимитесь по лестнице", says: "Держитесь крепче!" },
+      { kind: "use", at: [garden(-39.2, 48.8, 0.3)], label: "Приехали!", text: "Теперь вниз, до самого конца", says: "Ух! Ещё разок?" },
+    ],
+  },
+  { id: "gmaze", title: "Пройдите снежный лабиринт", steps: [{ kind: "use", leaves: "lantern", at: [garden(17.9, 43.4, 0.05)], label: "Поставить фонарик", text: "Лабиринт в саду, за катком. В его дальнем углу спряталась ёлочка", says: "Нашли! Не каждый доходит." }] },
+];
+
 export const STREET: readonly Errand[] = [
   {
     id: "guest", title: "Приведите прохожего в церковь",
@@ -271,7 +300,7 @@ export const STUDIO: readonly Errand[] = [
     ],
   },
 ];
-export const ERRANDS: readonly Errand[] = [...STREET, ...CHURCH, ...STUDIO];
+export const ERRANDS: readonly Errand[] = [...STREET, ...GARDEN, ...CHURCH, ...STUDIO];
 export const errandOf = (id: string) => ERRANDS.find((e) => e.id === id);
 /** Поручения так, как их показывает список заданий */
 export const quests = (list: readonly Errand[]): Quest[] => list.map((e) => ({ id: e.id, title: e.title, hint: e.steps[0].text, parts: [e.id] }));
