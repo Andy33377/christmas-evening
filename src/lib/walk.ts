@@ -1,5 +1,6 @@
 import { HALL, PILLARS, SEATS, SIZES, STAGE, TABLES } from "./hall-layout";
 import { PARTS, PLACES, PLANS, type Box, type Link, type Part, type Room } from "./rooms";
+import { solidAt } from "./solid";
 import { chairYaw, CORRIDOR, REGISTER, SWITCHES, TITHE, toWorld, VENUE } from "./venue";
 
 /**
@@ -35,7 +36,7 @@ type Zone = Box & { y0: number; y1: number; c: number; solid: boolean; part: Par
 const span = (w: number) => ({ x0: door.x - w / 2, x1: door.x + w / 2 });
 const flat = { y0: 0, y1: 0, solid: true };
 const inBox = (b: Box, { x, z }: Spot, gap = 0) => x >= b.x0 + gap && x <= b.x1 - gap && z >= b.z0 + gap && z <= b.z1 - gap;
-const ZONES: Zone[] = [
+export const ZONES: Zone[] = [
   { x0: -W, x1: W, z0: -D, z1: D, y0: 0, y1: 0.62, c: VENUE.wallHeight, solid: true, part: "hall" },
   // коридор: проёмы заходят в соседние помещения с запасом, порог не мешает пройти
   { ...span(door.w), z0: D - 1, z1: Z0 + 1, ...flat, c: door.h, part: "corridor" },
@@ -147,23 +148,22 @@ const hits = (b: Block, { x, z }: Spot, r: number) => {
 };
 
 // --- двери ---
-export type Door = { key: string; part: Part; id: string; hinge: Spot; y: number; w: number; h: number; shut: number; ajar: number; open: boolean; /** её с размаху захлопывают */ slam: boolean; /** середина проёма */ at: Spot };
+export type Door = { key: string; part: Part; id: string; hinge: Spot; y: number; w: number; h: number; shut: number; ajar: number; open: boolean; /** её с размаху захлопывают */ slam: boolean; /** где створка сейчас, пока двигается */ now?: number; /** середина проёма */ at: Spot };
 export const DOORS: Door[] = PARTS.flatMap((part) =>
   PLANS[part].doors.map((d) => ({
     key: `${part}.${d.pair ?? d.id}`, part, id: d.id, hinge: { x: d.x, z: d.z }, y: d.y, w: d.w, h: d.h, shut: d.shut, ajar: d.open, open: !!d.on, slam: false,
     at: { x: d.x + (Math.cos(d.shut) * d.w) / (d.pair ? 1 : 2), z: d.z - (Math.sin(d.shut) * d.w) / (d.pair ? 1 : 2) },
   })),
 );
-const leaf = (d: Door): Block => {
-  const a = d.open ? d.ajar : d.shut;
+const leaf = (d: Door, a = d.open ? d.ajar : d.shut): Block => {
   return { x: d.hinge.x + (Math.cos(a) * d.w) / 2, z: d.hinge.z - (Math.sin(a) * d.w) / 2, hw: d.w / 2, hd: 0.03, cos: Math.cos(a), sin: -Math.sin(a), y: d.y, tall: true, part: d.part };
 };
-let leaves = DOORS.map(leaf);
+let leaves = DOORS.map((d) => leaf(d));
 /** Дверь открыта, если открыта хотя бы одна створка */
 export const doorOpen = (key: string) => DOORS.some((d) => d.key === key && d.open);
 export function setDoor(key: string, open: boolean, slam = false) {
   for (const d of DOORS) if (d.key === key) Object.assign(d, { open, slam });
-  leaves = DOORS.map(leaf);
+  leaves = DOORS.map((d) => leaf(d));
 }
 /** Что только что стукнуло: створка захлопнулась или закрылась, стул качнулся и встал. Прогулка забирает это и озвучивает */
 export type Knock = Spot & { y: number; kind: "slam" | "latch" | "chair" };
@@ -319,7 +319,7 @@ export function resetWalk() {
   yielding.clear();
   vain = 0;
   knocks.length = 0;
-  leaves = DOORS.map(leaf);
+  leaves = DOORS.map((d) => leaf(d));
   for (const c of LOOSE) if (astray(c)) putChair(c, c.home);
   movedHere.clear();
   stuck = () => false;
@@ -672,6 +672,63 @@ export function clearance({ x, z }: Spot, dx: number, dz: number, max: number, f
     for (const b of leaves) if (standing(b, feet) && hits(b, p, 0.1)) return Math.max(0, d - 0.06);
   }
   return max;
+}
+
+export type Point = { x: number; y: number; z: number };
+/** Человек для камеры: столбик; low — сидит */
+type Body = Spot & { feet: number; seat: number };
+/**
+ * Что рядом может загородить камеру, кроме неподвижного: створки (там, где они сейчас), стулья, машины и люди.
+ * То, внутри чего человек уже стоит (обнимает друга, сидит на стуле, едет в машине), камере не мешает.
+ */
+function around(from: Point, max: number, people: readonly Body[]): (p: Point) => boolean {
+  const list: { b: Block; gap: number; y0: number; y1: number }[] = [];
+  const add = (b: Block, gap: number, high: number) => {
+    const far = Math.max(b.hw, b.hd) + gap + max;
+    if (Math.abs(b.x - from.x) > far || Math.abs(b.z - from.z) > far) return;
+    const it = { b, gap, y0: b.y - 0.1, y1: b.y + high + 0.1 };
+    if (!inside(it, from)) list.push(it);
+  };
+  const inside = ({ b, gap, y0, y1 }: (typeof list)[number], p: Point) => p.y > y0 && p.y < y1 && hits(b, p, gap);
+  for (const d of DOORS) if (opened.has(d.part)) add(leaf(d, d.now), 0.1, d.h);
+  for (const b of parked) add(b, 0.12, 1.5);
+  const [i, j, n] = [Math.floor(from.x / AROUND), Math.floor(from.z / AROUND), Math.ceil(max / AROUND)];
+  for (let a = i - n; a <= i + n; a++)
+    for (let c = j - n; c <= j + n; c++)
+      for (const o of chairCells.get(chairCell(a, c)) ?? []) if (!inHands(o)) add(seatBlocks.get(o.id)!, 0.08, stuck(o.id) ? 1.35 : 0.95);
+  for (const q of people) add({ x: q.x, z: q.z, hw: 0.12, hd: 0.12, cos: 1, sin: 0, y: q.feet, tall: false, part: "hall" }, 0.2, q.seat >= 0 ? 1.35 : 1.85);
+  return (p) => list.some((o) => inside(o, p));
+}
+/** Насколько глаза могут начинаться вплотную к вещи: дальше этого камера сквозь неё уже не выходит */
+const SQUEEZE = 0.12;
+/**
+ * Как далеко можно отвести камеру: at(d) — где она окажется, отойдя на d. Проверяется весь путь от головы, поэтому камера не
+ * попадёт ни внутрь вещи, ни за неё.
+ */
+export function leash(at: (d: number) => Point, max: number, people: readonly Body[] = []): number {
+  const from = at(0);
+  const met = around(from, max + 0.2, people);
+  const stops = (p: Point) => solidAt(p.x, p.y, p.z) || met(p);
+  let free = !stops(from);
+  let good = 0;
+  for (let d = 0.05; ; d += 0.05) {
+    const to = Math.min(d, max);
+    if (!stops(at(to))) [free, good] = [true, to];
+    else if (free || to > SQUEEZE) return good;
+    if (to === max) return good;
+  }
+}
+/** Глаза упёрлись в ветку или край шкафа: ближайшее свободное место рядом с головой */
+export function eyeRoom(eye: Point): Point | null {
+  if (!solidAt(eye.x, eye.y, eye.z)) return null;
+  for (let r = 0.08; r < 0.9; r += 0.08)
+    for (const up of [0, 1, -1, 0.5, -0.5])
+      for (let a = 0; a < (Math.abs(up) === 1 ? 1 : 8); a++) {
+        const flat = Math.sqrt(1 - up * up) * r;
+        const p = { x: eye.x + Math.cos((a * Math.PI) / 4) * flat, y: eye.y + up * r, z: eye.z + Math.sin((a * Math.PI) / 4) * flat };
+        if (!solidAt(p.x, p.y, p.z)) return p;
+      }
+  return null;
 }
 
 /** Откуда начинается прогулка: проход между столами, лицом к сцене; за спиной хватает места для камеры */
