@@ -1,7 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { wrap } from "@/components/others";
-import { createPace } from "@/components/pace";
+import { createPace, keepDpr, startDpr } from "@/components/pace";
 import { CHAT, pack, unpack, type FromRelay, type Pose } from "@/lib/online/protocol";
 import { createTicket, readGift } from "@/lib/online/ticket";
 import { Track } from "@/lib/online/track";
@@ -132,6 +132,24 @@ describe("подбор чёткости", () => {
     expect(run(createPace(2.5), () => 33.4)).toBe(2.5);
   });
   it("снижение не помогло (энергосбережение) — возвращаем чёткость", () => expect(run(createPace(2), () => 33.3)).toBe(2));
+  it("при долгих кадрах решает быстрее: 14 кадров, а не 30", () => {
+    const p = createPace(2);
+    for (let i = 0; i < 14; i++) p.frame(60);
+    expect(p.dpr).toBe(1.75);
+  });
+  it("следующий вход начинает с подошедшей чёткости и за несколько входов возвращается к полной", () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) });
+    const enter = () => {
+      const dpr = startDpr(2);
+      keepDpr(dpr);
+      return dpr;
+    };
+    expect(enter()).toBe(2);
+    keepDpr(1.25);
+    expect([enter(), enter(), enter(), enter()]).toEqual([1.5, 1.75, 2, 2]);
+    vi.unstubAllGlobals();
+  });
   it("безнадёжно медленно — сообщает", () => expect(run(createPace(2), () => 200)).toBe("slow"));
 });
 

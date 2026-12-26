@@ -1,6 +1,6 @@
 import type * as THREE from "three";
 import { HALL } from "@/lib/hall-layout";
-import { LIGHTS, PLACES, type Part } from "@/lib/rooms";
+import { LIGHTS, PARTS, PLACES, type Part } from "@/lib/rooms";
 import { graded } from "./grade";
 import { lampUniforms } from "./lamps";
 import { glossy } from "./room-gloss";
@@ -17,6 +17,47 @@ export const NIGHT = [0.13, 0.15, 0.2] as const;
 const NURSERY = LIGHTS.indexOf("Комната матери и ребёнка");
 const show = () => void (lampUniforms.nurseryLit.value = lit.value[NURSERY]);
 
+/**
+ * Комнаты одной части церкви: середины, полуразмеры и свет. Это данные, а не текст шейдера, поэтому один и тот же материал
+ * собирается для всех частей один раз: сборка шейдера на телефоне — заметный рывок.
+ */
+const MOST = Math.max(...PARTS.map((part) => PLACES.filter((r) => r.part === part).length));
+type Boxes = { roomMid: { value: Float32Array }; roomHalf: { value: Float32Array }; roomOn: { value: Float32Array }; roomCount: { value: number } };
+const boxes = new Map<Part, Boxes>();
+const lampOf = (part: Part) => PLACES.filter((r) => r.part === part).map((r) => LIGHTS.indexOf(r.name));
+function boxesOf(part: Part): Boxes {
+  let has = boxes.get(part);
+  if (has) return has;
+  const rooms = PLACES.filter((r) => r.part === part);
+  has = { roomMid: { value: new Float32Array(MOST * 3) }, roomHalf: { value: new Float32Array(MOST * 3) }, roomOn: { value: new Float32Array(MOST) }, roomCount: { value: rooms.length } };
+  rooms.forEach((r, i) => {
+    has!.roomMid.value.set([(r.x0 + r.x1) / 2, r.y + r.h / 2, (r.z0 + r.z1) / 2], i * 3);
+    has!.roomHalf.value.set([(r.x1 - r.x0) / 2, r.h / 2, (r.z1 - r.z0) / 2], i * 3);
+  });
+  boxes.set(part, has);
+  spread();
+  return has;
+}
+/** разнести свет комнат по частям церкви */
+function spread() {
+  for (const [part, b] of boxes) lampOf(part).forEach((lamp, i) => void (b.roomOn.value[i] = lit.value[lamp]));
+}
+const ROOM_LIGHT = `
+uniform vec3 roomMid[${MOST}];
+uniform vec3 roomHalf[${MOST}];
+uniform float roomOn[${MOST}];
+uniform int roomCount;
+vec3 roomLight(vec3 p) {
+  float best = 1e9, on = 1.;
+  for (int i = 0; i < ${MOST}; i++) {
+    if (i >= roomCount || best <= 0.) break;
+    vec3 d = max(abs(p - roomMid[i]) - roomHalf[i], 0.);
+    float q = dot(d, d);
+    if (q < best) { best = q; on = roomOn[i]; }
+  }
+  return mix(vec3(${NIGHT.map((n) => n.toFixed(3))}), vec3(1.), on);
+}`;
+
 export const roomLights = {
   on: (name: string) => goal[LIGHTS.indexOf(name)] ?? true,
   set(name: string, yes: boolean) {
@@ -27,17 +68,21 @@ export const roomLights = {
     goal.fill(true);
     lit.value.fill(1);
     show();
+    spread();
   },
   /** плавно довести свет; true — ещё меняется */
   step(ms: number): boolean {
     let moving = false;
+    let changed = false;
     goal.forEach((yes, i) => {
       const to = yes ? 1 : 0;
       if (lit.value[i] === to) return;
+      changed = true;
       lit.value[i] = Math.min(1, Math.max(0, lit.value[i] + (Math.sign(to - lit.value[i]) * ms) / 240));
       moving ||= lit.value[i] !== to;
     });
     show();
+    if (changed) spread();
     return moving;
   },
 };
@@ -66,10 +111,10 @@ export function roomLit<M extends THREE.Material>(m: M, part: Part): M {
   const before = m.onBeforeCompile;
   const key = Object.hasOwn(m, "customProgramCacheKey") ? m.customProgramCacheKey() : "plain";
   graded(m);
-  m.customProgramCacheKey = () => `${key}+${part}`;
+  m.customProgramCacheKey = () => `${key}+room`;
   m.onBeforeCompile = (sh, renderer) => {
     before.call(m, sh, renderer);
-    sh.uniforms.lit = lit;
+    Object.assign(sh.uniforms, boxesOf(part));
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 litAt;").replace(
       "#include <project_vertex>",
       `#include <project_vertex>
@@ -80,7 +125,7 @@ litPoint = instanceMatrix * litPoint;
 litAt = (modelMatrix * litPoint).xyz;`,
     );
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", `#include <common>\nvarying vec3 litAt;${fn(PLACES.filter((r) => r.part === part))}`)
+      .replace("#include <common>", `#include <common>\nvarying vec3 litAt;${ROOM_LIGHT}`)
       .replace("#include <color_fragment>", "#include <color_fragment>\n{\nvec3 ln = normalize(cross(dFdx(litAt), dFdy(litAt)));\ndiffuseColor.rgb *= roomLight(litAt + (dot(ln, cameraPosition - litAt) < 0. ? -ln : ln) * .12);\n}");
     glossy(sh, key, "litAt");
   };
