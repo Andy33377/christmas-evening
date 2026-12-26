@@ -25,7 +25,7 @@ import { createErrands, type Cast, type ErrandScene, type ErrandView, type Offer
 import { createWatch, type Watch } from "./watch";
 import { WatchScreen } from "./watch-screen";
 import { createHeading, under } from "./gait";
-import { createPace } from "./pace";
+import { createPace, keepDpr, startDpr } from "./pace";
 import { warmUp } from "./warm-up";
 import { roomLights } from "./room-light";
 import { createShared } from "./shared";
@@ -243,8 +243,9 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
     renderer.toneMappingExposure = 1.05;
     /** Чёткость одна и та же в покое и в движении: иначе картинка «мылится» при каждом шаге */
     // больше 2 глаз на телефоне не различает, а пикселей при 3 вдвое больше: начинаем с 2
-    const pace = createPace(Math.min(window.devicePixelRatio || 1, 2));
+    const pace = createPace(startDpr(Math.min(window.devicePixelRatio || 1, 2)));
     let dpr = pace.dpr;
+    keepDpr(dpr); // шаг вверх запоминается сразу: если всё плавно, за несколько входов чёткость вернётся к полной
 
     const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 260);
     const controls = new OrbitControls(camera, canvas);
@@ -385,7 +386,12 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       if (hall.tithe.step(step)) more = true;
       if (walker && hall.things.step(reduced ? 0 : now, step)) more = true;
       if (cheer.step(now)) more = true;
-      firsts.shift()?.();
+      // на ходу — через два кадра на третий, чтобы загрузка не сливалась в сплошной рывок
+      jobbed = !!firsts.length && ++rested > (walker && walker.pace > 0.02 ? 2 : 0);
+      if (jobbed) {
+        rested = 0;
+        firsts.shift()!();
+      }
       renderer.render(hall.scene, view);
       if (snapping) {
         const done = snapping;
@@ -397,7 +403,8 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       }
       if (walker && !shot && cam.shoot(canvas, now, camera.position, heading)) more = true;
       if (more || (shot && !reduced)) {
-        if (last) measure(now - last);
+        if (last && !burdened) measure(now - last); // кадр с загрузкой не говорит о скорости телефона
+        burdened = jobbed;
         last = now;
         invalidate();
       } else {
@@ -489,10 +496,12 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       insist(async () => {
         const res = await fetch(`/models/solid.bin?v=${process.env.NEXT_PUBLIC_MODELS}`);
         if (!res.ok) throw new Error("solid");
-        const [{ readSolid, setSolid }, { unzlibSync }, file] = await Promise.all([import("@/lib/solid"), import("three/examples/jsm/libs/fflate.module.js"), res.arrayBuffer()]);
+        const [{ readSolid, setSolid, unpack }, file] = await Promise.all([import("@/lib/solid"), res.arrayBuffer()]);
         if (disposed) return;
         const { head, body } = readSolid(new Uint8Array(file));
-        setSolid(head, unzlibSync(body));
+        const cells = await unpack(body);
+        if (disposed) return;
+        setSolid(head, cells);
         invalidate();
       });
     /** коридор нужен только на прогулке: пока его модель не пришла, дверь зала закрыта */
@@ -550,7 +559,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
           const m = await insist(() => loadPart(part, has));
           if (disposed) return;
           if (!m) break;
-          await prepare(m.root, true);
+          await prepare(m.root, part !== "yard" && part !== "back" && part !== "garden"); // улица в полах не отражается
           if (disposed) return;
           hall.usePart(m);
           if (part === "yard") errands.useCars(m.cars[1]);
@@ -583,6 +592,10 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
     /** Материалы нового предмета готовятся заранее, пока его ещё не видно: появление не подвешивает кадр */
     /** Рисование впрок: на открытом холсте только перед настоящим кадром, иначе мигнёт; под меню холста не видно */
     const firsts: (() => void)[] = [];
+    /** сколько кадров прошло без такого рисования; было ли оно в этом кадре и в прошлом */
+    let rested = 0;
+    let jobbed = false;
+    let burdened = false;
     const beforeFrame = (job: () => void) =>
       new Promise<void>((done) => {
         const skip = setTimeout(() => {
@@ -1403,6 +1416,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
     const applyDpr = () => {
       if (pace.dpr === dpr) return;
       dpr = pace.dpr;
+      keepDpr(dpr);
       renderer.setPixelRatio(dpr);
       // смена размера стирает холст: без этой строки на экране мелькнёт пустой кадр
       if (cb.current.active) renderer.render(hall.scene, camera);

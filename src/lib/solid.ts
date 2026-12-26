@@ -27,3 +27,10 @@ export function solidAt(x: number, y: number, z: number): boolean {
   const n = (k * grid.nx + i) * grid.ny + j;
   return (bits[n >> 3] & (1 << (n & 7))) !== 0;
 }
+
+/** Распаковать клетки: браузер делает это в стороне от кадров, старый телефон — сам */
+export async function unpack(body: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
+  if (typeof DecompressionStream === "undefined") return new Uint8Array((await import("three/examples/jsm/libs/fflate.module.js")).unzlibSync(body));
+  const stream = new Blob([new Uint8Array(body)]).stream().pipeThrough(new DecompressionStream("deflate"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}

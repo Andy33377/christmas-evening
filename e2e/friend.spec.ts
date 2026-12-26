@@ -345,7 +345,18 @@ test("общая прогулка: двое видят друг друга, ча
   await expect(anna.getByRole("log")).toContainText("Мир вам, wasd ft", { timeout: 20_000 });
   await boris.getByRole("button", { name: "Закрыть чат" }).click();
   await expect(boris.getByRole("dialog", { name: "Чат" })).toHaveCount(0);
+  // самая длинная кнопка действия не наезжает на сообщения, кто бы ни стоял рядом
+  await boris.getByRole("button", { name: "Действия", exact: true }).evaluate((e) => {
+    const pad = e.closest(".items-end")!;
+    pad.querySelectorAll(":scope > .fade").forEach((b) => ((b as HTMLElement).style.display = "none"));
+    const long = document.createElement("button");
+    long.id = "long";
+    long.className = "fade h-12 px-5 text-[14px] font-medium pl-[46px]";
+    long.textContent = "Заплатить 100 баллов";
+    pad.prepend(long);
+  });
   expect(await crossed(boris)).toEqual([]);
+  await boris.evaluate(() => document.getElementById("long")!.remove());
   // обнять можно только с согласия: оба стоят у входа, рядом
   await boris.getByRole("button", { name: "Действия", exact: true }).click();
   await boris.getByRole("dialog", { name: "Действия" }).getByRole("button", { name: "Обнять" }).click();

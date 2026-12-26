@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { inflateSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PARTS, PLACES } from "@/lib/rooms";
-import { readSolid, setSolid, solidAt } from "@/lib/solid";
+import { readSolid, setSolid, solidAt, unpack } from "@/lib/solid";
 import { HALL } from "@/lib/hall-layout";
 import { DOORS, eyeRoom, floorAt, free, leash, openPart, resetWalk, setDoor, WALK, WALK_START, type Spot } from "@/lib/walk";
 import { modelsHash } from "../scripts/solid/hash";
@@ -91,4 +91,17 @@ describe("камера не смотрит сквозь стены и вещи",
     for (let i = 0; i < 1000; i++) leash(behind(WALK_START, 0, i / 100), 2.5, people);
     expect((performance.now() - began) / 1000).toBeLessThan(0.3);
   });
+});
+
+it("карта распаковывается одинаково в стороне от кадров и на старом телефоне", async () => {
+  const { body } = readSolid(new Uint8Array(readFileSync("public/models/solid.bin")));
+  const right = inflateSync(body);
+  expect(right.equals(await unpack(body))).toBe(true);
+  const has = globalThis.DecompressionStream;
+  Reflect.deleteProperty(globalThis, "DecompressionStream");
+  try {
+    expect(right.equals(await unpack(body))).toBe(true);
+  } finally {
+    globalThis.DecompressionStream = has;
+  }
 });

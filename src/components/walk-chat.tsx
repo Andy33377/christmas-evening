@@ -10,10 +10,10 @@ export type ChatLine = { id: number; name: string; text: string; mine: boolean }
 const FEED = 4;
 const who = (l: ChatLine) => (l.mine ? "Вы" : l.name || "Гость");
 
-/** Последние сообщения поверх зала: появляются и сами гаснут, ходить не мешают */
+/** Последние сообщения поверх зала: появляются и сами гаснут, ходить не мешают. Стоят над рядом действия («Сказать спасибо»): рядом с ним на узком экране не помещаются */
 export function ChatFeed({ lines }: { lines: ChatLine[] }) {
   return (
-    <ul role="log" aria-label="Сообщения в зале" className="pointer-events-none absolute bottom-[calc(var(--safe-bottom)+152px)] left-[calc(var(--safe-left)+16px)] z-10 flex max-w-[min(300px,calc(100vw-190px))] flex-col items-start gap-1.5 short:bottom-[calc(var(--safe-bottom)+16px)] short:left-[calc(var(--safe-left)+156px)] short:max-w-[min(300px,calc(100vw-var(--safe-left)-var(--safe-right)-330px))] short:*:nth-last-[n+3]:hidden">
+    <ul role="log" aria-label="Сообщения в зале" className="pointer-events-none absolute bottom-[calc(var(--safe-bottom)+234px)] left-[calc(var(--safe-left)+16px)] z-10 flex max-w-[min(300px,calc(100vw-190px))] flex-col items-start gap-1.5 short:bottom-[calc(var(--safe-bottom)+16px)] short:left-[calc(var(--safe-left)+156px)] short:max-w-[min(300px,calc(100vw-var(--safe-left)-var(--safe-right)-330px))] short:*:nth-last-[n+3]:hidden">
       {lines.slice(-FEED).map((l) => (
         <li key={l.id} className="chat-line rounded-2xl bg-night/75 px-3 py-1.5 text-[14px] leading-snug text-ivory wrap-anywhere">
           <span className="text-ivory/65">{who(l)}: </span>
