@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ChevronRight, Star } from "lucide-react";
 import { StatusBadge } from "@/components/ui";
+import type { AdminNpc } from "@/lib/game/npc-service";
 import type { AdminPlayer } from "@/lib/game/service";
 import { confirmAction } from "@/lib/telegram/webapp-client";
 import { api } from "../api";
@@ -50,6 +51,7 @@ export function GameSection() {
           ))}
         </ul>
       </Card>
+      <NpcCard />
       <Card title="Игроки" hint="Человек появляется здесь, когда впервые входит в зал через меню.">
         <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Поиск: ник, имя, username" aria-label="Поиск игроков" />
         {!shown.length && <Empty>{data.length ? "Никого не нашли" : "Пока никто не заходил."}</Empty>}
@@ -118,3 +120,73 @@ export function GameSection() {
 }
 
 const who = (p: AdminPlayer) => [p.name, p.username && `@${p.username}`].filter(Boolean).join(" · ") || "имя неизвестно";
+
+/** Персонажи зала: за любого может играть живой человек, его находят по username */
+function NpcCard() {
+  const { run } = useAdmin();
+  const { data, offline, refresh } = useData<AdminNpc[]>("npcs");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [typed, setTyped] = useState("");
+  if (!data) return <Loading offline={offline} />;
+
+  const open = data.find((n) => n.id === openId);
+  const cast = async (username: string | null, ok: string) => {
+    await run(async () => {
+      await api("npcs", "POST", { npc: openId, username });
+      setOpenId(null);
+    }, ok);
+    refresh();
+  };
+
+  return (
+    <Card title="Персонажи" hint="Выдайте персонажа живому человеку по его @username. Он войдёт в зал в этом образе, а сам персонаж пропадёт, пока человек в зале.">
+      <ul aria-label="Персонажи" className="divide-y divide-line">
+        {data.map((n) => (
+          <li key={n.id}>
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              onClick={() => {
+                setTyped(n.username ?? "");
+                setOpenId(n.id);
+              }}
+              className="flex min-h-12 w-full items-center gap-3 py-2 text-left"
+            >
+              <span className="mr-auto min-w-0">
+                <span className="block truncate text-[16px] font-medium">{n.name}</span>
+                <span className="block truncate text-[13px] text-soft">{n.username ? [`@${n.username}`, n.person].filter(Boolean).join(" · ") : n.where}</span>
+              </span>
+              <StatusBadge tone={n.username ? "good" : "neutral"}>{n.username ? "Играет человек" : "Играет сам"}</StatusBadge>
+              <ChevronRight size={17} aria-hidden className="shrink-0 text-muted" />
+            </button>
+          </li>
+        ))}
+      </ul>
+      {open && (
+        <Sheet title={open.name} onClose={() => setOpenId(null)}>
+          <form
+            className="flex flex-col gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void cast(typed.trim(), `${open.name}: теперь играет @${typed.trim().replace("@", "")}`);
+            }}
+          >
+            <Input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="@username" aria-label="Username человека" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+            {open.username && !open.person && <p className="text-[13px] leading-snug text-soft">Человек с таким username ещё не открывал приложение. Проверьте, нет ли ошибки.</p>}
+            <p className="text-pretty text-[13px] leading-snug text-soft">Если человек уже в зале, пусть выйдет и войдёт снова. У одного человека может быть один персонаж.</p>
+            <div className="flex flex-wrap gap-2">
+              <Btn kind="main" type="submit" disabled={!typed.trim()}>
+                Выдать
+              </Btn>
+              {open.username && (
+                <Btn kind="danger" onClick={() => cast(null, `${open.name} снова играет сам`)}>
+                  Забрать
+                </Btn>
+              )}
+            </div>
+          </form>
+        </Sheet>
+      )}
+    </Card>
+  );
+}

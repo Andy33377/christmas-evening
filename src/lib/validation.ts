@@ -1,3 +1,4 @@
+import { NPC_IDS } from "./game/npc";
 import { z } from "zod";
 import { TEMPLATE_KEYS } from "@/lib/comms/templates";
 import { TITHE_STARS } from "@/lib/tithe/rules";
@@ -24,6 +25,8 @@ export const hereSchema = z.object({ here: z.boolean() });
 export const finishSchema = z.object({ what: z.string().max(20) });
 export const answerSchema = z.object({ id: z.string().max(20), option: z.number().int().min(0).max(3) });
 export const periodSchema = z.enum(["all", "week", "day"]);
+/** username null — персонаж снова играет сам */
+export const npcSchema = z.object({ npc: z.enum(NPC_IDS), username: z.string().trim().regex(/^@?[A-Za-z][A-Za-z0-9_]{3,31}$/).nullable() });
 export const playerActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("block"), on: z.boolean() }),
   z.object({ action: z.literal("rename") }),

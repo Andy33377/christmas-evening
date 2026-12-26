@@ -2,14 +2,15 @@ import * as THREE from "three";
 import type { Online, Other } from "@/lib/online/client";
 import { DRIVER, PHRASES, SALAM } from "@/lib/online/protocol";
 import { GEAR } from "@/lib/shop/items";
-import type { Hero } from "@/lib/heroes";
+import type { Look } from "@/lib/game/npc";
 import { astray, carryChair, floorAt, LIFT, looseChair, placeAt, putChair, type Loose } from "@/lib/walk";
 import { createHeading, under } from "./gait";
 import { footShadow, type HallScene } from "./hall-scene";
 import { dealPose } from "./gift";
 import { hugAt, SHAKE_MS, SHAKE_REACH, shakeAt } from "./hug";
 import { heldAt, prop } from "./errand-props";
-import { loadFigures, type Figure, type FigureKit } from "./people";
+import { loadLook } from "./npc-look";
+import type { Figure, FigureKit } from "./people";
 
 /** Другие люди на общей прогулке: фигуры, имена над головой и фразы. Рисуются только те, кто в кадре. */
 export type Others = {
@@ -118,7 +119,7 @@ export const discard = (o: THREE.Sprite) => {
 type Body = {
   /** камера студии в руке */
   cam: THREE.Object3D | null;
-  hero: Hero; figure: Figure; group: THREE.Group; name: THREE.Sprite | null; speech: THREE.Sprite | null; phrase: Other["said"];
+  hero: Look; figure: Figure; group: THREE.Group; name: THREE.Sprite | null; speech: THREE.Sprite | null; phrase: Other["said"];
   way: number; pace: number; x: number; z: number; feet: number; yaw: number; pray: number; seat: number; wear: number;
   headed: ReturnType<typeof createHeading>;
   /** с кем здоровается: номер человека или «me» — со мной */
@@ -127,7 +128,7 @@ type Body = {
 
 /** prepare — заранее собрать материалы фигуры, чтобы её появление не подвесило кадр; onReady — фигуры загрузились */
 export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Promise<unknown>, onReady: () => void, /** человек рядом сказал мне «Салам» */ onSalam: (id: number) => void): Others {
-  const kits = new Map<Hero, FigureKit | null>();
+  const kits = new Map<Look, FigureKit | null>();
   const bodies = new Map<number, Body>();
   let taken = new Map<string, number>();
   const loads: Others["loads"] = new Map();
@@ -139,11 +140,11 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
   const at = new THREE.Vector3();
   const spot = footShadow();
 
-  const kit = (hero: Hero) => {
+  const kit = (hero: Look) => {
     const has = kits.get(hero);
     if (has !== undefined) return has;
     kits.set(hero, null);
-    loadFigures(hero).then(
+    loadLook(hero).then(
       async (k) => {
         if (disposed) return k.dispose();
         await prepare(k.sample);

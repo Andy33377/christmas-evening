@@ -15,6 +15,7 @@ import { confirmAction, haptic, openProfile, tmaFetch } from "@/lib/telegram/web
 import { formatEventTime, openingLabel } from "@/lib/time";
 import { VENUE } from "@/lib/venue";
 import type { Deed } from "@/lib/game/rules";
+import { NPCS, type Look } from "@/lib/game/npc";
 import { heroesFor, type Hero } from "@/lib/heroes";
 import { useMusic } from "./music";
 import type { Me } from "./types";
@@ -92,8 +93,11 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
   /** выбранный в меню персонаж; пока человек не выбирал сам — тот, кем он ходил в прошлый раз */
   const [chosen, setChosen] = useState<Hero | null>(null);
   const saved = heroesFor(!!me.gold).find((h) => h === game.player?.hero);
-  const hero = chosen ?? saved ?? null;
-  const [prepared, setPrepared] = useState<Hero | null>(null);
+  /** персонаж, которого человеку выдал организатор: он ходит в его облике, а свой выбор остаётся на потом */
+  const npc = game.state?.npc ?? null;
+  const hero = chosen ?? saved ?? (npc && NPCS[npc].base);
+  const look = npc ?? hero;
+  const [prepared, setPrepared] = useState<Look | null>(null);
   const [raceKey, setRaceKey] = useState(0);
   const [ownEyes, setOwnEyes] = useState(true);
   const [rushKey, setRushKey] = useState(0);
@@ -267,8 +271,8 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
           lobby={menu && !walking}
           onPrepared={setPrepared}
           walking={walking}
-          hero={hero}
-          nick={game.player?.nick}
+          hero={look}
+          nick={game.player ? `${npc ?? ""} ${game.player.nick}` : undefined}
           game={game}
           raceKey={raceKey}
           rushKey={rushKey}
@@ -376,7 +380,8 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
           gold={!!me.gold}
           hero={hero}
           onHero={setChosen}
-          ready={hero !== null && prepared === hero}
+          npc={npc}
+          ready={look !== null && prepared === look}
           changing={walking}
           onOpen={setPanel}
           onClose={() => (walking ? setMenu(false) : leave())}
@@ -426,7 +431,7 @@ export function Seating({ me, data, offline, refresh, active, focusMine, onImmer
           }
         />
       )}
-      {here && people && !card && <PeopleWindow people={company} me={game.player && hero && { nick: game.player.nick, hero }} onPick={setCard} onClose={() => setPeople(false)} />}
+      {here && people && !card && <PeopleWindow people={company} me={game.player && look && { nick: game.player.nick, hero: look }} onPick={setCard} onClose={() => setPeople(false)} />}
       {here && card && <PlayerWindow nick={card} onClose={() => setCard(null)} />}
       <Rewards news={game.news} />
 

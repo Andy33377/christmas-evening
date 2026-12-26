@@ -2,6 +2,7 @@ import { TABLES } from "../hall-layout";
 import { REGISTER, toWorld, VENUE } from "../venue";
 import type { Spot } from "../walk";
 import { CAMERAS } from "./camera";
+import { NPCS, type Npc } from "./npc";
 import type { Deed, Quest } from "./rules";
 import { thingsFor, type ThingId } from "./things";
 
@@ -11,8 +12,7 @@ import { thingsFor, type ThingId } from "./things";
  * Прохожие и имена вымышлены; только Эдик настоящий: он сам попросил добавить его и студию.
  */
 export type Place = Spot & { /** пол, на котором стоит человек */ feet: number; /** высота вещи над этим полом */ y?: number };
-/** k — дядя Коля, j — брат Анатолий; остальные живут на улице */
-export type Npc = "k" | "j" | "edik" | "passer" | "ded" | "neighbour";
+export type { Npc };
 export type PropId =
   | "box" | "bags" | "bucket" | "logs" | "water" | "wallet" | "bread" | "feeder" | "poster" | "sled" | "lantern" | "heap" | "sand" | "snowball" | "snowman" | "litter" | "cup" | "jar" | "coat"
   | "candle" | "songbook" | "toy" | "pie" | "frost" | "camera";
@@ -57,10 +57,10 @@ const bayAt = (b: Bay): Place => ({ x: b.x, z: b.z, feet: G });
 
 /** Где стоят прохожие и куда прогуливаются */
 export const PASSERS: Record<Exclude<Npc, "k" | "j">, { name: string; home: Place; stroll: Place | null }> = {
-  edik: { name: "Эдик", home: { x: -2.75, z: 12.2, feet: -2.7 }, stroll: null },
-  passer: { name: "Прохожий", home: yard(-29.2, -18.7), stroll: yard(-25.4, -18.7) },
-  ded: { name: "Дедушка Иван", home: yard(-7.9, -19.3), stroll: null },
-  neighbour: { name: "Соседка Вера", home: yard(1.6, -19.7), stroll: yard(5.6, -19.4) },
+  edik: { name: NPCS.edik.name, home: { x: -2.75, z: 12.2, feet: -2.7 }, stroll: null },
+  passer: { name: NPCS.passer.name, home: yard(-29.2, -18.7), stroll: yard(-25.4, -18.7) },
+  ded: { name: NPCS.ded.name, home: yard(-7.9, -19.3), stroll: null },
+  neighbour: { name: NPCS.neighbour.name, home: yard(1.6, -19.7), stroll: yard(5.6, -19.4) },
 };
 
 export const STREET: readonly Errand[] = [

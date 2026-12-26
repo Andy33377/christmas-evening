@@ -4,6 +4,8 @@ import { audit } from "@/lib/booking/common";
 import { EVENT_TIMEZONE } from "@/lib/time";
 import { HEROES, heroesFor, type Hero } from "@/lib/heroes";
 import { censor } from "../../../server/online/censor.mjs";
+import type { Npc } from "./npc";
+import { npcOf } from "./npc-service";
 import { QUESTIONS, type Question } from "./questions";
 import { BADGES, BEFORE_FINAL, cleanNick, DAILY_QUIZ, DAILY_XP, dailiesFor, DEEDS, isDaily, isDeed, levelOf, nickFits, nickKey, pointsOf, PRICES, QUIZ_XP, shuffled, titleOf, visitXp } from "./rules";
 
@@ -23,6 +25,8 @@ type Award = { key: string; xp: number };
 
 export type Reward = { key: string; xp: number };
 export type GameState = {
+  /** персонаж, которого этому человеку выдал организатор */
+  npc: Npc | null;
   /** null — человек ещё не выбрал ник */
   player: { nick: string; hero: string; xp: number } | null;
   /** ник, который можно предложить новому игроку: свободный */
@@ -45,7 +49,7 @@ function streakOf(keys: ReadonlySet<string>, day: string): number {
   return n;
 }
 
-function stateOf(row: Row | null, awards: Award[], suggest: string, day: string): GameState {
+function stateOf(row: Row | null, awards: Award[], suggest: string, day: string): Omit<GameState, "npc"> {
   const keys = new Set(awards.map((a) => a.key));
   const right = QUESTIONS.filter((q) => keys.has(`quiz:${q.id}`)).length;
   return {
@@ -78,11 +82,15 @@ async function freeNick(raw: string): Promise<string> {
 }
 const rude = (nick: string) => censor(nick) !== nick || /админ|admin|организатор|модератор/i.test(nick);
 
-export async function gameState(id: number, name = "", now = new Date()): Promise<GameState> {
+/** Состояние того, кто пришёл с подписью Telegram */
+export const stateFor = (user: { id: number; first_name?: string; username?: string }) => gameState(user.id, user.first_name, new Date(), user.username);
+
+export async function gameState(id: number, name = "", now = new Date(), username?: string): Promise<GameState> {
   const day = today(now);
+  const npc = await npcOf(username);
   const row = await prisma.player.findUnique({ where: { telegramId: BigInt(id) }, include: { awards: { select: { key: true, xp: true, createdAt: true } } } });
   const since = startOfDay(day);
-  const state = stateOf(row, row?.awards ?? [], row ? row.nick : await freeNick(name), day);
+  const state: GameState = { npc, ...stateOf(row, row?.awards ?? [], row ? row.nick : await freeNick(name), day) };
   state.quizToday = row?.awards.filter((a) => a.key.startsWith("quiz:") && a.createdAt >= since).length ?? 0;
   return state;
 }

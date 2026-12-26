@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { ANATOLY, anatolyStart, createKolya, createPuppet, KOLYA, kolyaStart, lineNumber, type Mind } from "@/lib/kolya";
+import { NPCS } from "@/lib/game/npc";
 import type { Pose } from "@/lib/online/protocol";
 import { floorAt, putChair, type Loose } from "@/lib/walk";
 import { createHeading, under } from "./gait";
@@ -19,6 +20,8 @@ export type Janitor = {
   step(dt: number, now: number, you: { x: number; z: number; feet: number; yaw: number } | null, camera: THREE.PerspectiveCamera, /** остальные, кто гуляет */ rest?: { x: number; z: number; feet: number; yaw: number }[]): boolean;
   /** его ведёт другой телефон: где он сейчас и как попросить его постоять; null — думает сам */
   follow(source: Source | null): void;
+  /** его играет человек, и вот где тот стоит: своей фигуры не видно; null — снова сам */
+  replace(at: { x: number; z: number; feet: number; yaw: number } | null): void;
   /** где он и что делает — для остальных телефонов */
   pose(): Pose | null;
   /** стул, который он несёт; drop — стул уже забрал человек */
@@ -68,7 +71,7 @@ const REST = [new THREE.Vector3(0.3, 0.72, 0.5), new THREE.Vector3(0.24, 0.86, -
 const BACK = [new THREE.Vector3(-0.24, 0.42, 0.2), new THREE.Vector3(0.26, 1.62, 0.21)]; // за спиной, пока руки заняты стулом
 const UP = new THREE.Vector3(0, 1, 0);
 
-const WHO = { k: { name: "Дядя Коля", who: KOLYA, start: kolyaStart }, j: { name: "Брат Анатолий", who: ANATOLY, start: anatolyStart } };
+const WHO = { k: { name: NPCS.k.name, who: KOLYA, start: kolyaStart }, j: { name: NPCS.j.name, who: ANATOLY, start: anatolyStart } };
 const LEFT = [new THREE.Vector3(-0.36, 0.01, -0.16), new THREE.Vector3(-0.31, 1.33, -0.12)]; // опёрся на метлу левой, правую подал
 
 export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D) => Promise<unknown>, id: keyof typeof WHO): Promise<Janitor> {
@@ -93,6 +96,7 @@ export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D
   let puppet: ReturnType<typeof createPuppet> | null = null;
   let source: Source | null = null;
   let shown = false;
+  let real: Parameters<Janitor["replace"]>[0] = null;
   let kolya: Mind | null = null;
   /** сколько фраз сказал: по этому числу другие телефоны узнают новую */
   let turn = 0;
@@ -117,6 +121,7 @@ export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D
   };
   return {
     step(dt, now, you, camera, rest = []) {
+      if (real) return (group.visible = false);
       if (source) {
         const where = source.pose(performance.now());
         if (where) {
@@ -223,7 +228,23 @@ export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D
         shown = false;
       }
     },
+    replace(at) {
+      if (at && !real) {
+        // стул из рук возвращается на своё место
+        const load = own?.load();
+        if (load) putChair(load, load.home);
+        kolya = own = puppet = null;
+        shown = false;
+        telling = 0;
+        said = undefined;
+        deal = null;
+        hush();
+        group.visible = false;
+      }
+      real = at;
+    },
     pose() {
+      if (real) return { ...real, sit: 0, low: 0, hold: 0, pray: 0, kneel: 0, air: false, seat: -1, out: 0 };
       if (!own) return null;
       const { me } = own;
       if (me.says !== told) {
@@ -260,6 +281,7 @@ export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D
       if (d.state === "yes") gift = { item: d.item, from: now + passMs(d.item), until: now + (broom ? 6500 : 90_000) };
     },
     reset() {
+      real = null;
       kolya = own = puppet = null;
       source = null;
       shown = false;

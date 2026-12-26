@@ -1,9 +1,9 @@
 import { Star } from "lucide-react";
 import { levelOf, titleOf } from "@/lib/game/rules";
-import type { Hero } from "@/lib/heroes";
+import type { Look } from "@/lib/game/npc";
 
 /** Портрет персонажа: снимок с самой 3D-фигуры (npm run heroes:shots) */
-export function HeroPicture({ hero, className = "" }: { hero: Hero; className?: string }) {
+export function HeroPicture({ hero, className = "" }: { hero: Look; className?: string }) {
   // eslint-disable-next-line @next/next/no-img-element -- маленькая готовая картинка, оптимизировать нечего
   return <img src={`/heroes/${hero}.webp`} alt="" width={300} height={400} decoding="async" draggable={false} className={className} />;
 }
