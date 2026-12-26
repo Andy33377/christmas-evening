@@ -46,7 +46,7 @@ describe("поручения", () => {
 
   it("до каждого места можно дойти и дотянуться", () => {
     const far = ERRANDS.flatMap((e) =>
-      e.steps.flatMap((s) => (s.kind === "ride" ? [] : s.kind === "use" ? s.at : [s.at]).filter((at) => !isNpc(at) && !standsBy(at, s.kind === "lead" ? s.reach : REACH - 0.1)).map((at) => `${e.id}: ${JSON.stringify(at)}`)),
+      e.steps.flatMap((s) => (s.kind === "ride" ? [] : s.kind === "use" || s.kind === "film" ? s.at : [s.at]).filter((at) => !isNpc(at) && !standsBy(at, s.kind === "lead" ? s.reach : s.kind === "film" ? 3 : REACH - 0.1)).map((at) => `${e.id}: ${JSON.stringify(at)}`)),
     );
     expect(far).toEqual([]);
   });
@@ -61,7 +61,7 @@ describe("поручения", () => {
   it("каждое поручение проходится до конца, руки в конце свободны", () => {
     for (const e of ERRANDS) {
       let run: Run | null = begin(e.id)!;
-      const total = e.steps.reduce((s, q) => s + (q.kind === "use" || q.kind === "ride" ? q.at.length : 1), 0);
+      const total = e.steps.reduce((s, q) => s + (q.kind === "use" || q.kind === "ride" || q.kind === "film" ? q.at.length : 1), 0);
       for (let n = 0; n < total; n++) {
         const step = stepOf(run!);
         if (step.kind === "take") expect(run!.carry, e.id).toBeNull();

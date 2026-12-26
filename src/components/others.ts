@@ -8,6 +8,7 @@ import { createHeading, under } from "./gait";
 import { footShadow, type HallScene } from "./hall-scene";
 import { dealPose } from "./gift";
 import { hugAt, SHAKE_MS, SHAKE_REACH, shakeAt } from "./hug";
+import { heldAt, prop } from "./errand-props";
 import { loadFigures, type Figure, type FigureKit } from "./people";
 
 /** Другие люди на общей прогулке: фигуры, имена над головой и фразы. Рисуются только те, кто в кадре. */
@@ -30,6 +31,8 @@ export type Others = {
   drivers: Map<number, { x: number; z: number; feet: number; yaw: number }>;
   /** кто какой стул несёт; 0 — дядя Коля */
   loads: Map<number, Loose>;
+  /** у кого в руке камера студии */
+  filming: ReadonlySet<number>;
   /** где все сейчас стоят */
   people(): { x: number; z: number; feet: number; yaw: number; pray: number; seat: number }[];
   clear(): void;
@@ -113,6 +116,8 @@ export const discard = (o: THREE.Sprite) => {
 };
 
 type Body = {
+  /** камера студии в руке */
+  cam: THREE.Object3D | null;
   hero: Hero; figure: Figure; group: THREE.Group; name: THREE.Sprite | null; speech: THREE.Sprite | null; phrase: Other["said"];
   way: number; pace: number; x: number; z: number; feet: number; yaw: number; pray: number; seat: number; wear: number;
   headed: ReturnType<typeof createHeading>;
@@ -168,7 +173,7 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
     const name = o.name ? caption(o.name, false) : null;
     if (name) group.add(name);
     hall.scene.add(group);
-    const b: Body = { hero: o.hero, figure, group, name, speech: null, phrase: null, way: 0, pace: 0, x: NaN, z: NaN, feet: 0, yaw: 0, pray: 0, seat: -1, wear: 0, headed: createHeading(), shake: null };
+    const b: Body = { cam: null, hero: o.hero, figure, group, name, speech: null, phrase: null, way: 0, pace: 0, x: NaN, z: NaN, feet: 0, yaw: 0, pray: 0, seat: -1, wear: 0, headed: createHeading(), shake: null };
     bodies.set(o.id, b);
     return b;
   };
@@ -176,6 +181,7 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
   return {
     loads,
     drivers,
+    filming: new Set<number>(),
     step(online, now, camera, you) {
       const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
       last = now;
@@ -288,7 +294,12 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
         const gift = deal && mate ? dealPose(deal, giver === o.id ? "give" : "take", now, b, pose.yaw, mate) : null;
         busy ||= !!deal;
         const wave = !b.shake && heard < WAVE_MS && pose.pray < 0.1 ? THREE.MathUtils.smoothstep(Math.min(heard, WAVE_MS - heard), 0, 300) : 0;
-        b.figure.pose(b.way, b.pace, now / 1000 + o.id * 1.7, { sit: pose.sit, low: pose.low * (pose.air ? 0 : 1), air: pose.air ? 1 : 0, hold: pose.hold, pray: pose.pray, wave, kneel: pose.kneel, hug, grasp: load ? carried : undefined, shake: meets && grip ? { ...grip, ...meets, k: grip.k * meets.near, pat: grip.pat * meets.near } : undefined, dir: b.headed(pose.x, pose.z, pose.yaw), ground: far < 9 && !pose.air ? under(floorAt, pose, pose.yaw, pose.feet) : undefined, ...(gift && { ...gift, kneel: Math.max(pose.kneel, gift.kneel ?? 0) }) });
+        const films = this.filming.has(o.id) && !load && !drives && !deal && !b.shake && !hug && pose.sit < 0.1 && pose.pray < 0.05 && pose.hold < 0.05;
+        const inHand = films ? heldAt("camera") : null;
+        if (inHand && !b.cam) b.figure.root.add((b.cam = prop("camera")));
+        if (b.cam) b.cam.visible = films;
+        if (inHand) b.cam!.position.set(inHand.at[0], inHand.at[1] - pose.low * 0.3, inHand.at[2]);
+        b.figure.pose(b.way, b.pace, now / 1000 + o.id * 1.7, { sit: pose.sit, low: pose.low * (pose.air ? 0 : 1), air: pose.air ? 1 : 0, hold: pose.hold, pray: pose.pray, wave, kneel: pose.kneel, hug, grasp: load ? carried : inHand?.grips, shake: meets && grip ? { ...grip, ...meets, k: grip.k * meets.near, pat: grip.pat * meets.near } : undefined, dir: b.headed(pose.x, pose.z, pose.yaw), ground: far < 9 && !pose.air ? under(floorAt, pose, pose.yaw, pose.feet) : undefined, ...(gift && { ...gift, kneel: Math.max(pose.kneel, gift.kneel ?? 0) }) });
       }
       close.sort((a, b) => a.d - b.d).forEach(({ b, d }, i) => b.figure.detailed(i < NEAR_MOST && d < NEAR_M));
       taken = seats;

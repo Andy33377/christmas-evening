@@ -4,6 +4,7 @@ import { adminLogin, enterHall, holdFrames, holdUntil, openSeating, resetDb, sql
 import { MELODIES, roundsOf } from "../src/lib/game/melodies";
 import { QUESTIONS } from "../src/lib/game/questions";
 import { BEFORE_FINAL } from "../src/lib/game/rules";
+import { BACKDROPS, LINES, REEL, SCENES, TRIM } from "../src/lib/game/studio";
 import { EVENTS, PUZZLE } from "../src/lib/game/scripture";
 
 const save = (request: APIRequestContext, id: number, nick: string, hero = "a") => request.post("/api/game", { headers: tma(id), data: { nick, hero } });
@@ -213,4 +214,102 @@ test("организатор: видит игроков, награждает, �
   expect((await request.get("/api/seats", { headers: tma(301) })).ok()).toBe(true);
   // игроков видит только организатор
   expect((await request.get("/api/admin/players")).status()).toBe(401);
+});
+
+/** Студия на нижнем этаже: войти, когда её модель уже пришла */
+async function enterStudio(page: Page, x: number, z: number, yaw: number) {
+  await startAt(page, x, z, { feet: -2.7, yaw });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openSeating(page, 301, { mode: "3d" });
+  await ready(page);
+  const cellar = page.waitForResponse((r) => r.url().includes("rooms_cellar"), { timeout: 60_000 });
+  await page.getByRole("button", { name: "Войти в зал" }).click();
+  const menu = page.getByRole("dialog", { name: "Вход в зал" });
+  await menu.getByRole("radio", { name: "Парень" }).click();
+  await (await cellar).finished();
+  await page.waitForTimeout(4000); // модель разбирается и встаёт на место
+  await menu.getByRole("button", { name: "Войти", exact: true }).click();
+  await menu.waitFor({ state: "detached", timeout: 60_000 });
+}
+const shot = (page: Page, name: string) => process.env.SHOTS && page.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
+const begin = async (page: Page, title: string) => {
+  await page.getByRole("button", { name: /^Задания/ }).click();
+  const panel = page.getByRole("dialog", { name: "Задания и рейтинг" });
+  await panel.getByRole("button", { name: `Начать: ${title}` }).click();
+  await page.getByRole("button", { name: "Поговорить", exact: true }).click({ timeout: 60_000 });
+};
+const awarded = (deed: string) => expect.poll(() => sql(`SELECT 1 AS ok FROM "PlayerAward" WHERE "key"=$1`, [`deed:${deed}`]), { timeout: 10_000 }).toEqual([{ ok: 1 }]);
+
+test("камера студии: взять, снять, посмотреть в инвентаре и вернуть", async ({ page }) => {
+  test.setTimeout(150_000);
+  await enterStudio(page, -2.9, 10.7, Math.PI / 2);
+  await page.getByRole("button", { name: "Взять камеру" }).click({ timeout: 60_000 });
+  await expect(page.getByRole("button", { name: "Вернуть камеру" })).toBeVisible();
+  await shot(page, "hand");
+  await page.keyboard.press("KeyV");
+  await expect(page.getByRole("status", { name: "Камера готова" })).toBeVisible();
+  await page.getByRole("button", { name: "Начать запись" }).click();
+  await expect(page.getByRole("status", { name: "Идёт запись" })).toBeVisible();
+  await page.waitForTimeout(3000);
+  await shot(page, "finder");
+  await page.getByRole("button", { name: "Остановить запись" }).click();
+  await page.getByRole("button", { name: "Убрать камеру от глаз" }).click();
+  await page.getByRole("button", { name: "Действия", exact: true }).click();
+  await page.getByRole("dialog", { name: "Действия" }).getByRole("button", { name: "Инвентарь" }).click();
+  const bag = page.getByRole("dialog", { name: "Инвентарь" });
+  await expect(bag.getByText("1 из 5")).toBeVisible();
+  await shot(page, "bag");
+  // запись не пустая: на ней видно комнату
+  expect(await bag.locator("canvas").evaluate((c: HTMLCanvasElement) => new Set(c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data).size)).toBeGreaterThan(40);
+  await bag.getByRole("button", { name: "Вернуть камеру в студию" }).click();
+  await expect(bag.getByText("Возьмите в студии Эдика")).toBeVisible();
+  await bag.getByRole("button", { name: "Удалить запись 1" }).click();
+  await expect(bag.getByText("0 из 5")).toBeVisible();
+});
+
+test("Эдик: смонтировать ролик", async ({ page }) => {
+  test.setTimeout(150_000);
+  await enterStudio(page, -2.4, 11.3, Math.PI);
+  await begin(page, "Смонтируйте ролик");
+  await page.getByRole("button", { name: "Монтировать" }).click();
+  const w = page.getByRole("dialog", { name: "Монтаж" });
+  await w.getByRole("button", { name: /^Ботинки/ }).click(); // брак в ролик не идёт
+  await expect(w.getByRole("listitem", { name: "Место 1" })).toBeVisible();
+  await shot(page, "montage");
+  for (const s of REEL) await w.getByRole("button", { name: new RegExp(`^${s.title}`) }).click();
+  const build = w.getByRole("button", { name: "Собрать ролик" });
+  await expect(build).toBeDisabled();
+  await w.getByLabel("Где кончается музыка").fill(String(TRIM.goal));
+  await shot(page, "music");
+  await build.click();
+  await expect(page.getByRole("dialog", { name: "Монтаж" }).getByText("Премьера!")).toBeVisible();
+  await awarded("montage");
+});
+
+test("Эдик: сценка без микрофона и зелёный фон", async ({ page }) => {
+  test.setTimeout(170_000);
+  await enterStudio(page, -2.5, 12.1, Math.PI);
+  await begin(page, "Запишите сценку");
+  await page.getByRole("button", { name: "К микрофону" }).click();
+  const w = page.getByRole("dialog", { name: "Сценка" });
+  for (const [i] of LINES.entries()) {
+    await expect(w.getByText(`Реплика ${i + 1} из ${LINES.length}`)).toBeVisible({ timeout: 15_000 });
+    if (i === 1) await shot(page, "script");
+    await w.getByRole("button", { name: "Повторить в микрофон" }).click();
+  }
+  await expect(w.getByText("Снято!")).toBeVisible({ timeout: 15_000 });
+  await awarded("script");
+  await w.getByRole("button", { name: "Готово" }).click();
+
+  await begin(page, "Снимитесь на зелёном фоне");
+  await page.getByRole("button", { name: "Встать в кадр" }).click();
+  const c = page.getByRole("dialog", { name: "Зелёный фон" });
+  await c.getByRole("button", { name: "Дно моря" }).click();
+  await expect(c.getByText("Не то место")).toBeVisible();
+  for (const s of SCENES) {
+    await c.getByRole("button", { name: BACKDROPS[s.back] }).click();
+    await shot(page, `chroma-${s.back}`);
+    await c.getByRole("button", { name: "Снято, дальше" }).click();
+  }
+  await awarded("chroma");
 });

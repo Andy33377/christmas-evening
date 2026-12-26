@@ -6,15 +6,21 @@ import { BEFORE_FINAL, dailiesFor, GIFTS, isDaily, seedOf, STAR_PARTS, type Deed
 import { RUSH, TOGETHER, togetherNow, type Guest } from "@/lib/game/together";
 import { MANGER, STAR_VERSE } from "@/lib/game/scripture";
 import { isPart, MIRROR, nextGift, RACE, STAR_AT, thingsFor, type ThingId } from "@/lib/game/things";
+import type { Hero } from "@/lib/heroes";
 import { haptic } from "@/lib/telegram/webapp-client";
+import type { Studio } from "@/lib/game/errands";
 import { floorAt, sight, type Spot } from "@/lib/walk";
+import type { Clip } from "../camcorder";
 import type { HallThings } from "../hall-things";
 import { OrderWindow, PuzzleWindow } from "./arrange";
 import { PianoWindow } from "./piano";
+import { ChromaWindow } from "./chroma";
+import { MontageWindow } from "./montage";
 import { BibleWindow, GiftWindow, VerseWindow } from "./reader";
+import { ScriptWindow } from "./script";
 import type { Game } from "./use-game";
 
-type Window = { kind: "piano" | "bible" | "verse" | "order" | "manger" | "star" } | { kind: "gift"; gift: Deed };
+type Window = { kind: "piano" | "bible" | "verse" | "order" | "manger" | "star" } | { kind: "gift"; gift: Deed } | { kind: Studio; done: () => void };
 /** Миллисекунд с этого времени */
 const passed = (from: number) => performance.now() - from;
 const after = (seconds: number) => performance.now() + seconds * 1000;
@@ -29,7 +35,7 @@ const ICONS: Partial<Record<ThingId, LucideIcon>> = { piano: Music2, bible: Book
  * Что происходит с вещами зала: кто-то взял часть звезды, открыл книгу, начал игру на время. Засчитывает всё сервер (use-game),
  * здесь только порядок действий. hall — предметы сцены, draw — нарисовать кадр, note — короткое сообщение человеку.
  */
-export function usePlay({ game, hall, draw, note, flag }: { game: Game; hall: () => HallThings | undefined; draw: () => void; note: (text: string) => void; /** общая вещь на сервере прогулки; false — связи нет или человек в зале один */ flag: (key: number, value: number) => boolean }) {
+export function usePlay({ game, hall, draw, note, flag, clips }: { /** что человек снял камерой студии */ clips: readonly Clip[]; game: Game; hall: () => HallThings | undefined; draw: () => void; note: (text: string) => void; /** общая вещь на сервере прогулки; false — связи нет или человек в зале один */ flag: (key: number, value: number) => boolean }) {
   const [open, setOpen] = useState<Window | null>(null);
   /** взято только что: сервер ещё не ответил */
   const [taken, setTaken] = useState<ReadonlySet<ThingId>>(new Set());
@@ -244,13 +250,16 @@ export function usePlay({ game, hall, draw, note, flag }: { game: Game; hall: ()
       {open.kind === "piano" && <PianoWindow tune={done.has("piano") ? 1 + (seedOf(day) % 2) : 0} onDone={() => void did("piano")} onClose={close} />}
       {open.kind === "verse" && <PuzzleWindow onDone={() => void did("verse")} onClose={close} />}
       {open.kind === "order" && <OrderWindow onDone={() => void did("order")} onClose={close} />}
+      {open.kind === "montage" && <MontageWindow clips={clips} onDone={open.done} onClose={close} />}
+      {open.kind === "script" && <ScriptWindow onDone={open.done} onClose={close} />}
+      {open.kind === "chroma" && <ChromaWindow hero={(player?.hero as Hero) ?? "a"} onDone={open.done} onClose={close} />}
       {open.kind === "gift" && <GiftWindow gift={open.gift} onClose={close} />}
       {open.kind === "manger" && <VerseWindow label="Ясли" title="Ясли" text={MANGER.text} reference={MANGER.ref} note={done.has("final") ? undefined : "Когда все шаги истории будут готовы, здесь можно повесить звезду."} onClose={close} />}
       {open.kind === "star" && <VerseWindow label="Звезда" title="Церковь готова к Рождеству!" text={STAR_VERSE.text} reference={STAR_VERSE.ref} note="Звезда останется над яслями: вы увидите её каждый раз, когда войдёте в зал." onClose={close} />}
     </>
   );
 
-  return { day, here, use, did, tried, passing, dark, label, icon: (id: ThingId) => ICONS[id] ?? Star, window, open: !!open, race, startRace, startRush, rush, together, raceOver, reset };
+  return { day, here, use, did, tried, passing, dark, label, icon: (id: ThingId) => ICONS[id] ?? Star, window, open: !!open, studio: (kind: Studio, done: () => void) => setOpen({ kind, done }), race, startRace, startRush, rush, together, raceOver, reset };
 }
 export type Play = ReturnType<typeof usePlay>;
 

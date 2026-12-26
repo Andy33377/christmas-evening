@@ -43,6 +43,21 @@ if (wn.y > .6) {
 }
 diffuseColor.rgb *= 1. + .5 * pow(1. - abs(dot(normalize(cross(dFdx(wp), dFdy(wp))), normalize(cameraPosition - wp))), 4.);`;
 
+/** Сосновая вагонка: на стенах доски стоят, на потолке лежат поперёк. Фаска между досками, волокна и сучки */
+const PINE = `
+vec2 pu = abs(wn.y) > .6 ? vec2(wp.z, wp.x) : flatUv;
+float lane = floor(pu.x / .095), side = (.5 - abs(fract(pu.x / .095) - .5)) * .095;
+float px = max(length(fwidth(wp)), 1e-4), near = 1. - smoothstep(.012, .05, px);
+float own = fract(sin(lane * 78.23) * 43758.5);
+float fibre = texture2D(tile, vec2(pu.x / .5 + own, pu.y / 1.7 + own * 7.)).r / .8;
+diffuseColor.rgb *= pow(fibre, 1.5) * (1. + (own - .5) * .16);
+vec2 k = vec2(pu.x / .095, pu.y / .62 + own * 9.), kc = floor(k);
+float kr = fract(sin(dot(kc, vec2(12.99, 78.23))) * 43758.5);
+vec2 kd = (fract(k) - vec2(.3 + kr * .4, .2 + fract(kr * 17.) * .6)) * vec2(.095, .62) * vec2(1., .55);
+float knot = (1. - smoothstep(.004, .012 + px, length(kd))) * step(.35, kr);
+diffuseColor.rgb *= mix(vec3(1.), vec3(.5, .33, .22), knot * .8 * mix(.5, 1., near));
+diffuseColor.rgb *= 1. - near * .5 * (1. - smoothstep(.0015, .006 + px, side));`;
+
 /** Прожилки камня из картинки мрамора: strength — насколько они заметны */
 const veins = (size: number, strength: number) => `diffuseColor.rgb *= pow(texture2D(tile, flatUv / ${f(size)}).rgb / .9, vec3(${f(strength)}));`;
 
@@ -125,6 +140,7 @@ function finish(m: THREE.MeshBasicMaterial, name: string, t: Tiles, x: Extra): b
   else if (kind === "BRICK") detail(m, "r-brick", x.brick, reliefBody([1.8, 1.8], 1.1, 0.75, 0.06));
   else if (kind === "LAMINATE") detail(m, "r-laminate", t.grain, planks(0.19, 1.28, 1.7));
   else if (kind === "BOARDS") detail(m, "r-boards", t.grain, planks(0.12, 3.2, 1.9));
+  else if (kind === "PINE") detail(m, "r-pine", t.grain, PINE);
   else if (kind === "CARPET") detail(m, "r-carpet", t.weave, "diffuseColor.rgb *= 1. + (texture2D(tile, flatUv / .7).b - .5) * .9;");
   else if (kind === "FOLIAGE" && name.includes("yard")) {
     m.map = t.sprig;

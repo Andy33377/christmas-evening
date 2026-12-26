@@ -6,6 +6,7 @@ import os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rooms_kit import *  # noqa: E402,F403
+from studio import studio  # noqa: E402
 
 white = surf("wall_white", 0xf4f3ef, "PAINT")
 ceil = surf("ceil_white", 0xf4f3ef, "PAINT")
@@ -254,8 +255,6 @@ with place(-1.45, F0, 8.12):
     bx(0.4, 0.5, 0.28, 0, 0.26, 0, C.black, 0.02)
     bx(0.42, 0.04, 0.3, 0, 0.52, 0, C.grey, 0.01)
     solid(0.42, 0.32)
-frame(V.S, -3.0, -2.1, 2.05, mat("steel_3d332f", 0x3d332f), 0.05)
-closet(V.S, -2.55, lambda w, h, s: steel_door(w, h, 0x3d332f, trim=False), "shield", tech, 0.86, 2.02, (2.0, 1.3, 2.3), wall=white, floor=concrete, ceil_=ceil, turn_=104)
 
 
 def rails(side, u0, u1, y0=0.62, dy0=0.0, dy1=0.0):
@@ -396,5 +395,6 @@ for i, (a, b) in enumerate((((-4.6, 2.3, 10.2), (-9.4, 2.32, 13.8)), ((-4.6, 2.3
         bulb((p[0], p[1] - 0.115, p[2]), 0.032, mat("edison", 0xffd79a, emit=1.6))
         BULBS.append(P(p[0], p[1] - 0.115, p[2]))
 switch(Y.E, 9.62, "Молодёжный зал")
+studio(V, white, office)
 
 finish("cellar", 2048, 1.0)

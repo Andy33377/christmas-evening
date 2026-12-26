@@ -37,6 +37,19 @@ const log = (x: number, y: number, r: number): Details => [
 ];
 
 const MAKE: Record<PropId | "desk", () => Details> = {
+  // объективом от человека, экраном к нему
+  camera: () => [
+    [box(0.132, 0.088, 0.062), 0x1d1e21, [0, 0, 0]],
+    [box(0.05, 0.026, 0.05), 0x232428, [0, 0.055, 0]],
+    [box(0.03, 0.094, 0.078), 0x101113, [0.056, 0, -0.008]],
+    [tube(0.036, 0.036, 0.05, 24).rotateX(flat), 0x2b2c30, [-0.012, 0, -0.054]],
+    [tube(0.041, 0.041, 0.03, 24).rotateX(flat), 0x141517, [-0.012, 0, -0.092]],
+    [tube(0.041, 0.041, 0.004, 24).rotateX(flat), 0xc0392f, [-0.012, 0, -0.082]],
+    [tube(0.031, 0.031, 0.004, 24).rotateX(flat), 0x4a5d86, [-0.012, 0, -0.107]],
+    [box(0.082, 0.056, 0.004), 0x5f86a8, [-0.012, -0.004, 0.033]],
+    [tube(0.009, 0.009, 0.01, 12), 0xb8bcc2, [0.05, 0.05, -0.02]],
+    [ball(0.005), 0xe0463a, [-0.05, 0.036, -0.032]],
+  ],
   box: () => [
     [box(0.46, 0.34, 0.36), 0xb58a58, [0, 0, 0]],
     [box(0.075, 0.346, 0.366), 0xd8bd8c, [0, 0, 0]],
@@ -142,6 +155,26 @@ export function prop(id: PropId | "desk"): THREE.Object3D {
 export function propSize(id: PropId) {
   const b = shape(id).boundingBox!;
   return { w: b.max.x - b.min.x, h: b.max.y - b.min.y, d: b.max.z - b.min.z };
+}
+const grips = { L: new THREE.Vector3(), R: new THREE.Vector3(), k: { L: 1, R: 1 } };
+/** Где вещь в руках человека, в осях его фигуры, и куда при этом тянутся руки */
+export function heldAt(id: PropId) {
+  const { w, h, d } = propSize(id);
+  const small = w < 0.2;
+  const at: [number, number, number] = small ? [0.14, 1.12, -0.4] : [0, 0.98, -0.3 - d / 2];
+  const [x, y, z] = at;
+  grips.L.set(-w / 2, y - h * 0.15, z);
+  grips.R.set(x + (small ? 0.03 : w / 2), y - (small ? 0.02 : h * 0.15), z);
+  grips.k.L = small ? 0 : 1;
+  return { at, grips };
+}
+/** Держать вещь перед человеком, который стоит здесь и повёрнут сюда */
+export function hold(o: THREE.Object3D, id: PropId, at: { x: number; z: number }, feet: number, yaw: number) {
+  const { at: [x, y, z], grips } = heldAt(id);
+  const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)];
+  o.position.set(at.x + x * cos + z * sin, feet + y, at.z - x * sin + z * cos);
+  o.rotation.y = yaw;
+  return grips;
 }
 /** Зал закрыт: память видеокарты больше не нужна */
 export function dropProps() {

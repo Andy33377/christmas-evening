@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Armchair, ArrowBigUp, CarFront, ChevronsDown, ChevronsUp, DoorClosed, DoorOpen, Grab, Grip, HandCoins, HandsFolded, Lightbulb, LightbulbOff, Megaphone, MessageCircle, MonitorPlay, PersonStanding, Smartphone, Zap, type LucideIcon } from "lucide-react";
+import { Armchair, ArrowBigUp, CarFront, ChevronsDown, ChevronsUp, Circle, DoorClosed, DoorOpen, Grab, Grip, HandCoins, HandsFolded, Lightbulb, LightbulbOff, Megaphone, MessageCircle, MonitorPlay, PersonStanding, Smartphone, Square, Video, X, Zap, type LucideIcon } from "lucide-react";
 import { haptic } from "@/lib/telegram/webapp-client";
 
 /**
@@ -51,7 +51,7 @@ export function PadButton({ label, Icon, onPress, pressed, className = "", text 
 }
 
 /** Управление как в играх от первого лица: джойстик слева, обзор пальцем, кнопки справа; на компьютере — мышь и клавиши. */
-export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, together, chatting, onChat, onActions, tithe, onTithe, thing, racing, news, busy, aim, driving = false }: { /** за рулём: вместо прыжка — сигнал, вместо остального — выйти */ driving?: boolean; onInput: (change: (input: WalkInput) => void) => void; chair: ChairAct; door: DoorAct; /** сидит за компьютером с камерами */ desk: boolean; onWatch: () => void; lights: LampState; praying: boolean; /** открыть круг действий */ onActions: () => void; /** в зале есть связь с другими людьми */ together: boolean; chatting: boolean; onChat: (open: boolean) => void; /** рядом ящик для десятины */ tithe: boolean; onTithe: () => void; /** вещь рядом: что с ней можно сделать */ thing: { label: string; Icon: LucideIcon } | null; /** идёт игра на время: сверху её часы */ racing: boolean; /** там же видна награда: подсказка подождёт */ news: boolean; /** открыто окно чата или десятины: кнопки под ним спрятаны */ busy: boolean; aim: boolean }) {
+export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, together, chatting, onChat, onActions, tithe, onTithe, thing, racing, news, busy, aim, driving = false, film = null }: { /** камера студии в руке: finder — смотрит в неё, rec — идёт запись */ film?: { finder: boolean; rec: boolean; onFinder: (yes: boolean) => void; onRecord: () => void } | null; /** за рулём: вместо прыжка — сигнал, вместо остального — выйти */ driving?: boolean; onInput: (change: (input: WalkInput) => void) => void; chair: ChairAct; door: DoorAct; /** сидит за компьютером с камерами */ desk: boolean; onWatch: () => void; lights: LampState; praying: boolean; /** открыть круг действий */ onActions: () => void; /** в зале есть связь с другими людьми */ together: boolean; chatting: boolean; onChat: (open: boolean) => void; /** рядом ящик для десятины */ tithe: boolean; onTithe: () => void; /** вещь рядом: что с ней можно сделать */ thing: { label: string; Icon: LucideIcon } | null; /** идёт игра на время: сверху её часы */ racing: boolean; /** там же видна награда: подсказка подождёт */ news: boolean; /** открыто окно чата или десятины: кнопки под ним спрятаны */ busy: boolean; aim: boolean }) {
   const base = useRef<HTMLDivElement>(null);
   const knob = useRef<HTMLDivElement>(null);
   const touches = useRef(new Map<number, Touch>());
@@ -110,10 +110,11 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
   };
   /** вещь важнее свободного стула, но сидя или со стулом в руках до неё не дотянуться */
   const near = chair === "stand" || chair === "put" ? null : thing;
-  const interact = () => (desk ? watch() : near ? touch() : tithe && !chair ? give() : act());
-  const keys = useRef({ jump, act: interact, pray, chat, actions, slam, take, crouch: () => crouch(!low) });
+  const interact = () => (film?.finder ? film.onRecord() : desk ? watch() : near ? touch() : tithe && !chair ? give() : act());
+  const lens = () => film?.onFinder(!film.finder);
+  const keys = useRef({ jump, act: interact, pray, chat, actions, slam, take, lens, crouch: () => crouch(!low) });
   useEffect(() => {
-    keys.current = { jump, act: interact, pray, chat, actions, slam, take, crouch: () => crouch(!low) };
+    keys.current = { jump, act: interact, pray, chat, actions, slam, take, lens, crouch: () => crouch(!low) };
   });
 
   useEffect(() => {
@@ -137,7 +138,7 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
       if (e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return;
       const digit = Number(/^Digit([1-3])$/.exec(e.code)?.[1]);
       if (digit) return e.repeat ? undefined : changed.current((i) => Object.assign(i, { lamp: digit - 1 }));
-      const once = { Space: "jump", KeyE: "act", KeyF: "pray", KeyT: "chat", KeyQ: "actions", KeyR: "slam", KeyG: "take", KeyC: "crouch" }[e.code] as keyof typeof keys.current | undefined;
+      const once = { Space: "jump", KeyE: "act", KeyF: "pray", KeyT: "chat", KeyQ: "actions", KeyR: "slam", KeyG: "take", KeyC: "crouch", KeyV: "lens" }[e.code] as keyof typeof keys.current | undefined;
       if (!once && !(e.code in KEYS) && !e.code.startsWith("Shift")) return;
       if (!e.code.startsWith("Shift")) e.preventDefault();
       if (e.repeat) return;
@@ -232,7 +233,7 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
   const grab = (e: React.MouseEvent<HTMLDivElement>) => {
     if (busy) return; // кнопка окна исчезла под курсором, и щелчок достался залу: мышь нужна окну
     if (e.target !== e.currentTarget || (e.nativeEvent as PointerEvent).pointerType !== "mouse") return;
-    if (document.pointerLockElement === e.currentTarget) return chair || door || lights || tithe || near ? interact() : send({ tap: { x: 0.5, y: 0.5 } });
+    if (document.pointerLockElement === e.currentTarget) return film?.finder || chair || door || lights || tithe || near ? interact() : send({ tap: { x: 0.5, y: 0.5 } });
     if (dragged.current > 6 || lights || door || tithe || near) return;
     try {
       void Promise.resolve(e.currentTarget.requestPointerLock?.()).catch(() => {});
@@ -259,6 +260,7 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
       )}
       {/* кнопки стоят два на два: столбиком они не помещаются, когда телефон набок */}
       <div className={`pointer-events-none absolute bottom-[calc(var(--safe-bottom)+22px)] short:bottom-[calc(var(--safe-bottom)+8px)] right-[calc(var(--safe-right)+16px)] flex flex-col items-end gap-3 *:pointer-events-auto ${quiet}`}>
+        {film && !film.finder && !driving && !near && chair !== "stand" && chair !== "put" && <PadButton label="Снимать" text="Снимать" Icon={Video} onPress={() => film.onFinder(true)} className="fade h-12 px-5" />}
         {driving && <PadButton label="Выйти из машины" text="Выйти" Icon={CarFront} onPress={act} className="fade h-12 px-5" />}
         {near && <PadButton label={near.label} text={near.label} Icon={near.Icon} onPress={touch} className="fade h-12 px-5" />}
         {door && chair !== "stand" && chair !== "put" && (
@@ -280,6 +282,24 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
         )}
         {tithe && !chair && !near && <PadButton label="Положить десятину" text="Десятина" Icon={HandCoins} onPress={give} className="fade h-12 px-5" />}
         {praying && <PadButton label="Закончить молитву" text="Аминь" Icon={HandsFolded} onPress={pray} className="fade h-12 px-5" />}
+        {film?.finder ? (
+          <div className="flex items-center gap-3">
+            <PadButton label="Убрать камеру от глаз" Icon={X} onPress={() => film.onFinder(false)} className="h-13 w-13" />
+            <button
+              type="button"
+              aria-label={film.rec ? "Остановить запись" : "Начать запись"}
+              aria-pressed={film.rec}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                film.onRecord();
+              }}
+              onClick={(e) => e.detail === 0 && film.onRecord()}
+              className="press grid h-20 w-20 place-items-center rounded-full border-4 border-ivory bg-night/40"
+            >
+              {film.rec ? <Square aria-hidden size={30} className="fill-red-500 text-red-500" /> : <Circle aria-hidden size={56} className="fill-red-500 text-red-500" />}
+            </button>
+          </div>
+        ) : (
         <div className="grid grid-cols-2 place-items-center gap-3">
           {together && <PadButton label="Чат" Icon={MessageCircle} pressed={chatting} onPress={chat} className="h-13 w-13" />}
           {driving ? (
@@ -292,6 +312,7 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
             </>
           )}
         </div>
+        )}
       </div>
       {/* телефон держат вертикально: повёрнутый сразу убирает подсказку */}
       {hint && !busy && !racing && (
