@@ -217,12 +217,12 @@ test("организатор: видит игроков, награждает, �
 });
 
 /** Студия на нижнем этаже: войти, когда её модель уже пришла */
-async function enterStudio(page: Page, x: number, z: number, yaw: number) {
-  await startAt(page, x, z, { feet: -2.7, yaw });
+async function enterStudio(page: Page, x: number, z: number, yaw: number, feet = -2.7, part = "rooms_cellar") {
+  await startAt(page, x, z, { feet, yaw });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openSeating(page, 301, { mode: "3d" });
   await ready(page);
-  const cellar = page.waitForResponse((r) => r.url().includes("rooms_cellar"), { timeout: 60_000 });
+  const cellar = page.waitForResponse((r) => r.url().includes(part), { timeout: 60_000 });
   await page.getByRole("button", { name: "Войти в зал" }).click();
   const menu = page.getByRole("dialog", { name: "Вход в зал" });
   await menu.getByRole("radio", { name: "Парень" }).click();
@@ -332,4 +332,29 @@ test("из зала можно выйти, даже если коридор за
   await page.waitForTimeout(6000); // модель разбирается и встаёт на место
   // за проёмом коридор, в его конце двери на лестницу и на улицу
   await holdUntil(page, ["KeyW"], page.getByRole("button", { name: /^(Открыть|Закрыть)/ }), 60_000);
+});
+
+test("фото на память: снять себя у фотозоны, снимок уходит в чат с ботом и задание засчитано", async ({ page, isMobile }) => {
+  test.setTimeout(150_000);
+  await enterStudio(page, -4.7, 11.76, Math.PI / 2, 0, "corridor");
+  await page.getByRole("button", { name: "Фото", exact: true }).click({ timeout: 60_000 });
+  const camera = page.getByRole("group", { name: "Фотокамера" });
+  await expect(camera).toBeVisible();
+  await page.waitForTimeout(1500);
+  await shot(page, "photo-mode");
+  const sent = page.waitForRequest((r) => r.url().endsWith("/api/game/photo"));
+  await camera.getByRole("button", { name: "Сделать фото" }).click();
+  const image = (await sent).postDataBuffer();
+  if (image) expect([...image.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
+  const preview = page.getByRole("dialog", { name: "Снимок" });
+  await expect(preview.getByText("Готово! Фото в вашем чате с ботом")).toBeVisible();
+  const size = await preview.getByAltText("Ваш снимок").evaluate((i: HTMLImageElement) => [i.naturalWidth, i.naturalHeight]);
+  expect(size).toEqual(isMobile ? [1080, 1440] : [1440, 1080]);
+  await shot(page, "photo-preview");
+  await awarded("photo");
+  await preview.getByRole("button", { name: "Снять ещё" }).click();
+  await camera.getByRole("button", { name: "Снимать зал" }).click();
+  await expect(camera.getByRole("button", { name: "Снимать себя" })).toBeVisible();
+  await camera.getByRole("button", { name: "Закрыть фотокамеру" }).click();
+  await expect(camera).toBeHidden();
 });

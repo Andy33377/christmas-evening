@@ -12,7 +12,7 @@ import rooms_kit as R  # noqa: E402  створки, выключатели и �
 
 L = json.load(open(os.path.join(ROOT, "assets", "venue", "venue-layout.json"), encoding="utf-8"))
 C, D2 = L["corridor"], L["hall"]["d"] / 2
-DOOR, ARCH, LOBBY, MIRROR = C["door"], C["arch"], C["lobby"], C["mirror"]
+DOOR, ARCH, LOBBY, MIRROR, PHOTO = C["door"], C["arch"], C["lobby"], C["mirror"], C["photo"]
 X0, X1, H = C["x0"], C["x1"], C["height"]
 Z0 = D2 + C["wall"]
 Z1 = Z0 + C["length"]
@@ -108,7 +108,7 @@ if o.data.polygons[0].normal.x < 0:
     o.data.flip_normals()
 plain.append(o)
 # площадка за аркой: белая плитка с тёмным швом, в двух стенах двери туалетов
-WC, WZ = DOOR["x"] - 0.32, Z2 + 1.12  # середины дверей: x у дальней, z у боковой
+WC, WZ = DOOR["x"] - 0.47, Z2 + 1.12  # середины дверей: x у дальней, z у боковой
 WCW, WCH = 0.4, 2.06
 for at_, u0, u1, holes in ((lambda u, y: P(LOBBY["x0"], y, u), Z2, Z3, []), (lambda u, y: P(LOBBY["x1"], y, u), Z2, Z3, [(WZ - WCW, WZ + WCW, 0, WCH)]), (lambda u, y: P(u, y, Z3), LOBBY["x0"], LOBBY["x1"], [(WC - WCW, WC + WCW, 0, WCH)])):
     tiles.append(holed_wall("WALLS", "metro", at_, (u0, u1, 0, LH), holes, metro, lm))
@@ -195,9 +195,7 @@ for u in (3.3, 4.85):  # вентиляция под карнизом
     for k in range(6):
         left.slab(small, "vent_slot", u - 0.055, u + 0.055, 2.625 + k * 0.034, 2.633 + k * 0.034, 0.012, 0.014, mat("vent_dark", 0x9a988f))
 
-# --- площадка: радиатор, осколок зеркала ---
-shard = [(-3.75, 0.4), (-3.98, 0.42), (-4.1, 0.95), (-4.02, 1.5), (-4.06, 1.92), (-3.82, 1.95), (-3.72, 1.3)]
-small.append(flat_to("WALLS", "shard", [P(x, y, Z3 - 0.012) for x, y in shard], mat("shard", 0xb9c2c6), lm))
+# --- площадка: радиатор ---
 for k in range(8):
     small.append(box("WALLS", "rad_rib", 0.08, 0.5, 0.06, LOBBY["x0"] + 0.07, 0.4, Z2 + 0.75 + k * 0.078, mat("radiator_dark", 0x3c3f43), 0.01))
 
@@ -302,22 +300,115 @@ def wc_leaf(dress):
     return build
 
 
-wc_wall, wc_floor, closet_wall = R.surf("wc_metro", 0xf0f1ef, "METRO"), mat("wc_floor", 0xcfcdc8), R.surf("closet_white", 0xf4f3ef, "PAINT")
-R.closet(hallway.W, Z0 + sum(WHITE_DOOR) / 2, lambda w, h, s: R.pvc_door(w, h, glass=dark_glass, split=0.48), "coats", R.coats, WHITE_DOOR[1] - WHITE_DOOR[0], 2.08, (1.5, 1.25, 2.5), shift=0.33, wall=closet_wall, floor=wc_floor, ceil_=closet_wall, turn_=100, flip=True)
-R.closet(toilets.S, WC, wc_leaf(False), "wc_a", R.toilet, WCW * 2, WCH - 0.02, (1.25, 1.5, 2.5), wall=wc_wall, floor=wc_floor, ceil_=closet_wall, turn_=94, flip=False)
-R.closet(toilets.E, WZ, wc_leaf(True), "wc_b", R.toilet, WCW * 2, WCH - 0.02, (1.25, 1.5, 2.5), wall=wc_wall, floor=wc_floor, ceil_=closet_wall, turn_=94, flip=True)
+slab_wall, slab_floor, closet_wall = R.surf("wc_marble", 0xe9e8e5, "MARBLE"), R.surf("wc_marble_floor", 0xe2e0dc, "MARBLE"), R.surf("closet_white", 0xf4f3ef, "PAINT")
+DADO, WC_H, STALL = 1.62, 2.6, 0.75  # до какой высоты плитка, потолок, ширина двери кабинки
+ways = dict(wall=slab_wall, floor=slab_floor, ceil_=closet_wall)
+white_leaf = lambda w, h, s: R.panel_door(w, h, plastic, mat("wc_inset", 0xdfe2e1), rows=((0.05, 0.33, 1), (0.36, 0.64, 1), (0.67, 0.96, 1)), handle=R.C.plastic)
+
+
+def stall(side, u, id_, flip):
+    c = R.closet(side, u, white_leaf, id_, R.cabin, STALL, 2.0, (1.1, 1.2, 2.4), bands=[(DADO, slab_wall), (2.4, closet_wall)], turn_=88, flip=flip, **ways)
+    R.frame(side, u - STALL / 2, u + STALL / 2, 2.02, plastic, 0.06, 0.03)
+    return c
+
+
+def plates(side, u):
+    """Выключатель, розетка, выключатель между дверями кабинок."""
+    for k in (-1, 1):
+        side.slab(u + k * 0.27 - 0.041, u + k * 0.27 + 0.041, 1.0, 1.082, 0.001, 0.012, plastic, 0.003, cut=0)
+        side.slab(u + k * 0.27 - 0.026, u + k * 0.27 + 0.026, 1.013, 1.069, 0.012, 0.018, plastic, 0.002, cut=0)
+    outlet(side, u)
+
+
+def outlet(side, u, y=1.0):
+    side.slab(u - 0.041, u + 0.041, y, y + 0.082, 0.001, 0.012, plastic, 0.003, cut=0)
+    with side.on(u, y + 0.041, 0.012):
+        R.disc(0, 0, 0, 0.022, 0.001, mat("socket_in", 0xd5d6d3), 14)
+        for k in (-1, 1):
+            R.disc(k * 0.009, 0, 0.0012, 0.0028, 0.001, black, 8)
+
+
+def women(c, k):
+    """Женский туалет: две раковины, окно под потолком, радиатор с полотенцами, две кабинки и белый короб."""
+    for u in (c.z0 + 0.42, c.z0 + 1.12):
+        with c.E.on(u):
+            R.vanity()
+    outlet(c.E, c.z0 + 1.52, 1.12)
+    R.window(c.E, c.z0 + 1.56, c.z1 - 0.12, DADO + 0.05, DADO + 0.6, 0.2, closet_wall, sill=plastic)
+    towel = [mat("towel_a", 0x8b968c), mat("towel_b", 0x7f8b82), mat("towel_c", 0x93a096)]
+    with c.E.on(c.z1 - 0.55):
+        R.radiator(0.48, 0.5)
+        for q in range(3):
+            with R.place((q - 1) * 0.15, 1.36, 0.05):
+                R.pipe([(0, 0.0, -0.045), (0, 0.0, 0.0), (0, 0.03, 0.012)], 0.005, steel, 5)
+                R.garment(towel[q], 0.55 + 0.05 * (q == 1), 0.19, 0.055, sleeves=False, y=0.01)
+    stall(c.S, -1.05, "stall_a", True)
+    stall(c.S, -2.35, "stall_b", False)
+    plates(c.S, -1.7)
+    c.W.slab(c.z1 - 1.02, c.z1 - 0.02, 0.0, 0.44, 0.0, 0.4, white, 0.006, cut=0.3)
+    with c.W.on(c.z1 - 0.52):
+        solid_(1.0, 0.4, 0, 0.2)
+    for x in (-1.15, -2.55):
+        R.panel(c, x, c.z0 + 1.25, 20, 0.36)
+
+
+def men(c, k):
+    """Мужской: две кабинки, между ними зеркало, напротив писсуар и раковина."""
+    stall(c.S, -4.16, "stall_c", True)
+    stall(c.S, -5.89, "stall_d", False)
+    plates(c.S, -5.025)
+    with c.S.on(-5.025):
+        R.mirror(0.52, 0.82, 0, 1.62)
+    with c.N.on(-4.14):
+        R.urinal()
+    with c.N.on(-6.02):
+        R.vanity(0.52)
+    outlet(c.N, -5.68, 1.12)
+    for x in (-4.3, -5.75):
+        R.panel(c, x, c.z0 + 1.05, 19, 0.36)
+
+
+solid_ = R.solid
+tile_up = [(DADO, slab_wall), (WC_H, closet_wall)]
+R.closet(toilets.S, WC, wc_leaf(False), "wc_a", men, WCW * 2, WCH - 0.02, (2.85, 2.1, WC_H), shift=-5.025 - WC, bands=tile_up, turn_=94, flip=False, **ways)
+R.closet(toilets.E, WZ, wc_leaf(True), "wc_b", women, WCW * 2, WCH - 0.02, (2.6, 2.86, WC_H), shift=16.05 - WZ, y=0.006, bands=tile_up, turn_=94, flip=True, **ways)
+# белая дверь за фотозоной: закрыта, к ней не подойти
+with hallway.W.on(Z0 + sum(WHITE_DOOR) / 2, 0, 0.02):
+    w_ = WHITE_DOOR[1] - WHITE_DOOR[0] - 0.02
+    with R.place(-w_ / 2):
+        R.pvc_door(w_, 2.07, glass=dark_glass, split=0.48)
+
+
+def wavy(side, u, w=0.3, h=1.36, y=0.52, n=22):
+    """Зеркало волной, как на фото у туалета."""
+    off = lambda t: 0.052 * math.sin(2 * math.pi * t) - 0.012 * t
+    with side.on(u, y):
+        for grow, q, m, to in ((0.004, 0.006, mat("mirror_edge", 0x8fa09c), None), (0, 0.011, mat("mirror_dark", 0x262c2e), R.MIRRORS)):
+            v = [P(off(i / n) + k * (w / 2 + grow), h * i / n + (grow if i == n else -grow if i == 0 else 0), q) for i in range(n + 1) for k in (-1, 1)]
+            o = add("DECOR", "wavy", v, [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(n)], m)
+            R.put(o, to)
+
+
+wavy(toilets.S, -3.83)
+wavy(toilets.S, -4.31)
+outlet(toilets.S, -4.07, 1.05)
+for s_, holes in ((toilets.S, [(WC - WCW - 0.075, WC + WCW + 0.075)]), (toilets.E, [(WZ - WCW - 0.075, WZ + WCW + 0.075)]), (toilets.W, [])):
+    at_ = s_.span[0]
+    for a, b in [*holes, (s_.span[1], s_.span[1])]:
+        if a - at_ > 0.03:
+            s_.slab(at_, a, 0, 0.13, 0, 0.012, stone, cut=0.4)
+        at_ = b
 for s_, u in ((toilets.S, WC), (toilets.E, WZ)):
     R.frame(s_, u - WCW, u + WCW, WCH, plastic, 0.075, 0.03)
-R.frame(hallway.W, Z0 + WHITE_DOOR[0], Z0 + WHITE_DOOR[1], 2.1, plastic, 0.04, 0.05)
 for q in R.ROOMS:
     if q.look:
         q.build(*q.look[0], **q.look[1])
-for o in R.SURF:
-    (tiles if o.data.materials[0] == wc_wall else plain).append(o)
+marbles = [o for o in R.SURF if o.data.materials[0] in (slab_wall, slab_floor)]
+plain += [o for o in R.SURF if o not in marbles]
 R.switch(hallway.N, db + 0.32, "Коридор")
 R.switch(hallway.S, ab + 0.36, "Коридор", "Площадка у туалета")
 R.switch(hallway.W, Z0 + WOOD_DOOR[1] + 0.28, "Коридор")
-R.switch(toilets.W, Z2 + 0.3, "Площадка у туалета")
+R.switch(toilets.S, -4.565, "Площадка у туалета")
 
 # --- надпись и логотип на кирпичной стене. На фото видно начало строк; окончание — по тексту Деяний 16:31 ---
 dark = mat("letters", 0x2b2f38)
@@ -350,6 +441,41 @@ for k in range(16):
     ball("bauble", P(xf - 0.09, c[1], c[0]), 0.032 if k % 3 else 0.042, gold if k % 2 else mat("bauble_ivory", 0xf2e7cf), 2, small)
 FOL = sprigs.build("DECOR", "FOLIAGE_HALLWAY")
 
+# --- фотозона напротив зеркала: бордовый бархат на стойках (фото организатора 26.12.2026) ---
+velvet = mat("velvet", 0x540d1d)
+velvet_deep = mat("velvet_deep", 0x450a17)
+BW, BH = 1.56, 2.24
+wob = lambda t, k: math.sin(t * 2 * math.pi * k) + 0.45 * math.sin(t * 2 * math.pi * k * 1.73 + 1.1) + 0.25 * math.sin(t * 2 * math.pi * k * 2.9 + 0.4)
+with hallway.W.on(PHOTO["z"], 0, PHOTO["off"]):
+    def back(i, j):  # полотно складками; у пола ткань лежит волной
+        x, y = (i - 0.5) * BW, BH * (1 - j)
+        low_ = max(0, j - 0.93) / 0.07
+        return P(x * (1 + 0.05 * low_) + 0.012 * wob(j, 1.3), max(0.012, y), 0.02 + 0.026 * wob(i, 9) * (0.55 + 0.6 * j) + 0.13 * low_ * low_ + 0.02 * wob(i, 4) * low_)
+
+    def sweep(i, j):  # край, перекинутый сверху наискось к левому низу
+        t = j ** 1.15
+        x0_, x1_ = -0.76 + 1.02 * i, -0.8 + 0.3 * i
+        return P(x0_ + (x1_ - x0_) * t, (BH + 0.012) * (1 - t) + 0.02 + 0.05 * math.sin(math.pi * t) * i, 0.085 + 0.03 * wob(i, 5) * (1 - 0.25 * t) + 0.05 * math.sin(math.pi * t))
+
+    def swag(i, j):  # полукруглый подхват справа
+        xa, ya, xb, yb = -0.44 + 0.1 * j, 1.0 - 0.2 * j, BW / 2 - 0.01, 1.62 - 0.52 * j
+        s_ = 4 * i * (1 - i)
+        return P(xa + (xb - xa) * i, ya + (yb - ya) * i - s_ * (0.1 + 0.52 * j), 0.12 + (0.05 + 0.034 * wob(j, 4)) * s_ ** 0.5)
+
+    def tail(i, j):  # свободный конец у правой стойки
+        return P(BW / 2 - 0.24 + 0.25 * i, 1.6 - 1.42 * j - 0.1 * i, 0.1 + 0.03 * wob(i, 2.5))
+    for f_, a, b, m_ in ((back, 120, 14, velvet_deep), (sweep, 64, 20, velvet), (swag, 30, 54, velvet), (tail, 26, 12, velvet)):
+        R.put(grid("DECOR", "velvet", a, b, f_, m_))
+    t_ = lettering("DECOR", "wish", "С Рождеством Христовым", 0.158, mat("wish", 0xfbf6ec), P(0, 1.93, 0.215), 0.0, os.path.join(ROOT, "assets", "fonts", "MarckScript-Regular.ttf"), "CENTER", 0.003)
+    R.put(t_)
+    for k in (-1, 1):
+        x = k * (BW / 2 + 0.025)
+        R.pipe([(x, 0.1, -0.04), (x, BH + 0.03, -0.04)], 0.014, black, 8)
+        for a in (0.5, 2.6, 4.7):
+            R.pipe([(x, 0.62, -0.04), (x + 0.26 * math.cos(a) * 0.55, 0.012, -0.04 + 0.26 * math.sin(a))], 0.009, black, 6)
+    R.pipe([(-BW / 2 - 0.05, BH, -0.03), (BW / 2 + 0.05, BH, -0.03)], 0.016, black, 8)
+    R.solid(BW + 0.1, 0.3, 0, 0.06, True)
+
 # --- свет ---
 PANELS = (Z0 + 1.75, Z0 + 4.55)
 for z in PANELS:
@@ -365,7 +491,7 @@ scene.world = bpy.data.worlds.new("w")
 scene.world.use_nodes = True
 scene.world.node_tree.nodes["Background"].inputs[0].default_value = (0.004, 0.005, 0.005, 1)
 small += R.SMALL + R.LUMPS + R.WOODS + R.LEAFY
-clashes(plain + brick + tiles + small + shut_entry + shut_side)
+clashes(plain + brick + tiles + marbles + small + shut_entry + shut_side)
 PLAN = R.write_plan("corridor")
 if "--check" in sys.argv:
     sys.exit()
@@ -379,6 +505,7 @@ FLOOR = join([floor], "STONE_HALLWAY")
 woods = [o for o in small if o.data.materials[0] == door_wood]
 small = [o for o in small if o not in woods]
 PLAIN, BRICK, METRO, SMALL = join(plain, "PLAIN_HALLWAY"), join(brick, "BRICK_HALLWAY"), join(tiles, "METRO_HALLWAY"), join(small, "DECOR_HALLWAY")
+MARBLE = join(marbles, "MARBLE_HALLWAY")
 WOODS = join(woods, "WOOD_HALLWAY")
 SHUT = [join(shut_entry, "SHUT_ENTRY"), join(shut_side, "SHUT_SIDE")]
 points = bpy.data.meshes.new("LIGHTS_HALLWAY")
@@ -386,9 +513,9 @@ points.from_pydata([tuple(p) for p in bulbs], [], [])
 LAMPS = bpy.data.objects.new("LIGHTS_HALLWAY", points)
 COL["LIGHTING"].objects.link(LAMPS)
 bake_texture(FLOOR, BIG // 4, True)  # только свет, рисунок камня добавит приложение
-for o in (PLAIN, BRICK, METRO):
+for o in (PLAIN, BRICK, METRO, MARBLE):
     unwrap(o, 0.003)
-    bake_texture(o, {BRICK: BIG * 5 // 8, PLAIN: BIG // 2, METRO: BIG * 3 // 8}[o])
+    bake_texture(o, {BRICK: BIG * 5 // 8, PLAIN: BIG // 2, METRO: BIG * 3 // 8, MARBLE: BIG // 2}[o])
 for o, only in ((SMALL, False), (WOODS, False), *((o, False) for o in SHUT), (FOL, True)):
     o.data.color_attributes.active_color = o.data.color_attributes.new("bake", "FLOAT_COLOR", "POINT" if only else "CORNER")
     bake_vertices(o, only)
@@ -397,5 +524,5 @@ GLASSES = R.mirrors("HALLWAY")
 LEAVES = R.split_loose()
 use_baked()
 FLOOR["corridor"], FLOOR["plan"] = L["corridorHash"], PLAN["hash"]
-export("corridor.glb", (FLOOR, PLAIN, BRICK, METRO, SMALL, WOODS, *ART, *GLASSES, *SHUT, *LEAVES, FOL, LAMPS))
+export("corridor.glb", (FLOOR, PLAIN, BRICK, METRO, MARBLE, SMALL, WOODS, *ART, *GLASSES, *SHUT, *LEAVES, FOL, LAMPS))
 log("ГОТОВО")

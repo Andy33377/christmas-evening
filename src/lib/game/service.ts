@@ -36,7 +36,7 @@ export type GameState = {
   quizToday: number;
   streak: number;
 };
-export type Fault = "blocked" | "no_player" | "nick_bad" | "nick_taken" | "unknown" | "too_early" | "poor" | "done" | "not_member" | "membership_unavailable";
+export type Fault = "blocked" | "no_player" | "nick_bad" | "nick_taken" | "unknown" | "too_early" | "poor" | "done" | "not_member" | "membership_unavailable" | "photo_bad" | "no_chat" | "send_failed";
 
 /** Дней подряд с входом, считая день day */
 function streakOf(keys: ReadonlySet<string>, day: string): number {

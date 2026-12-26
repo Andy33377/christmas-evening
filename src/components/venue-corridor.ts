@@ -4,7 +4,7 @@ import { HALL } from "@/lib/hall-layout";
 import { CORRIDOR, corridorHash } from "@/lib/venue";
 import { roomLit } from "./room-light";
 import { detail, flatten, load, loadTile, reliefBody, type Tiles } from "./venue-model";
-import { createFittings, type Fittings } from "./venue-rooms";
+import { createFittings, tiled, veins, type Fittings } from "./venue-rooms";
 
 /**
  * Коридор за дверью зала (scripts/blender/build_corridor.py). Загружается, когда человек начинает прогулку.
@@ -74,6 +74,7 @@ export async function loadCorridor(tiles: Tiles): Promise<Corridor | null> {
     if (/STONE/.test(name)) detail(m, "stone", marble, STONE);
     else if (/BRICK/.test(name)) detail(m, "brick", brick, reliefBody([1.8, 1.8], 1.1, 0.75, 0.1));
     else if (/METRO/.test(name)) detail(m, "metro", tiles.weave, glazed(0.3, 0.1, 0.0045, 0.22, 0.05));
+    else if (/MARBLE/.test(name)) detail(m, "r-wc", marble, veins(1.7, 2.6) + tiled(0.6, 0.3, 0.004, 0.55, { tone: 0.06, gloss: 0.35 }));
     else if (/PLAIN/.test(name)) detail(m, "paint", tiles.weave, "diffuseColor.rgb *= 1. + (texture2D(tile, flatUv / .5).b - .5) * .05;");
     else if (/WOOD/.test(name)) detail(m, "oak", tiles.grain, WOOD);
     else if (/MIRROR/.test(name)) detail(m, "r-mirror", tiles.grain, "");

@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDownToLine, ArrowLeft, Backpack, Flower2, Gem, Gift, Hand, HandsFolded, Heart, HeartHandshake, Sparkles, Star, X, type LucideIcon } from "lucide-react";
+import { ArrowDownToLine, ArrowLeft, Backpack, Camera, Flower2, Gem, Gift, Hand, HandsFolded, Heart, HeartHandshake, Sparkles, Star, X, type LucideIcon } from "lucide-react";
 import { GEAR, ITEMS, PROPOSE, type ItemId } from "@/lib/shop/items";
 import { haptic } from "@/lib/telegram/webapp-client";
 
-export type ActionId = "pray" | "kneel" | "salam" | "hug" | "propose" | "bag" | `give-${ItemId}` | ItemId;
+export type ActionId = "pray" | "kneel" | "salam" | "hug" | "propose" | "bag" | "photo" | `give-${ItemId}` | ItemId;
 
 const ICONS: Record<ItemId, LucideIcon> = { ring: Gem, bouquet: Flower2, sparkler: Sparkles };
 
@@ -16,6 +16,7 @@ export function ActionWheel({ owned, wear, praying, kneeling, onPick, onClose }:
   const all: { id: ActionId | "gifts"; label: string; Icon: LucideIcon; on?: boolean; price?: number }[] = gifts
     ? ITEMS.filter((i) => owned & i.bit).map((i) => ({ id: `give-${i.id}` as const, label: i.short, Icon: ICONS[i.id] }))
     : [
+        { id: "photo", label: "Фото", Icon: Camera },
         { id: "pray", label: "Помолиться", Icon: HandsFolded, on: praying && !kneeling },
         { id: "kneel", label: "На колени", Icon: ArrowDownToLine, on: kneeling },
         { id: "salam", label: "Салам", Icon: Hand },
@@ -36,7 +37,7 @@ export function ActionWheel({ owned, wear, praying, kneeling, onPick, onClose }:
       }}
       onClick={(e) => e.target === e.currentTarget && onClose()}
       // круг стоит в середине того, что ниже шапки Telegram, и на низком экране становится меньше
-      className={`fade fixed inset-0 z-30 bg-night/55 [--cy:calc(50%+var(--safe-top)/2)] [--r:min(132px,35.5vw,(100dvh-var(--safe-top))/2-40px)] ${all.length > 8 ? "[--s:min(76px,var(--r)*0.6)]" : "[--s:min(76px,var(--r)*0.67)]"}`}
+      className={`fade fixed inset-0 z-30 bg-night/55 [--cy:calc(50%+var(--safe-top)/2)] [--r:min(132px,35.5vw,(100dvh-var(--safe-top))/2-40px)] ${all.length > 10 ? "[--s:min(70px,var(--r)*0.53)]" : all.length > 8 ? "[--s:min(76px,var(--r)*0.6)]" : "[--s:min(76px,var(--r)*0.67)]"}`}
     >
       <button type="button" aria-label={gifts ? "Назад к действиям" : "Закрыть действия"} onClick={() => (gifts ? setGifts(false) : onClose())} className="press absolute left-1/2 top-(--cy) grid h-13 w-13 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-night text-ivory">
         {gifts ? <ArrowLeft size={22} aria-hidden /> : <X size={22} aria-hidden />}
