@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BROADCAST_BUTTON, BROADCASTS, type BroadcastKind } from "@/lib/broadcast/text";
+import { BROADCASTS, type BroadcastKind } from "@/lib/broadcast/text";
 import type { BroadcastState } from "@/lib/broadcast/service";
 import { formatEventTime } from "@/lib/time";
 import { confirmAction } from "@/lib/telegram/webapp-client";
@@ -8,18 +8,21 @@ import { Btn, Card, Field, Segmented, Textarea, useAdmin, useData } from "../kit
 
 type Portion = { sent: number; failed: number; more: boolean; wait: number };
 
-const KINDS = (["open", "soon"] as const).map((id) => ({ id, label: BROADCASTS[id].label }));
+const KINDS = (["gifts", "open", "soon"] as const).map((id) => ({ id, label: BROADCASTS[id].label }));
 
-/** Баннер, текст и кнопка, которая открывает рассадку: постом в группу и сообщением всем, кто открывал бота */
+/** Баннер, текст и кнопка в приложение: постом в группу и сообщением в бот */
 export function BroadcastCard() {
   const { run } = useAdmin();
   const { data, refresh } = useData<BroadcastState>("broadcast", 5000);
-  const [kind, setKind] = useState<BroadcastKind>("open");
-  const [texts, setTexts] = useState<Record<BroadcastKind, string>>({ open: BROADCASTS.open.text, soon: BROADCASTS.soon.text });
+  const [kind, setKind] = useState<BroadcastKind>("gifts");
+  const [texts, setTexts] = useState<Record<BroadcastKind, string>>({ gifts: BROADCASTS.gifts.text, open: BROADCASTS.open.text, soon: BROADCASTS.soon.text });
   const text = texts[kind];
   if (!data) return null;
   const { last, group } = data;
   const message = { kind, body: text };
+  const onlyFriends = BROADCASTS[kind].to === "friends";
+  const count = onlyFriends ? data.friends : data.audience;
+  const whom = onlyFriends ? "участникам Тайного друга" : "всем";
 
   const sendAll = async () => {
     const total = { sent: 0, failed: 0, wait: 0 };
@@ -64,6 +67,12 @@ export function BroadcastCard() {
       <div className="space-y-4">
         <Segmented label="Какая рассылка" value={kind} options={KINDS} onChange={setKind} />
         {early && <p className="text-[14px] text-ivory">Рассадка сейчас закрыта. Сначала откройте её в разделе «Рассадка».</p>}
+        {onlyFriends && (
+          <p className="text-[14px] text-ivory">
+            В бот уйдёт только тем, кому выпал Тайный друг: {data.friends}.
+            {data.friendsMissing > 0 && ` Ещё ${data.friendsMissing} не входили в приложение, бот им написать не может. Они увидят пост в группе.`}
+          </p>
+        )}
         <Field label="Текст. Чтобы выделить жирным, поставьте **звёздочки**">
           <Textarea rows={12} maxLength={1000} value={text} onChange={(e) => setTexts({ ...texts, [kind]: e.target.value })} />
         </Field>
@@ -77,7 +86,7 @@ export function BroadcastCard() {
                 {text.split(/(\*\*[^*\n]+\*\*)/).map((part, i) => (i % 2 ? <b key={i}>{part.slice(2, -2)}</b> : part))}
               </p>
             </div>
-            <p className="mt-1.5 rounded-xl bg-ivory/12 py-2.5 text-center text-[15px] font-medium">{BROADCAST_BUTTON}</p>
+            <p className="mt-1.5 rounded-xl bg-ivory/12 py-2.5 text-center text-[15px] font-medium">{BROADCASTS[kind].button}</p>
           </div>
         </div>
         <p className="text-[14px] text-soft">
@@ -114,26 +123,26 @@ export function BroadcastCard() {
               {group && (
                 <Btn
                   kind="main"
-                  disabled={empty || !data.audience}
+                  disabled={empty || !count}
                   onClick={async () => {
-                    if (!(await ask(`Отправить пост в «${group}» и сообщение всем в боте? Получателей в боте: ${data.audience}. Всё уйдёт сразу.`))) return;
+                    if (!(await ask(`Отправить пост в «${group}» и сообщение ${whom} в боте? Получателей в боте: ${count}. Всё уйдёт сразу.`))) return;
                     await run(toBoth, (r: string) => r);
                     refresh();
                   }}
                 >
-                  В группу и всем в боте ({data.audience})
+                  В группу и {whom} в боте ({count})
                 </Btn>
               )}
               <Btn
                 kind={group ? "plain" : "main"}
-                disabled={empty || !data.audience}
+                disabled={empty || !count}
                 onClick={async () => {
-                  if (!(await ask(`Отправить от бота всем, кто его открывал? Получателей: ${data.audience}. Сообщение уйдёт сразу.`))) return;
+                  if (!(await ask(`Отправить от бота ${onlyFriends ? whom : "всем, кто его открывал"}? Получателей: ${count}. Сообщение уйдёт сразу.`))) return;
                   await run(toBot, done);
                   refresh();
                 }}
               >
-                Только в бот ({data.audience})
+                Только в бот ({count})
               </Btn>
             </>
           )}

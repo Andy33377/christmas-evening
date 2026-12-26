@@ -66,6 +66,26 @@ describe("рассылка всем, кто открывал бота", () => {
     expect(await getBroadcastState()).toMatchObject({ seatingOpen: true, group: "Молодёжь" });
   });
 
+  it("«Подпишите подарки»: в бот только тем, кому выпал Тайный друг, с кнопкой в «Тайный друг»; имён пар в сообщении нет", async () => {
+    const add = (fullName: string, telegramId: bigint | null, more = {}) => prisma.participant.create({ data: { fullName, telegramId, link: telegramId ? "LINKED" : "UNLINKED", registration: "CONFIRMED", game: "PARTICIPATING", ...more } });
+    const [a, b, c, d] = [await add("Аня", 11n), await add("Боря", 12n, { optedOut: true }), await add("Вера", null), await add("Глеб", 14n)];
+    await add("Не играет", 15n, { game: "DECLINED" });
+    const round = await prisma.secretFriendRound.create({ data: { status: "GENERATED" } });
+    for (const [giver, receiver] of [[a, b], [b, c], [c, d], [d, a]]) await prisma.secretFriendAssignment.create({ data: { roundId: round.id, giverId: giver.id, receiverId: receiver.id } });
+    // пары ещё не объявлены — писать некому
+    expect(await startBroadcast(ADMIN_ID, "gifts", BROADCASTS.gifts.text)).toEqual({ ok: false, error: "nobody_left" });
+    await prisma.secretFriendRound.update({ where: { id: round.id }, data: { status: "PUBLISHED" } });
+    expect(await getBroadcastState()).toMatchObject({ friends: 2, friendsMissing: 1, audience: 3 });
+    expect(await startBroadcast(ADMIN_ID, "gifts", BROADCASTS.gifts.text)).toEqual({ ok: true, count: 2 });
+    await sendBroadcast(ORIGIN);
+    expect(api.mock.calls.map(([, p]) => p.chat_id).sort()).toEqual([11, 14]);
+    for (const [, p] of api.mock.calls) {
+      expect(p).toMatchObject({ photo: `${ORIGIN}/broadcast-gifts.jpg`, reply_markup: { inline_keyboard: [[{ text: "🎁 Кому я дарю", url: expect.stringMatching(/\?startapp=friend$/) }]] } });
+      expect(JSON.stringify(p)).not.toMatch(/Аня|Боря|Вера|Глеб/);
+    }
+    expect(await startBroadcast(ADMIN_ID, "gifts", BROADCASTS.gifts.text)).toEqual({ ok: false, error: "nobody_left" });
+  });
+
   it("сто человек получают сообщение за несколько секунд, каждый по разу; баннер скачивается однажды", async () => {
     await prisma.botUser.createMany({ data: Array.from({ length: 97 }, (_, i) => ({ telegramId: BigInt(100 + i) })) });
     api.mockImplementation(async () => {

@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { audit, readState } from "@/lib/booking/common";
 import { getGroupPost, sendGroupPost } from "@/lib/group-post";
 import { botApi } from "@/lib/telegram/bot-api";
-import { BROADCAST_BUTTON, BROADCASTS, toHtml, type BroadcastKind } from "./text";
+import { BROADCASTS, toHtml, type BroadcastKind } from "./text";
 
 /**
  * Общая рассылка от бота всем, кто его открывал. Начинается только по нажатию администратора.
@@ -24,6 +24,21 @@ async function audience() {
   return users.map((u) => u.telegramId).filter((id) => !skip.has(id));
 }
 
+/** Те, кому в опубликованной жеребьёвке выпал Тайный друг. Кто ещё не вошёл в приложение, тому бот написать не может: missing. */
+async function friends() {
+  const [givers, stopped] = await Promise.all([
+    prisma.participant.findMany({
+      where: { registration: { not: "CANCELLED" }, optedOut: false, gives: { some: { round: { status: "PUBLISHED" } } } },
+      select: { telegramId: true, link: true },
+    }),
+    prisma.botUser.findMany({ where: { optedOut: true }, select: { telegramId: true } }),
+  ]);
+  const skip = new Set(stopped.map((u) => u.telegramId));
+  const ids = givers.flatMap((p) => (p.link === "LINKED" && p.telegramId ? [p.telegramId] : []));
+  return { ids: ids.filter((id) => !skip.has(id)), missing: givers.length - ids.length };
+}
+const recipients = async (kind: BroadcastKind) => (BROADCASTS[kind].to === "friends" ? (await friends()).ids : audience());
+
 /** Баннер Telegram скачивает один раз, дальше отправляем его по номеру: так намного быстрее. */
 const uploaded = new Map<string, string>();
 
@@ -35,7 +50,7 @@ async function post(chatId: number, kind: BroadcastKind, body: string, origin: s
       photo,
       caption: toHtml(body),
       parse_mode: "HTML",
-      reply_markup: { inline_keyboard: [[{ text: BROADCAST_BUTTON, url: `https://t.me/${process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME ?? ""}/seats?startapp=seats` }]] },
+      reply_markup: { inline_keyboard: [[{ text: BROADCASTS[kind].button, url: `https://t.me/${process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME ?? ""}/seats?startapp=${BROADCASTS[kind].page}` }]] },
     });
   const known = uploaded.get(url);
   const r = await send(known ?? url);
@@ -54,7 +69,7 @@ export const postToGroup = (adminId: number, kind: BroadcastKind, body: string, 
 
 /** Создать очередь. Тем, кто уже получил этот же текст, второй раз не отправляем. */
 export async function startBroadcast(adminId: number, kind: BroadcastKind, body: string) {
-  const ids = await audience();
+  const ids = await recipients(kind);
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('broadcast'))`;
     if (await tx.broadcastMessage.count({ where: { status: { in: ["QUEUED", "SENDING"] } } })) return { ok: false, error: "broadcast_running" } as const;
@@ -128,12 +143,14 @@ export async function cancelBroadcast(adminId: number) {
 
 export async function getBroadcastState() {
   await expireStale();
-  const [people, last, seating, group] = await Promise.all([audience(), prisma.broadcast.findFirst({ orderBy: { id: "desc" } }), readState(), getGroupPost()]);
+  const [people, givers, last, seating, group] = await Promise.all([audience(), friends(), prisma.broadcast.findFirst({ orderBy: { id: "desc" } }), readState(), getGroupPost()]);
   const groups = last ? await prisma.broadcastMessage.groupBy({ by: ["status"], where: { broadcastId: last.id }, _count: true }) : [];
   const errors = last ? await prisma.broadcastMessage.groupBy({ by: ["error"], where: { broadcastId: last.id, status: "FAILED" }, _count: true }) : [];
   const n = (...s: string[]) => groups.filter((g) => s.includes(g.status)).reduce((a, g) => a + g._count, 0);
   return {
     audience: people.length,
+    friends: givers.ids.length,
+    friendsMissing: givers.missing,
     seatingOpen: seating === "OPEN",
     ...group,
     last: last && { at: last.createdAt.toISOString(), sent: n("SENT"), failed: n("FAILED"), queued: n("QUEUED", "SENDING"), cancelled: n("CANCELLED"), errors: errors.map((e) => `${e.error ?? "Неизвестная ошибка"}: ${e._count}`) },
