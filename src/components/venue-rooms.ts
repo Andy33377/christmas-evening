@@ -111,9 +111,10 @@ float b1 = texture2D(tile, wp.xz / 3.7).b - .5, b2 = texture2D(tile, wp.zx / .61
 diffuseColor.rgb *= .94 + b3 * .5 + b2 * .25;`;
 /** Плитка «катушка»: волнистые края, кое-где красные камни */
 const paved = (lamps: Lamp[]) => `${PAVE}
+diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.3, .55, .15))), diffuseColor.rgb, .62); // плитка выгорела, красная полоса тоже
 flatUv += vec2(.017 * sin(flatUv.y * 36.96), .013 * sin(flatUv.x * 29.92));
 ${tiled(0.21, 0.17, 0.011, 0.42, { shift: 0.5, tone: 0.3, gloss: 0 })}
-diffuseColor.rgb *= mix(vec3(1.), vec3(1.28, .74, .64), step(.3, shade) * body * near * smoothstep(-.12, .1, b1));
+diffuseColor.rgb *= mix(vec3(1.), vec3(1.02, .82, .77), step(.3, shade) * body * near * smoothstep(-.12, .1, b1));
 float lies = smoothstep(-.02, .3, b1 * 1.5 + b2 * .45 + b3 * .1 - .02) * .85;
 lies = max(lies, (1. - body) * near * .8 * smoothstep(-.3, .05, b1 + b2 * .5));
 ${glints("(vec2(b2, b3) * .2)", "(1. - lies) * body", 46, 0.34, lamps)}
@@ -420,6 +421,39 @@ export function createFittings(part: Part, root: THREE.Object3D, tiles: Tiles, l
 }
 
 /** null — модель построена по другому плану: ходить по ней нельзя */
+/** Двор и стоянка велики, а смотрят всегда в одну сторону: крупные сетки режутся на клетки, и то, что за спиной, не рисуется. Вершины у клеток общие */
+export function dice(mesh: THREE.Mesh, cell = 15, least = 5000): THREE.Mesh[] {
+  const { geometry: g, matrixWorld } = mesh;
+  if (!g.index || g.index.count < least * 3) return [mesh];
+  const at = g.getAttribute("position");
+  const p = new THREE.Vector3();
+  const cells = new Map<string, { index: number[]; box: THREE.Box3 }>();
+  for (let i = 0; i < g.index.count; i += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => g.index!.getX(i + k));
+    p.fromBufferAttribute(at, a).applyMatrix4(matrixWorld);
+    const key = `${Math.floor(p.x / cell)},${Math.floor(p.z / cell)}`;
+    const to = cells.get(key) ?? cells.set(key, { index: [], box: new THREE.Box3() }).get(key)!;
+    to.index.push(a, b, c);
+    for (const v of [a, b, c]) to.box.expandByPoint(p.fromBufferAttribute(at, v));
+  }
+  const parts = [...cells.values()].map(({ index, box }) => {
+    const piece = new THREE.BufferGeometry();
+    for (const [name, attribute] of Object.entries(g.attributes)) piece.setAttribute(name, attribute);
+    piece.setIndex(new THREE.BufferAttribute(at.count > 65535 ? new Uint32Array(index) : new Uint16Array(index), 1));
+    piece.boundingBox = box;
+    piece.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    const m = new THREE.Mesh(piece, mesh.material);
+    m.name = mesh.name;
+    m.renderOrder = mesh.renderOrder;
+    mesh.updateMatrix();
+    m.applyMatrix4(mesh.matrix);
+    return m;
+  });
+  mesh.parent?.add(...parts);
+  mesh.removeFromParent();
+  return parts;
+}
+
 export async function loadPart(part: Exclude<Part, "hall" | "corridor">, tiles: Tiles): Promise<PartModel | null> {
   const [root, x, behind] = await Promise.all([load(`rooms_${part}`), loadExtra(), part === "ground" ? loadView("south") : null]);
   root.updateMatrixWorld(true);
@@ -437,6 +471,11 @@ export async function loadPart(part: Exclude<Part, "hall" | "corridor">, tiles: 
     return [mesh];
   });
   for (const m of flatten(root, tiles, (m, name) => finish(m as THREE.MeshBasicMaterial, name, tiles, x) || !/FOLIAGE/.test(name))) roomLit(m, part);
+  if (part === "yard" || part === "back") {
+    const big: THREE.Mesh[] = [];
+    root.traverse((o) => void (o instanceof THREE.Mesh && !/^(DOOR|CAR)/.test(o.name) && big.push(o)));
+    for (const m of big) dice(m);
+  }
   for (const o of [...root.children]) if (o.name.startsWith("PANES")) o.traverse((c) => c instanceof THREE.Mesh && (c.material = pane()));
   // после flatten: материалы створок и стульев свои, общий разбор их не трогает
   const fit = createFittings(part, root, tiles, (m) => roomLit(m, part));

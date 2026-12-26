@@ -303,4 +303,4 @@ for k in range(46):
     q = random.Random(400 + k)
     bx(q.uniform(0.03, 0.12), 0.004, q.uniform(0.03, 0.1), q.uniform(-1.2, 1.5), UP + 0.004 + k * 0.0002, q.uniform(-6, 15.5), mat(f"scrap{k % 3}", (0xd9d7cc, 0xb88d5c, 0x9aa1a8)[k % 3]), yaw=q.uniform(0, 3), cut=0)
 
-finish("attic", 2048, 1.5, world=(0.03, 0.035, 0.05), rays=0.7, tints=TINTS)
+finish("attic", 2048, 2.2, world=(0.03, 0.035, 0.05), rays=0.7, tints=TINTS)
