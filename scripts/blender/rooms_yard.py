@@ -201,7 +201,6 @@ def fields(x0, x1, z0, z1, y, cell=2.4, rough=0.16):
     sheet_up(nu, nv, lambda i, j: (x0 + (x1 - x0) * i, y + rough * edge(i, j) * (0.4 + wave(x0 + (x1 - x0) * i, z0 + (z1 - z0) * j, 4.0)), z0 + (z1 - z0) * j))
 
 
-fields(-60, 40, 24, 56, G)
 fields(-60, -26, Z_GATE, 24, G)
 fields(13.2, 40, Z_GATE, 20, G)
 ZK, ZR, ZF = -22.6, -29.2, -32.6  # кромка тротуара, дальняя кромка дороги, заборы напротив
@@ -328,24 +327,7 @@ for x, z, h, r, s, li in ((-19.2, 14.2, 5.2, 0.75, 1, False), (-18.7, 7.6, 6.6, 
     thuja(x, z, h, r, s, li)
 
 
-def bare(x, z, h, seed):
-    """Голое дерево: ветви делятся надвое и утончаются."""
-    q, bark_m = random.Random(seed), mat("bark_dark", 0x2a211d)
-
-    def grow(p, d, ln, r, depth):
-        mid = p + d * ln * 0.5 + Vector([q.uniform(-1, 1) for _ in range(3)]) * ln * 0.06
-        end = p + d * ln
-        put(tube("DECOR", "branch", [p, mid, end], lambda t: r * (1 - 0.35 * t), 5 if depth < 2 else 3, bark_m))
-        if depth == 5:
-            return
-        for k in range(3 if depth in (0, 2) else 2):
-            nd = (d + Vector([q.uniform(-1, 1), q.uniform(-1, 1), q.uniform(-0.25, 0.7)]) * 0.72).normalized()
-            grow(end, nd, ln * q.uniform(0.62, 0.82), r * 0.62, depth + 1)
-
-    grow(Vector(P(x, G, z)), Vector((q.uniform(-0.05, 0.05), q.uniform(-0.05, 0.05), 1)).normalized(), h * 0.27, 0.16, 0)
-
-
-for x, z, h, s in ((-20.8, 3.6, 8.5, 3), (-21.6, 10.5, 7.5, 8), (-13.5, 21.5, 7.0, 12), (-20.5, -13.0, 7.0, 21)):
+for x, z, h, s in ((-20.8, 3.6, 8.5, 3), (-21.6, 10.5, 7.5, 8), (-20.5, -13.0, 7.0, 21)):
     bare(x, z, h, s)
 
 # ---------- ограда, соседний дом, ворота ----------
@@ -581,13 +563,6 @@ for x, s in ((-61.5, 1), (41.5, -1)):
                 lit_window(1.3, 1.3, u != 0)
 for k, (x, z) in enumerate(((-57, -20.5), (-58, -31.5), (38, -20.2), (38.5, -31.0), (24, -14.0), (31, -12.0))):
     spruce(x, z, 5.5 + (k % 3), 1.8, G, 50 + k, snow=0.8, dense=0.6)
-for a, b in (((-26, 19.8), (-6, 19.8)),):  # низкая ограда сада
-    pipe([(a[0], G + 0.9, a[1]), (b[0], G + 0.9, b[1])], 0.018, iron, 4)
-    for k in range(80):
-        bx(0.016, 0.85, 0.016, a[0] + 0.25 * k, G + 0.45, a[1], iron, cut=0)
-for k in range(12):
-    thuja(-25 + k * 1.9 + g.uniform(-0.5, 0.5), 24 + g.uniform(0, 3), g.uniform(3.4, 5.6), g.uniform(0.9, 1.3), 40 + k, fine=False)
-
 # газ по улице, номера домов, тарелки
 gas_pipe(-46.0, 23.0, ZF - 0.32, G, ((-34.3, -31.1), (-19.6, -16.1), (-3.9, -0.7), (12.0, 15.4)))
 for x, u, sb, n_ in ((-34.5, 3.9, 3.4, "18"), (-19.0, 0.5, 3.4, "20"), (-4.5, 1.3, 4.4, "22"), (10.5, 1.8, 5.0, "24")):
@@ -638,18 +613,6 @@ for x, z, h, sd in ((-24.6, -18.2, 7.2, 61), (-2.6, -18.3, 7.6, 62), (12.4, -18.
 for k, x in enumerate((-29.6, -28.4, 1.2, 2.5, 3.7, 9.6)):
     bush(x, Z_GATE - 0.95, 0.7 + 0.12 * (k % 3), G, 70 + k)
     solid_at(x, Z_GATE - 0.95, 0.8, 0.7)
-
-
-def park_lamp(x, z, face=0.0):
-    """Парковый фонарь: тонкий столб, шар в кованом кольце, шапка снега."""
-    cyl(x, z, G, G + 0.5, 0.075, iron, 0.055, 10)
-    cyl(x, z, G + 0.5, G + 2.95, 0.035, iron, 0.03, 8)
-    bulb((x, G + 3.12, z), 0.17, lamp_lit, 2)
-    cyl(x, z, G + 3.24, G + 3.3, 0.2, iron, 0.05, 12)
-    drift(x, z, 0.2, 0.09, G + 3.3, seed=2)
-    solid_at(x, z, 0.2, 0.2)
-    light("POINT", "park_lamp", P(x, G + 2.86, z), 42, 0xffc27a, shadow_soft_size=0.17)
-    WALK["spots"].append({"kind": "lamp", "x": x, "y": G + 3.12, "z": z, "yaw": 0.0})
 
 
 for x, z in ((-29.0, -20.9), (-7.4, -20.6), (13.6, -20.6), (-17.0, 9.6), (-16.9, -4.6)):
