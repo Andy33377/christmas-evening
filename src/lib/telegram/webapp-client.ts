@@ -104,7 +104,7 @@ export async function tmaFetch(path: string, init: RequestInit = {}) {
   const initData = getInitData();
   const headers = new Headers(init.headers);
   if (initData) headers.set("Authorization", `tma ${initData}`);
-  if (init.body) headers.set("Content-Type", "application/json");
+  if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   return fetch(path, { ...init, headers, cache: "no-store" });
 }
 

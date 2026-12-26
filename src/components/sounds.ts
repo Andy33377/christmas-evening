@@ -2,7 +2,7 @@
  * Звуки прогулки: дверь хлопнула или щёлкнула замком, стул стукнул ножками, ладони хлопнули. Считаются на месте из шума, файлов нет.
  * Звучат только в ответ на действие самого человека или рядом с ним.
  */
-export type Sound = "slam" | "latch" | "creak" | "chair" | "clap" | "bells" | "honk" | "sing" | "beep";
+export type Sound = "slam" | "latch" | "creak" | "chair" | "clap" | "bells" | "honk" | "sing" | "beep" | "shutter";
 
 /** Из чего звук: удар (низкий тон, который падает), шум через фильтр, громкость и длина, с */
 type Hit = { at?: number; tone?: [number, number]; noise?: number; q?: number; gain: number; len: number };
@@ -37,6 +37,8 @@ const HITS: Record<Sound, Hit[]> = {
   ]),
   // камера: запись пошла или остановлена
   beep: [{ tone: [1480, 1470], gain: 0.12, len: 0.09 }, { at: 0.02, noise: 2400, q: 3, gain: 0.12, len: 0.03 }],
+  // затвор фотоаппарата
+  shutter: [{ noise: 3200, q: 1.2, gain: 0.4, len: 0.03 }, { at: 0.07, noise: 2100, q: 1.4, gain: 0.34, len: 0.045 }],
   // «Тихая ночь», первая строка
   sing: [[0, 392], [0.42, 440], [0.56, 392], [0.84, 330], [1.5, 392], [1.92, 440], [2.06, 392], [2.34, 330]].flatMap(([at, f]) => [
     { at, tone: [f, f] as [number, number], gain: 0.22, len: 0.6 },

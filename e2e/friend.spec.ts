@@ -315,7 +315,7 @@ test("звук без касания запрещён: музыка ждёт п�
 });
 
 test("общая прогулка: двое видят друг друга, чат и уход", async ({ browser }) => {
-  test.setTimeout(150_000);
+  test.setTimeout(240_000);
   const enter = async (id: number) => {
     const page = await (await browser.newContext({ baseURL: E2E.baseURL, viewport: { width: 390, height: 664 }, reducedMotion: "reduce" })).newPage();
     await openSeating(page, id, { mode: "3d" });

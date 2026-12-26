@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BookOpen, Gift, Hand, ListOrdered, Music2, Presentation, Puzzle, Sparkles, Star, type LucideIcon } from "lucide-react";
+import { BookOpen, Camera, Gift, Hand, ListOrdered, Music2, Presentation, Puzzle, Sparkles, Star, type LucideIcon } from "lucide-react";
 import { BEFORE_FINAL, dailiesFor, GIFTS, isDaily, seedOf, STAR_PARTS, type Deed } from "@/lib/game/rules";
 import { RUSH, TOGETHER, togetherNow, type Guest } from "@/lib/game/together";
 import { MANGER, STAR_VERSE } from "@/lib/game/scripture";
@@ -29,13 +29,13 @@ const secondsTo = (at: number) => Math.max(0, Math.ceil((at - performance.now())
 const SLIDES = 5;
 const LOST_NET = "Нет связи, поэтому не засчитано. Попробуйте ещё раз";
 
-const ICONS: Partial<Record<ThingId, LucideIcon>> = { piano: Music2, bible: BookOpen, verse: Puzzle, order: ListOrdered, slides: Presentation, lights: Sparkles, gifts: Gift, lost: Hand };
+const ICONS: Partial<Record<ThingId, LucideIcon>> = { piano: Music2, bible: BookOpen, verse: Puzzle, order: ListOrdered, slides: Presentation, lights: Sparkles, gifts: Gift, lost: Hand, photo: Camera };
 
 /**
  * Что происходит с вещами зала: кто-то взял часть звезды, открыл книгу, начал игру на время. Засчитывает всё сервер (use-game),
  * здесь только порядок действий. hall — предметы сцены, draw — нарисовать кадр, note — короткое сообщение человеку.
  */
-export function usePlay({ game, hall, draw, note, flag, clips }: { /** что человек снял камерой студии */ clips: readonly Clip[]; game: Game; hall: () => HallThings | undefined; draw: () => void; note: (text: string) => void; /** общая вещь на сервере прогулки; false — связи нет или человек в зале один */ flag: (key: number, value: number) => boolean }) {
+export function usePlay({ game, hall, draw, note, flag, clips, onPhoto }: { /** человек подошёл к фотозоне и нажал «Фото» */ onPhoto: () => void; /** что человек снял камерой студии */ clips: readonly Clip[]; game: Game; hall: () => HallThings | undefined; draw: () => void; note: (text: string) => void; /** общая вещь на сервере прогулки; false — связи нет или человек в зале один */ flag: (key: number, value: number) => boolean }) {
   const [open, setOpen] = useState<Window | null>(null);
   /** взято только что: сервер ещё не ответил */
   const [taken, setTaken] = useState<ReadonlySet<ThingId>>(new Set());
@@ -83,6 +83,7 @@ export function usePlay({ game, hall, draw, note, flag, clips }: { /** что ч
   const use = (id: ThingId) => {
     haptic("select");
     if (isPart(id) || id === "lost") return void take(id);
+    if (id === "photo") return onPhoto();
     if (id === "slides") {
       hall()?.nextSlide();
       draw();

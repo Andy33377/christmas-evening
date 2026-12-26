@@ -40,6 +40,7 @@ export const DEEDS = {
   verse: 40,
   race: 60,
   slides: 10,
+  photo: 40,
   manger: 20,
   mirror: 15,
   dark: 15,
@@ -77,6 +78,7 @@ export const EXTRA: readonly Quest[] = [
   { id: "verse", title: "Соберите стих", hint: "Прозрачная кафедра в середине сцены", parts: ["verse"] },
   { id: "race", title: "Соберите бубенцы за минуту", hint: "Восемь бубенцов по всему залу. Начать можно отсюда", parts: ["race"] },
   { id: "slides", title: "Посмотрите слайды", hint: "Экран на стене слева от сцены", parts: ["slides"] },
+  { id: "photo", title: "Сфотографируйтесь на память", hint: "Бордовая фотозона в коридоре, напротив зеркала в ёлках. Снимок придёт вам в чат с ботом", parts: ["photo"] },
 ];
 /** Одному не сделать: засчитывается каждому, кто был рядом */
 export const TEAM: readonly Quest[] = [

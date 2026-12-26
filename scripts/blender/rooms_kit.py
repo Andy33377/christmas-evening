@@ -448,6 +448,79 @@ def toilet(r, k):
     lamp(r, (r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, 17, 0.11)
 
 
+def bowl():
+    """Унитаз с бачком, спиной к z=0."""
+    w = mat("ceramic", 0xf6f7f5)
+    bx(0.38, 0.36, 0.17, 0, 0.6, 0.1, w, 0.03, cut=0)
+    disc_y(0, 0.785, 0.1, 0.02, 0.012, C.chrome, 10)
+    put(tube("DECOR", "bowl", [P(0, 0.0, 0.34), P(0, 0.16, 0.34), P(0, 0.3, 0.38), P(0, 0.4, 0.4)], lambda t: 0.12 + 0.075 * t * t, 18, w))
+    bx(0.2, 0.36, 0.2, 0, 0.18, 0.2, w, 0.03, cut=0)
+    put(tube("DECOR", "seat", [P(0, 0.4, 0.4), P(0, 0.43, 0.4)], 0.205, 20, C.plastic))
+    put(tube("DECOR", "hole", [P(0, 0.431, 0.42), P(0, 0.433, 0.42)], 0.125, 18, mat("bowl_in", 0xd3dcde)))
+    solid(0.42, 0.62, 0, 0.31)
+
+
+def cabin(r, k):
+    """Кабинка: унитаз, бумага, ёршик и ведёрко."""
+    s = getattr(r, k)
+    a, b = s.span
+    with s.on((a + b) / 2):
+        bowl()
+    with s.on(b - 0.16, 0.72):
+        disc(0, 0, 0.03, 0.055, 0.1, C.paper, 14)
+    with s.on(a + 0.15, 0, 0.16):
+        cyl(0, 0, 0, 0.13, 0.05, C.white, 0.055, 12)
+        cyl(0, 0, 0.13, 0.42, 0.008, C.chrome, sides=6)
+    with s.on(b - 0.14, 0, 0.17):
+        cyl(0, 0, 0, 0.26, 0.085, C.white, 0.1, 14)
+    lamp(r, (r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, 15, 0.11)
+
+
+def vanity(w=0.56):
+    """Раковина на бежевом шкафчике: ящик с прорезью, две дверцы, ножки, смеситель и мыло. Спиной к z=0."""
+    cer, wood_, slot = mat("ceramic", 0xf6f7f5), mat("vanity", 0xe6d8bd), mat("vanity_slot", 0x8f8674)
+    bx(w - 0.04, 0.58, 0.38, 0, 0.42, 0.2, wood_, 0.006, cut=0)  # без лишних точек: под прорезью они запеклись бы чёрными
+    bx(w - 0.05, 0.004, 0.004, 0, 0.5, 0.392, slot, cut=0)
+    bx(0.004, 0.36, 0.004, 0, 0.315, 0.392, slot, cut=0)
+    bx(w * 0.42, 0.028, 0.004, 0.04, 0.535, 0.392, slot, cut=0)
+    for x in (-w / 2 + 0.06, w / 2 - 0.06):
+        for z in (0.06, 0.34):
+            cyl(x, z, 0, 0.13, 0.015, C.steel, sides=8)
+    # чаша с выпуклым передним краем: сверху овал, внутри углубление
+    n = 20
+    edge = [(-w / 2, 0.005)] + [(-w / 2 + w * i / n, 0.36 + 0.11 * math.sin(math.pi * i / n) ** 0.7) for i in range(n + 1)] + [(w / 2, 0.005)]
+    m = len(edge)
+    ring = lambda k, y: [P(x * k, y, 0.005 + (z - 0.005) * k) for x, z in edge]
+    v = ring(0.86, 0.711) + ring(0.9, 0.73) + ring(1, 0.83)
+    hole = [(0.72 * (x if abs(x) > 1e-6 else 0), 0.1 + (z - 0.005) * 0.68) for x, z in edge]
+    v += [P(x, 0.832, z) for x, z in hole] + [P(x * 0.6, 0.745, 0.13 + (z - 0.1) * 0.55) for x, z in hole]
+    f = [(i + k * m, (i + 1) % m + k * m, (i + 1) % m + (k + 1) * m, i + (k + 1) * m) for k in range(4) for i in range(m)] + [tuple(range(4 * m, 5 * m)), tuple(reversed(range(m)))]
+    put(recalc(add("DECOR", "basin", v, f, cer)))
+    disc_y(0, 0.7455, 0.24, 0.018, 0.004, C.steel, 12)
+    cyl(0, 0.055, 0.83, 0.9, 0.022, C.chrome, 0.02, 12)
+    pipe([(0, 0.885, 0.06), (0, 0.91, 0.1), (0, 0.9, 0.17)], 0.013, C.chrome, 7)
+    pipe([(0, 0.9, 0.055), (0.0, 0.95, 0.035)], 0.009, C.chrome, 6)
+    for x, c_ in ((-w * 0.33, 0xd98f7c), (w * 0.33, 0xd98a2e)):
+        cyl(x, 0.06, 0.832, 0.93, 0.026, mat(f"soap_{c_:x}", c_), 0.022, 12)
+        cyl(x, 0.06, 0.93, 0.97, 0.006, C.white, sides=6)
+        bx(0.018, 0.012, 0.045, x, 0.973, 0.072, C.white, 0.003, cut=0)
+    solid(w, 0.46, 0, 0.23)
+
+
+def urinal():
+    """Писсуар: овальная чаша, над ней кран с трубкой. Спиной к z=0."""
+    w = mat("ceramic", 0xf6f7f5)
+    n = 26
+    rim = [(0.17 * math.sin(a) * (1 - 0.22 * math.cos(a)), 0.9 + 0.31 * math.cos(a)) for a in (2 * math.pi * i / n for i in range(n))]
+    lay_ = [(1.0, 0.01), (1.02, 0.12), (1.0, 0.24), (0.82, 0.25), (0.74, 0.2), (0.5, 0.08)]
+    v = [P(x * k, 0.9 + (y - 0.9) * k, z + (0.07 if y < 0.8 else 0) * min(1, z * 6) * (0.8 - y) / 0.21) for k, z in lay_ for x, y in rim]
+    f = [(i + q * n, (i + 1) % n + q * n, (i + 1) % n + (q + 1) * n, i + (q + 1) * n) for q in range(len(lay_) - 1) for i in range(n)] + [tuple(range((len(lay_) - 1) * n, len(lay_) * n))]
+    put(recalc(add("DECOR", "urinal", v, f, w)))
+    pipe([(0, 1.2, 0.05), (0, 1.36, 0.05), (0, 1.36, 0.01)], 0.011, C.chrome, 7)
+    disc(0, 1.38, 0.02, 0.03, 0.07, C.chrome, 14)
+    solid(0.4, 0.36, 0, 0.18)
+
+
 def mirror(w, h, x, y):
     """Зеркало в тонкой раме, спиной к z=0. Отражение рисует приложение: снимок комнаты вокруг человека."""
     bx(w + 0.04, h + 0.04, 0.014, x, y, 0.009, C.steel, 0.004, cut=0)
