@@ -39,6 +39,8 @@ const banners: Banner[] = [
   { name: "../../public/broadcast-seats", w: 1280, h: 720, image: data("assets/venue/venue-preview.webp"), pos: "60% 50%", title: "Выберите место", text: "Рассадка скоро откроется,\nзал уже можно осмотреть", size: 76, veil: left },
   // подарки рисует scripts/brand/gifts.py
   { name: "../../public/broadcast-gifts", w: 1280, h: 720, image: data("assets/brand/gifts-render.jpg"), title: "Подпишите\nподарки", text: "Напишите имя того,\nкому дарите", size: 66, veil: `linear-gradient(90deg,${C.bg} 0,${C.bg}d9 24%,${C.bg}00 47%)` },
+  // комната — рендер studio.py, Эдик — портрет из public/heroes
+  { name: "../../public/broadcast-quest", w: 1280, h: 720, image: data("assets/brand/studio-render.webp"), title: "Новый квест\nс Эдиком", text: "Студия открыта:\nдо 195 баллов", size: 76, veil: left },
   { name: "banner-friend-1280x720", w: 1280, h: 720, image: hall, pos: "0% 35%", title: "Тайный друг", text: "Откройте подарок и узнайте,\nкому вы готовите сюрприз", size: 76, veil: left, sticker: "gift" },
   { name: "cover-1920x1080", w: 1920, h: 1080, image: facade, pos: "50% 60%", title: "Рождественский вечер", text: "26 декабря 2026, 17:00\nЦерковь «Спасение», Бендеры", size: 104, veil: down },
 ];
