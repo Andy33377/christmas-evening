@@ -54,7 +54,7 @@ export const DEEDS = {
   // в саду за церковью
   gtree: 40, gfire: 35, gcocoa: 40, grink: 35, gslide: 30, gmaze: 50,
   // в церкви
-  register: 10, tolya: 50, thanks: 20, candles: 30, songs: 30, toys: 25, jar: 40, coat: 20, mics: 20, teak: 30, pie: 30,
+  register: 10, tolya: 50, thanks: 20, candles: 30, songs: 30, toys: 25, jar: 40, coat: 20, mics: 20, teak: 30, pie: 30, attic: 45, tinsel: 40,
   // в студии Эдика
   report: 60, montage: 50, script: 50, chroma: 35,
   salamj: 15, cams: 15, knees: 15, lift: 10, tour: 60, meet: 30,

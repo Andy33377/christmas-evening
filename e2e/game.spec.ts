@@ -413,13 +413,13 @@ test("персонажа играет живой человек: выдать в
   await guest.context().close();
 });
 
-test("сад за церковью: дрова в костёр", async ({ page }) => {
+test("Рождественский сад: дрова в костёр", async ({ page }) => {
   test.setTimeout(170_000);
-  await enterStudio(page, -24, 54.4, 2.1, -0.27, "rooms_yard"); // двор приходит после сада
+  await enterStudio(page, -25.7, 48.2, -1.28, -0.27, "rooms_yard"); // двор приходит после сада
   await page.getByRole("button", { name: /^Задания/ }).click();
   await page.getByRole("dialog", { name: "Задания и рейтинг" }).getByRole("button", { name: "Начать: Поддержите костёр" }).click();
   await page.getByRole("button", { name: "Взять дрова" }).click({ timeout: 60_000 });
-  await holdUntil(page, ["KeyS"], page.getByRole("button", { name: "Подбросить" }));
+  await holdUntil(page, ["KeyW"], page.getByRole("button", { name: "Подбросить" }));
   await page.getByRole("button", { name: "Подбросить" }).click();
   await awarded("gfire");
 });

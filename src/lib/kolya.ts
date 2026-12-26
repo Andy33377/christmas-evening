@@ -1,5 +1,5 @@
 import { BROOM, astray, DOORS, doorOpen, floorAt, free, isOpen, LOOSE, partAt, pinned, putChair, setDoor, WALK, type Loose, type Spot } from "./walk";
-import { outdoors, PLACES } from "./rooms";
+import { PLACES } from "./rooms";
 
 /**
  * Жители церкви. Дядя Коля ходит с метлой, подметает, поднимает и расставляет сдвинутые стулья. Брат Анатолий в кожаной куртке
@@ -222,11 +222,11 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
   };
   const sweepJob = (): Job | null => {
     const mine = partAt(me.at, me.feet);
-    const rooms = PLACES.filter((r) => isOpen(r.part) && (who.outside || !outdoors(r.part)) && !/Лестница/.test(r.name));
+    const rooms = PLACES.filter((r) => isOpen(r.part) && (who.outside || r.part !== "yard") && !["back", "attic", "garden"].includes(r.part) && !/Лестница/.test(r.name));
     for (let i = 0; i < 30; i++) {
       // чаще остаётся там же, но понемногу обходит всю церковь
       const stay = random() < 0.55;
-      const yard = who.outside && random() < 0.4 ? rooms.filter((r) => outdoors(r.part)) : [];
+      const yard = who.outside && random() < 0.4 ? rooms.filter((r) => r.part === "yard") : [];
       const room = stay || !rooms.length ? null : pick(yard.length ? yard : rooms);
       const p = room ? { x: room.x0 + random() * (room.x1 - room.x0), z: room.z0 + random() * (room.z1 - room.z0) } : { x: me.at.x + (random() - 0.5) * 9, z: me.at.z + (random() - 0.5) * 9 };
       const feet = room ? floorAt(p, room.y + 0.05) : floorAt(p, me.feet);

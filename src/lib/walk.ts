@@ -111,7 +111,7 @@ export function inSight(eye: Spot & { y: number }, l: Link): boolean {
   const key = `${x},${y},${z},${l.x},${l.z}`;
   let yes = sights.get(key);
   if (yes === undefined) {
-    const across = Math.abs(l.z - 7.65) < 0.3 || Math.abs(l.z + 7.65) < 0.01 || l.parts.includes("cellar"); // проём в стене вдоль x
+    const across = Math.abs(l.z - 7.65) < 0.3 || Math.abs(l.z + 7.65) < 0.01 || l.parts.includes("cellar") || l.parts.includes("attic"); // проём в стене вдоль x
     yes = [-0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6].some((k) => {
       const to = { x: l.x + (across ? k : 0), z: l.z + (across ? 0 : k) };
       const n = Math.ceil(Math.hypot(to.x - x, to.z - z) / 0.1);
@@ -180,7 +180,7 @@ export const parkCars = (cars: readonly Car[]) => void (parked = cars.map(carBlo
 /** Открытые ворота машине не мешают: узкий проём и без них непросто пройти */
 const shutLeaves = () => leaves.filter((_, i) => !DOORS[i].open);
 /** Дальше каменной стены, в саду, машины не ездят */
-const GATEWAY = 37;
+const GATEWAY = 31.5;
 /** Может ли машина оказаться здесь: не на сугробе, не в воротах, не в другой машине и не на человеке. Из тесноты выехать можно */
 export function carFits(now: Car, next: Car, cars: readonly Car[], people: readonly Spot[]): boolean {
   const [a, b] = [carBlock(now), carBlock(next)];
@@ -414,7 +414,7 @@ export function ceilingAt(at: Spot, feet = 0): number {
 export function floorAt(at: Spot, feet = 0): number {
   const { x, z } = at;
   const reach = feet + 0.5;
-  if (feet > -0.55 && inBox(ZONES[0], at)) {
+  if (feet > -0.55 && feet < 3 && inBox(ZONES[0], at)) {
     const dx = Math.abs(x - stage.x);
     if (dx <= stage.hw && z <= front) return VENUE.stageHeight;
     return dx <= 2.8 && z <= front + 0.34 ? VENUE.stageHeight / 2 : 0;

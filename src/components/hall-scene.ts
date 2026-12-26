@@ -442,7 +442,9 @@ export type HallScene = {
 };
 
 /** Каменная стена между участком церкви и садом */
-const WALL_Z = 38;
+const WALL_Z = 32.2;
+/** Рождественский сад целиком: есть ли он в кадре */
+const BEHIND = new THREE.Sphere(new THREE.Vector3(0, 3, 48), 34);
 
 export function createHallScene(): HallScene {
   const scene = new THREE.Scene();
@@ -621,7 +623,7 @@ export function createHallScene(): HallScene {
   /** где была камера, когда она была в какой-нибудь комнате: в толще стены комнаты нет */
   const places = new Map<object, Part>();
   const placeOf = (who: object, p: { x: number; y: number; z: number }) => {
-    const now = Math.abs(p.x) < W / 2 + 0.1 && Math.abs(p.z) < D / 2 + 0.1 && p.y > -0.3 ? "hall" : PLACES.find((r) => p.x > r.x0 - 0.2 && p.x < r.x1 + 0.2 && p.z > r.z0 - 0.2 && p.z < r.z1 + 0.2 && p.y > r.y - 0.2 && p.y < r.y + r.h + 0.1)?.part;
+    const now = Math.abs(p.x) < W / 2 + 0.1 && Math.abs(p.z) < D / 2 + 0.1 && p.y > -0.3 && p.y < 3.5 ? "hall" : PLACES.find((r) => p.x > r.x0 - 0.2 && p.x < r.x1 + 0.2 && p.z > r.z0 - 0.2 && p.z < r.z1 + 0.2 && p.y > r.y - 0.2 && p.y < r.y + r.h + 0.1)?.part;
     if (now) places.set(who, now);
     return places.get(who) ?? "hall";
   };
@@ -637,15 +639,6 @@ export function createHallScene(): HallScene {
         open.add(q.part);
         if (q.far > 1) continue;
         for (const l of LINKS) {
-          if (l.far) {
-            // двор и участок за церковью: важно только, куда смотрит камера и далеко ли до них
-            if (l.parts[0] !== q.part || open.has(l.parts[1]) || q.far) continue;
-            if (q.eye.y > 3.4 && q.eye.z < 16.7 && q.eye.z > 8 && Math.abs(q.eye.x) < 7.5) continue; // с чердака двора не видно: дверь смотрит в сад
-            portal.center.set(l.x, l.y, l.z);
-            portal.radius = l.r;
-            if (portal.center.distanceTo(q.eye as THREE.Vector3) < l.far && frustum.intersectsSphere(portal)) queue.push({ part: l.parts[1], eye: q.eye, far: 1 });
-            continue;
-          }
           const next = l.parts[0] === q.part ? l.parts[1] : l.parts[1] === q.part ? l.parts[0] : null;
           if (!next || open.has(next) || (!q.far && !inSight(q.eye, l)) || (l.door && !doorOpen(l.door) && !swinging)) continue;
           portal.center.set(l.x, l.y, l.z);
@@ -655,10 +648,13 @@ export function createHallScene(): HallScene {
         }
       }
     }
+    // двор и сад со стоянкой — одна улица: порознь за углом была бы пустота
+    if (parts.has("back") && (open.has("yard") || open.has("back"))) open.add("yard").add("back");
+    // сад за каменной стеной: ёлка и огни видны поверх неё, а из сада видна церковь. Мелочей другой стороны не видно, их не рисуем
+    if (parts.has("garden") && (open.has("yard") || open.has("back")) && camera.position.z > -17 && frustum.intersectsSphere(BEHIND)) open.add("garden");
+    if (open.has("garden")) open.add("yard").add("back");
     nave.visible = open.has("hall");
     for (const [part, { root }] of parts) root.visible = open.has(part);
-    if (street) street.group.visible = open.has("yard") || open.has("back") || open.has("garden");
-    // за каменной стеной мелочей другой стороны не видно, а треугольников в них больше всего
     for (const o of hidden.church) o.visible = camera.position.z < WALL_Z;
     for (const o of hidden.garden) o.visible = camera.position.z >= WALL_Z - 6 || camera.position.y > 2.4;
     for (const j of joints) {
@@ -724,7 +720,7 @@ export function createHallScene(): HallScene {
       sortAll();
       drawAll(null);
       nave.add(haze.group);
-      if (m.square) nave.add((glazing = createGlazing(m.square)).group);
+      if (m.views.west) nave.add((glazing = createGlazing(m.views.west, m.views.east)).group);
     },
     useCorridor(c) {
       corridor = c;
@@ -751,13 +747,11 @@ export function createHallScene(): HallScene {
     },
     usePart({ part, root, fit, screen: pc, cars }) {
       root.visible = false;
-      if (part === "yard") {
-        street = createYardLife(cars);
-        street.group.visible = false;
-        scene.add(street.group);
-      }
       const small = (re: RegExp) => root.children.filter((o) => re.test(o.name));
-      if (part === "yard") hidden.church.push(...small(/^(DECOR|SNOW_lumps|DETAILS|WOOD)_far_yard/));
+      if (part === "yard") {
+        hidden.church.push(...small(/^(DECOR|SNOW_lumps|DETAILS|WOOD)_far_yard/));
+        root.add((street = createYardLife(cars)).group);
+      }
       if (part === "back") hidden.church.push(...small(/^(DETAILS|WOOD|(DECOR|SNOW_lumps|WOOD)_far)_back/));
       if (part === "garden") hidden.garden.push(...small(/^((DECOR|SNOW_lumps|WOOD|DETAILS)_far|DETAILS|WOOD)_garden/));
       parts.set(part, { root, fit });
@@ -779,7 +773,7 @@ export function createHallScene(): HallScene {
           if (corridor) corridor.mirror.visible = !!mirror;
         };
       }),
-    traffic: () => (street?.group.visible ? (street.cars()) : []),
+    traffic: () => (parts.get("yard")?.root.visible ? (street?.cars() ?? []) : []),
     hideAvatar() {
       shade.visible = false;
       if (avatar) avatar.root.visible = false;
@@ -787,7 +781,7 @@ export function createHallScene(): HallScene {
     stepRooms(ms, road = []) {
       let moving = roomLights.step(ms);
       if (moving) gloss.refresh();
-      if (street?.group.visible) street.step(ms, [afoot, ...road]);
+      if (parts.get("yard")?.root.visible) street?.step(ms, [afoot, ...road]);
       swinging = false;
       if (stepRocks(ms)) moving = true;
       for (const { fit } of parts.values()) if (fit.step(ms, shifted)) moving = swinging = true;

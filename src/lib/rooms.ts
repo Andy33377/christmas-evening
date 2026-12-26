@@ -1,4 +1,5 @@
 import annex from "./rooms/annex.json";
+import attic from "./rooms/attic.json";
 import back from "./rooms/back.json";
 import cellar from "./rooms/cellar.json";
 import classes from "./rooms/classes.json";
@@ -35,10 +36,11 @@ export type Plan = {
   hash: string;
 };
 
-/** Части церкви: каждая — свой файл модели. Зал загружен всегда, остальные приходят по очереди, пока человек гуляет */
-export const PLANS = { hall, corridor, ground, annex, entry, yard, back, cellar, classes, garden } as unknown as Record<Part, Plan>;
-export type Part = "hall" | "corridor" | "ground" | "annex" | "entry" | "yard" | "back" | "cellar" | "classes" | "garden";
-export const PARTS: Part[] = ["hall", "corridor", "ground", "annex", "entry", "yard", "cellar", "classes", "back", "garden"];
+/** Новые части дописываются в конец: по порядку считаются общие номера дверей, комнат и мест (online/world.ts).
+ * Части церкви: каждая — свой файл модели. Зал загружен всегда, остальные приходят по очереди, пока человек гуляет */
+export const PLANS = { hall, corridor, ground, annex, entry, yard, cellar, classes, back, attic, garden } as unknown as Record<Part, Plan>;
+export type Part = "hall" | "corridor" | "ground" | "annex" | "entry" | "yard" | "cellar" | "classes" | "back" | "attic" | "garden";
+export const PARTS: Part[] = ["hall", "corridor", "ground", "annex", "entry", "yard", "cellar", "classes", "back", "attic", "garden"];
 /** Под открытым небом */
 export const outdoors = (part: Part) => part === "yard" || part === "back" || part === "garden";
 
@@ -48,7 +50,7 @@ export const PLACES: Room[] = PARTS.flatMap((part) => PLANS[part].rooms.map((r) 
 export const LIGHTS: string[] = [...new Set(PLACES.map((r) => r.name))];
 
 /** Проёмы между частями: через них одна видна из другой. Середина, полуразмер и дверь, если она там есть */
-export type Link = { parts: [Part, Part]; x: number; y: number; z: number; r: number; door?: string; /** под открытым небом: видно поверх оград, стены между частями не считаем; far — дальше стольких метров вторую часть не рисуем */ far?: number };
+export type Link = { parts: [Part, Part]; x: number; y: number; z: number; r: number; door?: string };
 export const LINKS: Link[] = [
   { parts: ["hall", "corridor"], x: -4.65, y: 1.1, z: 7.65, r: 1.4, door: "corridor.hall" },
   { parts: ["hall", "ground"], x: 5, y: 1.1, z: 7.65, r: 1.3, door: "ground.hall" },
@@ -56,22 +58,13 @@ export const LINKS: Link[] = [
   { parts: ["corridor", "ground"], x: -3.1, y: 1.1, z: 8.5, r: 1.3, door: "ground.dining" },
   { parts: ["corridor", "entry"], x: -6.7, y: 1.1, z: 10.05, r: 1.4, door: "entry.corridor" },
   { parts: ["entry", "yard"], x: -8.8, y: 1.1, z: 10, r: 1.5, door: "entry.entry" },
-  // двор и участок за церковью видны друг из друга, а сама церковь снаружи нарисована в модели двора
-  { parts: ["yard", "back"], x: 0, y: 2, z: 27, r: 17, far: 44 },
-  { parts: ["yard", "back"], x: 21, y: 2, z: -5, r: 15, far: 40 },
-  { parts: ["back", "yard"], x: 0, y: 3, z: 4, r: 14, far: 60 },
-  { parts: ["back", "yard"], x: -14, y: 2, z: 8, r: 18, far: 60 },
-  { parts: ["back", "yard"], x: 15, y: 2, z: -24, r: 16, far: 60 },
-  // Рождественский сад за каменной стеной: поверх неё видны ёлка и крыша церкви
-  { parts: ["back", "garden"], x: 0, y: 3, z: 54, r: 26, far: 70 },
-  { parts: ["garden", "back"], x: 3, y: 2, z: 28, r: 24, far: 90 },
-  { parts: ["garden", "yard"], x: 0, y: 3, z: 6, r: 18, far: 90 },
   { parts: ["ground", "cellar"], x: 7, y: -1.6, z: 9.9, r: 2.4 },
   { parts: ["cellar", "classes"], x: 0.8, y: -1.7, z: 7.9, r: 1.3 },
+  { parts: ["attic", "back"], x: 0.95, y: 4.7, z: 16.75, r: 1.4, door: "attic.hatch" },
 ];
 
 /**
  * В каком порядке приходят модели. Часть открывается, когда готово всё, что из неё видно: сначала дальние комнаты, потом
  * ближние, иначе за дверью была бы пустота. Не загрузилась одна — закрыты и те, что за ней следуют в цепочке.
  */
-export const CHAINS: Exclude<Part, "hall" | "corridor">[][] = [["annex"], ["garden", "back", "yard", "entry"], ["classes", "cellar", "ground"]];
+export const CHAINS: Exclude<Part, "hall" | "corridor">[][] = [["annex"], ["garden", "attic", "back", "yard", "entry"], ["classes", "cellar", "ground"]];

@@ -2,10 +2,11 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { DOORS, knocks, LOOSE, type Loose } from "@/lib/walk";
 import { HALL } from "@/lib/hall-layout";
-import { LINKS, PLACES, PLANS, type Part } from "@/lib/rooms";
+import { LINKS, PLACES, outdoors, PLANS, type Part } from "@/lib/rooms";
 import { chairMatrix } from "./loose-chair";
 import { roomLit } from "./room-light";
-import { detail, flatten, load, loadTile, reliefBody, type Tiles } from "./venue-model";
+import { backWindows } from "./venue-windows";
+import { detail, flatten, load, loadTile, loadView, reliefBody, type Tiles } from "./venue-model";
 
 /**
  * Остальные помещения церкви (scripts/blender/rooms_*.py): столовая, братская, классы, молодёжный зал, двор с улицей.
@@ -74,17 +75,19 @@ diffuseColor.rgb *= 1. + n1 * .22 + n2 * .2 + n3 * .3;
 diffuseColor.rgb += vec3(.85, .92, 1.) * smoothstep(.3, .42, n1 + n2 * .6) * .22 * step(.35, diffuseColor.g);`;
 
 /** Фонари улицы и светильник над входом блестят на льду и мокрой плитке. n — наклон неровностей, wet — где мокро */
-const lampsOf = (at: { x: number; y: number; z: number }[]) => at.map((s) => `vec3(${f(s.x)}, ${f(s.y)}, ${f(s.z)})`);
-const SHINES = lampsOf([...PLANS.yard.spots.filter((s) => s.kind === "lamp"), { x: -9.4, y: 2.3, z: 10 }]);
+type Lamp = { x: number; y: number; z: number };
+const lampsOf = (part: Part): Lamp[] => PLANS[part].spots.filter((s) => s.kind === "lamp");
+const YARD: Lamp[] = [...lampsOf("yard"), { x: -9.4, y: 2.3, z: 10 }];
 /** В саду на каждой площадке блестят только свои фонари: вокруг ёлки и вокруг катка */
-const gardenLamps = (x: number, z: number, reach: number) => lampsOf(PLANS.garden.spots.filter((s) => s.kind === "lamp" && Math.hypot(s.x - x, s.z - z) < reach));
-const SQUARE_LAMPS = gardenLamps(-0.6, 53.3, 10);
-const RINK_LAMPS = gardenLamps(21.6, 50.6, 12);
-const glints = (n: string, wet: string, sharp: number, k: number, lamps = SHINES) => `
+const gardenLamps = (x: number, z: number, reach: number) => lampsOf("garden").filter((s) => Math.hypot(s.x - x, s.z - z) < reach);
+const SQUARE_LAMPS = gardenLamps(-0.6, 47.5, 10);
+const RINK_LAMPS = gardenLamps(21.6, 44.8, 12);
+const shines = (lamps: Lamp[]) => lamps.map((s) => `vec3(${f(s.x)}, ${f(s.y)}, ${f(s.z)})`);
+const glints = (n: string, wet: string, sharp: number, k: number, lamps = YARD) => `
 {
   vec3 gr = reflect(normalize(wp - cameraPosition), normalize(vec3(${n}.x, 1., ${n}.y)));
   float shine = 0.;
-${lamps.map((s) => `  { vec3 l = ${s} - wp; float d2 = dot(l, l); shine += pow(max(dot(gr, l * inversesqrt(d2)), 0.), ${f(sharp)}) / (1. + d2 * .006); }`).join("\n")}
+${shines(lamps).map((s) => `  { vec3 l = ${s} - wp; float d2 = dot(l, l); shine += pow(max(dot(gr, l * inversesqrt(d2)), 0.), ${f(sharp)}) / (1. + d2 * .006); }`).join("\n")}
   diffuseColor.rgb += vec3(1., .72, .42) * shine * ${f(k)} * ${wet};
 }`;
 const ROAD_Z = -25.975;
@@ -110,8 +113,12 @@ diffuseColor.rgb += vec3(.85, .92, 1.) * smoothstep(.3, .42, a4 + a2 * .6) * .16
 const PAVE = `
 float b1 = texture2D(tile, wp.xz / 3.7).b - .5, b2 = texture2D(tile, wp.zx / .61).b - .5, b3 = texture2D(tile, wp.xz / .17).b - .5;
 diffuseColor.rgb *= .94 + b3 * .5 + b2 * .25;`;
-const paved = (lamps = SHINES) => `${PAVE}
+/** Плитка «катушка»: волнистые края, кое-где красные камни */
+const paved = (lamps: Lamp[]) => `${PAVE}
+diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.3, .55, .15))), diffuseColor.rgb, .62); // плитка выгорела, красная полоса тоже
+flatUv += vec2(.017 * sin(flatUv.y * 36.96), .013 * sin(flatUv.x * 29.92));
 ${tiled(0.21, 0.17, 0.011, 0.42, { shift: 0.5, tone: 0.3, gloss: 0 })}
+diffuseColor.rgb *= mix(vec3(1.), vec3(1.02, .82, .77), step(.3, shade) * body * near * smoothstep(-.12, .1, b1));
 float lies = smoothstep(-.02, .3, b1 * 1.5 + b2 * .45 + b3 * .1 - .02) * .85;
 lies = max(lies, (1. - body) * near * .8 * smoothstep(-.3, .05, b1 + b2 * .5));
 ${glints("(vec2(b2, b3) * .2)", "(1. - lies) * body", 46, 0.34, lamps)}
@@ -126,6 +133,16 @@ diffuseColor.rgb += vec3(.5, .58, .66) * (smoothstep(.16, .3, a3) + smoothstep(.
 float dust = smoothstep(.1, .4, a1 + a2 * .5);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .7, .8), dust * .5);
 ${glints("(vec2(a2, a3) * .05)", "(1. - dust * .8)", 260, .7, RINK_LAMPS)}`;
+/** Профнастил: гофра вдоль ската, на солнечной грани светлее; издали растворяется, чтобы не рябила */
+const TIN = `
+float tu = (wn.x > wn.z ? wp.z : wp.x) / .17, far = 1. - smoothstep(.18, .5, fwidth(tu));
+float rib = sin(tu * 6.2832), lee = cos(tu * 6.2832);
+diffuseColor.rgb *= 1. + far * (.24 * lee + .12 * smoothstep(.5, .95, rib) - .2 * smoothstep(.75, 1., -rib)) + (texture2D(tile, wp.xz / 1.3 + wp.y).b - .5) * .3;`;
+/** Котелец: крупные блоки известняка, шершавые, со светлыми швами */
+const STONE = `
+float s1 = texture2D(tile, flatUv / .5).b - .5, s2 = texture2D(tile, flatUv / .13).b - .5, s3 = texture2D(tile, flatUv / 2.9).b - .5;
+diffuseColor.rgb *= 1. + s1 * .3 + s2 * .3 + s3 * .3;
+${tiled(0.49, 0.195, 0.014, 0.66, { shift: 0.5, tone: 0.26, gloss: 0 })}`;
 
 /** Снег на хвое: лежит шапками на верхней стороне лап, у концов веток его меньше. Снизу ветка тёмная */
 const FROST = `
@@ -150,8 +167,10 @@ function finish(m: THREE.MeshBasicMaterial, name: string, t: Tiles, x: Extra): b
   else if (kind === "MARBLE") detail(m, "r-marble", x.marble, veins(2.4, 1.6) + tiled(0.6, 0.6, 0.003, 0.6, { tone: 0.04, gloss: 0.4 }));
   else if (kind === "VEINED") detail(m, "r-veined", x.marble, veins(1.6, 2.6) + tiled(0.6, 0.6, 0.004, 0.6, { tone: 0.05, gloss: 0.3 }));
   else if (kind === "PAVE" && name.includes("garden")) detail(m, "r-square", t.weave, paved(SQUARE_LAMPS));
-  else if (kind === "PAVE") detail(m, "r-pave", t.weave, paved());
   else if (kind === "ICE") detail(m, "r-ice", t.weave, ICE);
+  else if (kind === "PAVE") detail(m, name.includes("back") ? "r-pave-back" : "r-pave", t.weave, paved(name.includes("back") ? lampsOf("back") : YARD));
+  else if (kind === "TIN") detail(m, "r-tin", t.weave, TIN);
+  else if (kind === "STONE") detail(m, "r-stone", t.weave, STONE);
   else if (kind === "ROAD") detail(m, "r-road", t.weave, ROAD);
   else if (kind === "TROD") detail(m, "r-trod", t.weave, TROD);
   else if (kind === "BRICK") detail(m, "r-brick", x.brick, reliefBody([1.8, 1.8], 1.1, 0.75, 0.06));
@@ -237,7 +256,7 @@ export type Fittings = {
 /** За сколько миллисекунд дверь распахивается */
 const SWING = 620;
 /** Калитки и дверца пульта: вокруг них нет косяков */
-const OPEN_AIR = /^(yard\.(gate|wicket|lot)|hall\.booth)$/;
+const OPEN_AIR = /^(yard\.(gate|wicket)|back\.gate|hall\.booth)$/;
 /**
  * Притвор: планки за створкой закрывают щели у косяков. Иначе в закрытую дверь видно соседнюю комнату.
  * Оси — как у закрытой створки: x от петли, z — куда она не открывается.
@@ -418,8 +437,41 @@ export function createFittings(part: Part, root: THREE.Object3D, tiles: Tiles, l
 }
 
 /** null — модель построена по другому плану: ходить по ней нельзя */
+/** Двор и стоянка велики, а смотрят всегда в одну сторону: крупные сетки режутся на клетки, и то, что за спиной, не рисуется. Вершины у клеток общие */
+export function dice(mesh: THREE.Mesh, cell = 15, least = 5000): THREE.Mesh[] {
+  const { geometry: g, matrixWorld } = mesh;
+  if (!g.index || g.index.count < least * 3) return [mesh];
+  const at = g.getAttribute("position");
+  const p = new THREE.Vector3();
+  const cells = new Map<string, { index: number[]; box: THREE.Box3 }>();
+  for (let i = 0; i < g.index.count; i += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => g.index!.getX(i + k));
+    p.fromBufferAttribute(at, a).applyMatrix4(matrixWorld);
+    const key = `${Math.floor(p.x / cell)},${Math.floor(p.z / cell)}`;
+    const to = cells.get(key) ?? cells.set(key, { index: [], box: new THREE.Box3() }).get(key)!;
+    to.index.push(a, b, c);
+    for (const v of [a, b, c]) to.box.expandByPoint(p.fromBufferAttribute(at, v));
+  }
+  const parts = [...cells.values()].map(({ index, box }) => {
+    const piece = new THREE.BufferGeometry();
+    for (const [name, attribute] of Object.entries(g.attributes)) piece.setAttribute(name, attribute);
+    piece.setIndex(new THREE.BufferAttribute(at.count > 65535 ? new Uint32Array(index) : new Uint16Array(index), 1));
+    piece.boundingBox = box;
+    piece.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    const m = new THREE.Mesh(piece, mesh.material);
+    m.name = mesh.name;
+    m.renderOrder = mesh.renderOrder;
+    mesh.updateMatrix();
+    m.applyMatrix4(mesh.matrix);
+    return m;
+  });
+  mesh.parent?.add(...parts);
+  mesh.removeFromParent();
+  return parts;
+}
+
 export async function loadPart(part: Exclude<Part, "hall" | "corridor">, tiles: Tiles): Promise<PartModel | null> {
-  const [root, x] = await Promise.all([load(`rooms_${part}`), loadExtra()]);
+  const [root, x, behind] = await Promise.all([load(`rooms_${part}`), loadExtra(), part === "ground" ? loadView("south") : null]);
   root.updateMatrixWorld(true);
   let hash = "";
   root.traverse((o) => void (hash ||= o.userData.plan ?? ""));
@@ -435,9 +487,15 @@ export async function loadPart(part: Exclude<Part, "hall" | "corridor">, tiles: 
     return [mesh];
   });
   for (const m of flatten(root, tiles, (m, name) => finish(m as THREE.MeshBasicMaterial, name, tiles, x) || !/FOLIAGE/.test(name))) roomLit(m, part);
+  if (outdoors(part)) {
+    const big: THREE.Mesh[] = [];
+    root.traverse((o) => void (o instanceof THREE.Mesh && !/^(DOOR|CAR)/.test(o.name) && big.push(o)));
+    for (const m of big) dice(m);
+  }
   for (const o of [...root.children]) if (o.name.startsWith("PANES")) o.traverse((c) => c instanceof THREE.Mesh && (c.material = pane()));
   // после flatten: материалы створок и стульев свои, общий разбор их не трогает
   const fit = createFittings(part, root, tiles, (m) => roomLit(m, part));
+  if (behind) root.add(backWindows(behind));
   return { part, root, fit, screen: screen ?? null, cars };
 }
 
