@@ -340,7 +340,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
           controls.target.y = 0;
         }
       }
-      const inside = camera.position.y < VENUE.wallHeight - 0.05;
+      const inside = !!walker || camera.position.y < VENUE.wallHeight - 0.05; // на чердаке и лестнице человек выше потолка зала
       hall.setInside(inside);
       const alive = hall.tick(reduced ? 0 : (now / 1000) % 3600) && inside && !reduced;
       if (glide(step)) more = true;
@@ -625,7 +625,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
         seenParts.add(part);
         if ((["ground", "annex", "cellar", "classes", "yard"] as const).every((x) => seenParts.has(x))) tried("tour");
       }
-      if (w.chair?.k === 1 && w.chair.seat.id.startsWith("seat:") && part === "yard") tried("bench");
+      if (w.chair?.k === 1 && w.chair.seat.id.startsWith("seat:") && (part === "yard" || part === "back")) tried("bench");
       if (w.pray.kneel === 1) tried("knees");
       if (part === "yard" && w.at.z < -16 && heading.dot(STAR) > 0.93) tried("sky");
     };

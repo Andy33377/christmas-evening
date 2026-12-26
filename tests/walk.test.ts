@@ -269,7 +269,7 @@ describe("прогулка по залу", { timeout: 40_000 }, () => {
     const names = new Set(PLACES.map((r) => r.name));
     const lit = new Set([...found.values()].flatMap((s) => s.rooms));
     for (const name of lit) expect(names.has(name), name).toBe(true);
-    for (const name of names) if (!/Лестница|Двор|Улица/.test(name)) expect(lit.has(name), `свет: ${name}`).toBe(true);
+    for (const name of names) if (!/Лестница|Двор|Улица|Стоянка/i.test(name)) expect(lit.has(name), `свет: ${name}`).toBe(true);
   });
 
   it("стул можно толкнуть, но не сквозь стену и не вместе с сидящим", () => {

@@ -9,7 +9,7 @@
 - `npm run build && npm run test:e2e -- --trace off` — Playwright, база `christmas_e2e`. Собирать с `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME=TestBot`: имя бота вшивается при сборке.
 - `npm run venue:build` — 3D-модель. Нужен Python с пакетом `bpy` (`BLENDER_PYTHON=/путь/python`). Быстрая проверка: `build_venue.py --quick`.
 - `npm run corridor:build` — коридор (`build_corridor.py`, те же требования, `--quick` тоже есть). Общий код обоих скриптов — `kit.py`.
-- `npm run rooms:build -- ground cellar` — остальные помещения: `entry`, `annex`, `ground`, `cellar`, `classes`, `yard`; без имён собираются все (`rooms.sh`, те же требования, `--quick`, `--check`; `BAKE_CACHE=/папка` — продолжить прерванный расчёт света). Общий код — `rooms_kit.py`, улица — `street_kit.py`.
+- `npm run rooms:build -- ground cellar` — остальные помещения: `entry`, `annex`, `ground`, `cellar`, `classes`, `yard`, `back`; без имён собираются все (`rooms.sh`, те же требования, `--quick`, `--check`; `BAKE_RAYS=48` — быстрее и чуть шумнее; `BAKE_CACHE=/папка` — продолжить прерванный расчёт света). Общий код — `rooms_kit.py`, улица — `street_kit.py`.
 - `npm run rooms:art` — плакаты и картины для стен (Python с Pillow). Без имён и лиц с фотографий.
 - `npm run venue:textures` — материалы: фотосканы Poly Haven (CC0) и то, чего там нет (Python с numpy и Pillow, сеть). Результат в Git, скачанное в `.cache`.
 - `npm run people:build` — персонаж и гости за столами. Нужны `bpy`, Pillow и данные MakeHuman (`MAKEHUMAN_ASSETS`, как скачать — в начале `build_people.py`).

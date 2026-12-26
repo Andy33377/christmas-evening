@@ -633,6 +633,14 @@ export function createHallScene(): HallScene {
         open.add(q.part);
         if (q.far > 1) continue;
         for (const l of LINKS) {
+          if (l.far) {
+            // двор и участок за церковью: важно только, куда смотрит камера и далеко ли до них
+            if (l.parts[0] !== q.part || open.has(l.parts[1]) || q.far) continue;
+            portal.center.set(l.x, l.y, l.z);
+            portal.radius = l.r;
+            if (portal.center.distanceTo(q.eye as THREE.Vector3) < l.far && frustum.intersectsSphere(portal)) queue.push({ part: l.parts[1], eye: q.eye, far: 1 });
+            continue;
+          }
           const next = l.parts[0] === q.part ? l.parts[1] : l.parts[1] === q.part ? l.parts[0] : null;
           if (!next || open.has(next) || (!q.far && !inSight(q.eye, l)) || (l.door && !doorOpen(l.door) && !swinging)) continue;
           portal.center.set(l.x, l.y, l.z);
@@ -644,6 +652,7 @@ export function createHallScene(): HallScene {
     }
     nave.visible = open.has("hall");
     for (const [part, { root }] of parts) root.visible = open.has(part);
+    if (street) street.group.visible = open.has("yard") || open.has("back");
     for (const j of joints) {
       j.o.visible = isInside && j.parts.some((p) => open.has(p)); // снаружи проёмы закрыты глухими дверями
       if (j.tunnel) j.tunnel.visible = !open.has(j.own);
@@ -734,7 +743,11 @@ export function createHallScene(): HallScene {
     },
     usePart({ part, root, fit, screen: pc, cars }) {
       root.visible = false;
-      if (part === "yard") root.add((street = createYardLife(cars)).group);
+      if (part === "yard") {
+        street = createYardLife(cars);
+        street.group.visible = false;
+        scene.add(street.group);
+      }
       parts.set(part, { root, fit });
       join(part, fit);
       screen = pc ?? screen;
@@ -754,7 +767,7 @@ export function createHallScene(): HallScene {
           if (corridor) corridor.mirror.visible = !!mirror;
         };
       }),
-    traffic: () => (parts.get("yard")?.root.visible ? (street?.cars() ?? []) : []),
+    traffic: () => (street?.group.visible ? (street.cars()) : []),
     hideAvatar() {
       shade.visible = false;
       if (avatar) avatar.root.visible = false;
@@ -762,7 +775,7 @@ export function createHallScene(): HallScene {
     stepRooms(ms, road = []) {
       let moving = roomLights.step(ms);
       if (moving) gloss.refresh();
-      if (parts.get("yard")?.root.visible) street?.step(ms, [afoot, ...road]);
+      if (street?.group.visible) street.step(ms, [afoot, ...road]);
       swinging = false;
       if (stepRocks(ms)) moving = true;
       for (const { fit } of parts.values()) if (fit.step(ms, shifted)) moving = swinging = true;

@@ -14,7 +14,10 @@ export const PARTY = 901;
 export const MUSIC = 902;
 
 export type Flag = { key: number; read(): number; write(value: number): void; /** дверь: где она, чтобы слышать её скрип */ door?: (typeof DOORS)[number] };
-const doors = [...new Map(DOORS.map((d) => [d.key, d])).values()];
+const all = [...new Map(DOORS.map((d) => [d.key, d])).values()];
+/** Номера у телефонов с прошлой версией сайта должны остаться прежними, поэтому новые двери встают в конец */
+const late = (d: (typeof all)[number]) => d.key === "yard.lot" || d.part === "back";
+const doors = [...all.filter((d) => !late(d)), ...all.filter(late)];
 export const doorFlags: Flag[] = doors.map((door, key) => ({
   key,
   door,

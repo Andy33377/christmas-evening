@@ -142,7 +142,7 @@ function finish(m: THREE.MeshBasicMaterial, name: string, t: Tiles, x: Extra): b
   else if (kind === "BOARDS") detail(m, "r-boards", t.grain, planks(0.12, 3.2, 1.9));
   else if (kind === "PINE") detail(m, "r-pine", t.grain, PINE);
   else if (kind === "CARPET") detail(m, "r-carpet", t.weave, "diffuseColor.rgb *= 1. + (texture2D(tile, flatUv / .7).b - .5) * .9;");
-  else if (kind === "FOLIAGE" && name.includes("yard")) {
+  else if (kind === "FOLIAGE" && /yard|back/.test(name)) {
     m.map = t.sprig;
     m.alphaTest = 0.4;
     detail(m, "r-frost", t.weave, FROST);
@@ -220,7 +220,7 @@ export type Fittings = {
 /** За сколько миллисекунд дверь распахивается */
 const SWING = 620;
 /** Калитки и дверца пульта: вокруг них нет косяков */
-const OPEN_AIR = /^(yard\.(gate|wicket)|hall\.booth)$/;
+const OPEN_AIR = /^(yard\.(gate|wicket|lot)|hall\.booth)$/;
 /**
  * Притвор: планки за створкой закрывают щели у косяков. Иначе в закрытую дверь видно соседнюю комнату.
  * Оси — как у закрытой створки: x от петли, z — куда она не открывается.

@@ -73,7 +73,9 @@ void main() {
   p = mod(p - cameraPosition + box * .5, box) - box * .5 + cameraPosition;
   vec4 m = viewMatrix * vec4(p, 1.);
   // под крышу снег не залетает
-  bool roofed = p.x > -9.05 && p.z > -8.5 || p.x > -3.3 && p.x < 8.1 && p.z > -12.9;
+  bool roofed = p.x > -9.05 && p.x < 9.05 && p.z > -8.5 && p.z < 17. || p.x > -3.3 && p.x < 8.1 && p.z > -12.9 && p.z < 0.
+    || p.x > -8.9 && p.x < -1.3 && p.z > 16. && p.z < 22.4 && p.y < 3. || p.x > 16.3 && p.x < 20.2 && p.z > -15.6 && p.z < -8.6 && p.y < 3.
+    || p.x > 22.6 && p.x < 27.2 && p.z > 30.6 && p.z < 35. && p.y < 2.5 || length(p.xz - vec2(17., 28.)) < 2.6 && p.y < 2.6;
   a = (roofed ? 0. : 1.) * step(-.3, p.y) * smoothstep(.3, 1.2, -m.z) * (1. - smoothstep(6., 9., -m.z)) * (.55 + k * .4);
   gl_PointSize = clamp((14. + k * 14.) / max(-m.z, .1), 1.5, 16.);
   gl_Position = projectionMatrix * m;
@@ -92,7 +94,7 @@ void main() {
   return group;
 }
 
-const spots = (kind: string) => PLANS.yard.spots.filter((s) => s.kind === kind);
+const spots = (kind: string) => [...PLANS.yard.spots, ...PLANS.back.spots].filter((s) => s.kind === kind);
 
 /** Ореолы фонарей */
 function createLamps(): THREE.Points {

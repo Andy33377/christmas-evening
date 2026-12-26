@@ -12,6 +12,7 @@ rubber, tin = mat("rubber", 0x15161a), mat("tin", 0x9aa1a8)
 lamp_lit = mat("street_lit", 0xffd9a0, emit=2.4)
 
 
+G = -0.3  # уровень двора и улицы
 TINTS = []  # оттенки веток: по числу на вершину SPRIGS
 
 
@@ -773,3 +774,55 @@ def far_home(x, z, w, d, h, rise, m, roof_m, yaw=0.0, lit=(1, 0, 1), y=0.0, far=
             with place(-w / 2 + w * (k + 0.5) / len(lit), 1.05, 0):
                 lit_window(1.2, 1.25, bool(on), rows=1)
 
+
+def thuja(x, z, h, r, seed, lights=False, fine=True):
+    """Туя свечкой: чешуйчатые ветки вокруг тёмной сердцевины, снег на верхних."""
+    q = random.Random(seed)
+    prof = lambda t: r * min(1, 0.55 + t * 3) * (1 - max(0, t - 0.25) / 0.75) ** 0.62
+    put(tube("DECOR", "thuja_core", [P(x, G + 0.1 + h * k / 8, z) for k in range(9)], lambda t: max(0.01, prof(t) * 0.84), 9, mat("fir_core", 0x1f3b27)), LEAFY)
+    count = int((125 if fine else 34) * h * r)
+    for k in range(count):  # веточки вверх и наружу, внахлёст по спирали
+        t = (k + 0.5) / count
+        a = k * 2.39996 + q.uniform(-0.3, 0.3)
+        rr = prof(t) * q.uniform(0.78, 0.98)
+        c = Vector(P(x + rr * math.cos(a), G + 0.06 + t * h * 0.97, z + rr * math.sin(a)))
+        out, side = Vector(P(math.cos(a), 0, math.sin(a))), Vector(P(-math.sin(a), 0, math.cos(a)))
+        ln = q.uniform(0.3, 0.46) * (1 if fine else 1.9)
+        d = (out * q.uniform(0.25, 0.6) + Vector((0, 0, 1)) + side * q.uniform(-0.35, 0.35)).normalized()
+        spray(c, d, (side + out * q.uniform(-0.5, 0.5)).normalized(), ln, ln * 0.62, -0.02, q.uniform(0.6, 0.95), 1)
+    if lights:
+        turns, n_ = 7, int(26 * h)
+        for k in range(n_):
+            t = k / n_
+            a = t * turns * 2 * math.pi
+            rr = prof(t) * 1.1 + 0.02
+            BULBS.append(P(x + rr * math.cos(a), G + 0.25 + t * (h - 0.2), z + rr * math.sin(a)))
+
+
+def bare(x, z, h, seed, bark_c=None):
+    """Голое дерево: ветви делятся надвое и утончаются."""
+    q, bark_m = random.Random(seed), bark_c or mat("bark_dark", 0x2a211d)
+
+    def grow(p, d, ln, r, depth):
+        mid = p + d * ln * 0.5 + Vector([q.uniform(-1, 1) for _ in range(3)]) * ln * 0.06
+        end = p + d * ln
+        put(tube("DECOR", "branch", [p, mid, end], lambda t: r * (1 - 0.35 * t), 5 if depth < 2 else 3, bark_m))
+        if depth == 5:
+            return
+        for k in range(3 if depth in (0, 2) else 2):
+            nd = (d + Vector([q.uniform(-1, 1), q.uniform(-1, 1), q.uniform(-0.25, 0.7)]) * 0.72).normalized()
+            grow(end, nd, ln * q.uniform(0.62, 0.82), r * 0.62, depth + 1)
+
+    grow(Vector(P(x, G, z)), Vector((q.uniform(-0.05, 0.05), q.uniform(-0.05, 0.05), 1)).normalized(), h * 0.27, 0.16, 0)
+
+
+def park_lamp(x, z, face=0.0):
+    """Парковый фонарь: тонкий столб, шар в кованом кольце, шапка снега."""
+    cyl(x, z, G, G + 0.5, 0.075, iron, 0.055, 10)
+    cyl(x, z, G + 0.5, G + 2.95, 0.035, iron, 0.03, 8)
+    bulb((x, G + 3.12, z), 0.17, lamp_lit, 2)
+    cyl(x, z, G + 3.24, G + 3.3, 0.2, iron, 0.05, 12)
+    drift(x, z, 0.2, 0.09, G + 3.3, seed=2)
+    solid_at(x, z, 0.2, 0.2)
+    light("POINT", "park_lamp", P(x, G + 2.86, z), 42, 0xffc27a, shadow_soft_size=0.17)
+    WALK["spots"].append({"kind": "lamp", "x": x, "y": G + 3.12, "z": z, "yaw": 0.0})
