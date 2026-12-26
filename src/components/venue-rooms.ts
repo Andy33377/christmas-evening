@@ -382,6 +382,7 @@ export function createFittings(part: Part, root: THREE.Object3D, tiles: Tiles, l
       for (const l of leaves) {
         const { door, pivot } = l;
         const to = door.open ? door.ajar : door.shut;
+        door.now = pivot.rotation.y; // камера обходит створку там, где она сейчас
         const left = to - pivot.rotation.y;
         if (!left) continue;
         const knock = (kind: "slam" | "latch") => !door.open && ms < 1000 && knocks.push({ ...door.at, y: door.y + 1, kind });

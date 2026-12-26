@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { SEATS, TABLES } from "@/lib/hall-layout";
 import { CORRIDOR, NURSERY, LAMPS, SWITCHES, TITHE, toWorld } from "@/lib/venue";
-import { LINKS, PARTS, PLACES } from "@/lib/rooms";
-import { astray, atSwitches, atTithe, ceilingAt, chairAhead, clearance, DESK, doorAhead, doorOpen, DOORS, dropChair, escape, floorAt, free, heldChair, holdChair, inSight, isOpen, LIFT, LOOSE, looseChair, move, openPart, partAt, pinChairs, putChair, resetWalk, roomAt, setDoor, sitting, switchAhead, takeChair, turn, WALK, WALK_START, type Spot } from "@/lib/walk";
+import { CHAINS, LINKS, PARTS, PLACES } from "@/lib/rooms";
+import { astray, atSwitches, atTithe, ceilingAt, chairAhead, clearance, DESK, doorAhead, doorOpen, DOORS, dropChair, escape, floorAt, free, heldChair, holdChair, inSight, isOpen, LIFT, LOOSE, looseChair, move, openPart, partAt, pinChairs, putChair, resetWalk, roomAt, setDoor, sitting, switchAhead, takeChair, turn, WALK, WALK_START, type Spot, carFits } from "@/lib/walk";
 
 const STEP = 0.1;
 type Place = Spot & { feet: number };
@@ -341,6 +341,22 @@ describe("прогулка по залу", { timeout: 40_000 }, () => {
     resetWalk();
     expect(LOOSE.some(astray)).toBe(false);
     expect(looseChair(moved[0].id)).toBe(moved[0]);
+  });
+
+  it("двор открывается только вместе с участком за церковью, и туда проходят пешком и на машине", () => {
+    const chain = CHAINS.find((c) => c.includes("yard"))!;
+    expect(chain.indexOf("back")).toBeGreaterThanOrEqual(0);
+    expect(chain.indexOf("back"), "иначе посреди двора невидимая граница").toBeLessThan(chain.indexOf("yard"));
+    openAll();
+    let at: Spot = { x: -11, z: 13 };
+    for (let i = 0; i < 180; i++) at = move(at, 0, 0.05, floorAt(at, -0.3));
+    expect(at.z).toBeGreaterThan(20);
+    let car = { x: -13.5, z: 10, yaw: Math.PI };
+    for (let i = 0; i < 200; i++) {
+      const next = { ...car, z: car.z + 0.05 };
+      if (carFits(car, next, [], [])) car = next;
+    }
+    expect(car.z).toBeGreaterThan(19.5);
   });
 
   it("из туалета нельзя выйти сквозь стену под лестницу, а с чердака — провалиться в зал", () => {

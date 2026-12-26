@@ -8,7 +8,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HALL, SEATS, TABLES } from "@/lib/hall-layout";
 import { isNpcId, type Look, type Npc } from "@/lib/game/npc";
 import { CHAINS, type Part } from "@/lib/rooms";
-import { astray, atSwitches, atTithe, ceilingAt, chairAhead, clearance, deskChair, doorAhead, doorOpen, dropChair, escape, floorAt, free, heldChair, holdChair, isOpen, knocks, LIFT, move, openPart, partAt, pinChairs, pinned, placeNumber, pushing, resetWalk, setDoor, SIT_SECONDS, sitting, switchAhead, takeChair, turn, WALK, WALK_START, type Chair, type Spot } from "@/lib/walk";
+import { astray, atSwitches, atTithe, ceilingAt, chairAhead, clearance, deskChair, doorAhead, doorOpen, dropChair, escape, eyeRoom, floorAt, free, heldChair, holdChair, isOpen, knocks, leash, LIFT, move, openPart, partAt, pinChairs, pinned, placeNumber, pushing, resetWalk, setDoor, SIT_SECONDS, sitting, switchAhead, takeChair, turn, WALK, WALK_START, type Chair, type Spot } from "@/lib/walk";
 import { CORRIDOR, LAMPS, seatById, STAGE_FOCUS, toWorld, VENUE } from "@/lib/venue";
 import { Snowfall } from "./app/winter";
 import { createHallScene } from "./hall-scene";
@@ -483,10 +483,23 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
     };
     let tiles: Tiles | null = null;
     let door: Promise<void> | null = null;
+    let mapped: Promise<unknown> | null = null;
+    /** карта для камеры: пока её нет, камеру держат только стены и колонны */
+    const loadSolid = () =>
+      insist(async () => {
+        const res = await fetch(`/models/solid.bin?v=${process.env.NEXT_PUBLIC_MODELS}`);
+        if (!res.ok) throw new Error("solid");
+        const [{ readSolid, setSolid }, { unzlibSync }, file] = await Promise.all([import("@/lib/solid"), import("three/examples/jsm/libs/fflate.module.js"), res.arrayBuffer()]);
+        if (disposed) return;
+        const { head, body } = readSolid(new Uint8Array(file));
+        setSolid(head, unzlibSync(body));
+        invalidate();
+      });
     /** коридор нужен только на прогулке: пока его модель не пришла, дверь зала закрыта */
     const openDoor = (): Promise<void> => {
       if (door || !tiles) return door ?? Promise.resolve();
       const has = tiles;
+      if (!mapped) mapped = loadSolid();
       return (door = import("./venue-corridor").then((m) => m.loadCorridor(has)).then(
         async (c) => {
           if (c) await prepare(c.root, true);
@@ -937,11 +950,18 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       const cosP = Math.cos(w.pitch);
       heading.set(-Math.sin(w.yaw) * cosP, Math.sin(w.pitch), -Math.cos(w.yaw) * cosP);
       const want = 2.6 + w.zoom;
-      const reach = Math.min(want, Math.max(2.4, clearance(w.at, Math.sin(w.yaw), Math.cos(w.yaw), want, w.feet)));
-      w.boom = damp(w.boom, reach, reach < w.boom ? 14 : 4, dt);
+      const eyes = (d: number) => {
+        // сзади тесно — камера поднимается над крышей, иначе она оказалась бы в салоне
+        const p = { x: car.x - heading.x * d, y: car.y + 1.6 - heading.y * d + Math.max(0, 2.4 - d) * 0.3, z: car.z - heading.z * d };
+        p.y = Math.max(p.y, floorAt(p, w.feet + 0.6) + 0.4);
+        return p;
+      };
+      const free = leash(eyes, want, others.people());
+      const reach = free < want ? Math.max(0, free - 0.15) : want;
+      w.boom = Math.min(free, damp(w.boom, reach, reach < w.boom ? 14 : 4, dt));
       w.quake = w.quake < 0.02 ? 0 : damp(w.quake, 0, 7, dt);
-      camera.position.set(car.x, car.y + 1.55 + Math.sin(performance.now() * 0.09) * w.quake * 0.05, car.z).addScaledVector(heading, -w.boom);
-      camera.position.y = Math.max(camera.position.y, floorAt(camera.position, w.feet + 0.6) + 0.4);
+      camera.position.copy(eyes(w.boom));
+      camera.position.y += Math.sin(performance.now() * 0.09) * w.quake * 0.05;
       controls.target.copy(camera.position).add(heading);
       camera.lookAt(controls.target);
       if (camera.fov !== w.fov) {
@@ -955,6 +975,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       online?.send({ x: car.x, z: car.z, feet: car.y, yaw: car.yaw, sit: 1, low: 0, pray: 0, hold: 0, kneel: 0, air: false, seat: DRIVER + errands.carIndex()!, out: 0 });
       return Math.abs(car.v) > 0 || Math.abs(inp.ahead) > 0.05 || turned || w.quake > 0 || Math.abs(near(w.yaw, car.yaw)) > 0.01 || Math.abs(w.boom - reach) > 0.01 || camera.fov !== w.fov;
     };
+    const dodge = new THREE.Vector3();
     const stepWalk = (dt: number) => {
       const w = walker!;
       if (errands.car()) {
@@ -1288,30 +1309,46 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       if (own && !w.chair && !w.hug) w.body = w.yaw; // в зеркале человек смотрит туда же, куда и камера
       // камера стоит сзади и чуть правее плеча; проверяем ровно этот отрезок, иначе она заходит за стену
       const [rx, rz] = [Math.cos(w.yaw), -Math.sin(w.yaw)];
+      const ground = floorAt(here, w.feet);
+      const roof = ceilingAt(here, w.feet);
+      /** где окажется камера, отойдя на d: на лестнице ступени позади выше, под аркой потолок ниже */
+      const eyes = (d: number) => {
+        const side = SHOULDER * d;
+        const p = { x: here.x + rx * side - heading.x * d, y: eye - 0.12 * Math.min(1, d / 0.75) - heading.y * d, z: here.z + rz * side - heading.z * d };
+        p.y = Math.min(Math.max(p.y, Math.max(ground, floorAt(p, w.feet + 0.6)) + 0.35), ceilingAt(p, w.feet), roof);
+        return p;
+      };
       const [bx, bz] = [rx * SHOULDER - heading.x, rz * SHOULDER - heading.z];
       const slant = Math.hypot(bx, bz) || 1;
-      const reach = behind ? Math.min(w.zoom, clearance(here, bx / slant, bz / slant, w.zoom * slant, w.feet) / slant) : 0;
-      // к стене камера прижимается сразу, а отходит плавно
-      w.boom = reach < w.boom ? damp(w.boom, reach, 22, dt) : damp(w.boom, reach, 5, dt);
+      const free = behind ? leash(eyes, Math.min(w.zoom, clearance(here, bx / slant, bz / slant, w.zoom * slant, w.feet) / slant), others.people()) : 0;
+      const reach = free < w.zoom ? Math.max(0, free - 0.1) : free;
+      // дальше free камеры не бывает ни на один кадр: за ним стена. До reach она подходит плавно, отходит ещё плавнее
+      w.boom = Math.min(behind ? free : Infinity, damp(w.boom, reach, reach < w.boom ? 22 : 5, dt));
       if (Math.abs(w.boom - reach) < 0.004) w.boom = reach;
       const third = Math.min(1, w.boom / 0.75);
       // шаг виден глазами: голова чуть качается вверх-вниз и из стороны в сторону
       const sway = reduced || w.air ? 0 : Math.min(1, w.pace / WALK.speed) * (1 - third);
       const bob = Math.sin(w.way * 8.85) * 0.012 * sway;
-      const side = SHOULDER * w.boom + Math.sin(w.way * 4.42) * 0.007 * sway;
+      const lean = Math.sin(w.way * 4.42) * 0.007 * sway;
       w.quake = w.quake < 0.02 ? 0 : damp(w.quake, 0, 7, dt);
       const jolt = Math.sin(performance.now() * 0.09) * w.quake * 0.022;
-      camera.position.set(here.x + rx * side, eye + bob + jolt - 0.12 * third, here.z + rz * side).addScaledVector(heading, -w.boom);
+      camera.position.copy(eyes(w.boom));
+      camera.position.x += rx * lean;
+      camera.position.y = Math.min(camera.position.y + bob + jolt, roof);
+      camera.position.z += rz * lean;
       if (own && w.chair) {
         // сидя голова чуть впереди туловища
         camera.position.x -= Math.sin(w.chair.seat.yaw) * LEAN * sit;
         camera.position.z -= Math.cos(w.chair.seat.yaw) * LEAN * sit;
       }
-      const ground = floorAt(here, w.feet);
-      const below = Math.max(ground, floorAt(camera.position, w.feet + 0.6)); // позади на лестнице ступени выше
-      if (camera.position.y < below + 0.35) camera.position.y = below + 0.35;
-      const high = Math.min(ceilingAt(camera.position, w.feet), ceilingAt(here, w.feet));
-      if (camera.position.y > high) camera.position.y = high;
+      // лицом в ветках или под низкой балкой голова чуть отклоняется, чтобы не смотреть изнутри вещи
+      const room = w.boom < 0.3 ? eyeRoom(camera.position) : null;
+      if (room) aside.copy(room).sub(camera.position);
+      else aside.set(0, 0, 0);
+      const dodging = dodge.distanceTo(aside) > 0.004;
+      if (dodging) dodge.lerp(aside, 1 - Math.exp(-dt * 16));
+      else dodge.copy(aside);
+      camera.position.add(dodge);
       controls.target.copy(camera.position).add(heading);
       camera.lookAt(controls.target);
       // на бегу обзор чуть шире: скорость чувствуется
@@ -1355,7 +1392,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       offer(w.hug ? null : w.chair ? (w.chair.leaving ? null : "stand") : load ? "put" : seatNear ? (seatNear.loose && !pinned(seatNear.id) ? "sit" : "bench") : null);
       return (
         push > 0 || turned || !!(w.spin.x || w.spin.y) || act || w.quake > 0 || inp.take || !!w.press || !!w.slip || !!w.hug || !!called || (p.on && p.knees ? p.kneel < 1 : p.kneel > 0) || greeting < 1700 || glancing || (p.on ? p.k < 1 : p.k > 0) || lamp !== null || !!tap || w.pace > 0.02 || w.air || w.dip > 0 || w.feet !== floor || w.low !== low ||
-        Math.abs(w.boom - reach) > 0.004 || camera.fov !== wide || (!!w.chair && (w.chair.leaving || w.chair.k < 1)) || (!reduced && !!(wearRef.current & GEAR.sparkler))
+        Math.abs(w.boom - reach) > 0.004 || dodging || camera.fov !== wide || (!!w.chair && (w.chair.leaving || w.chair.k < 1)) || (!reduced && !!(wearRef.current & GEAR.sparkler))
       );
     };
     const applyDpr = () => {
