@@ -152,9 +152,10 @@ export async function holdFrames(page: Page, keys: string[], frames: number) {
 }
 
 /** Прогулка начнётся в другом месте зала: дойти туда без видеокарты слишком долго. Вызывать до открытия приложения. */
-export async function startAt(page: Page, x: number, z: number) {
+export async function startAt(page: Page, x: number, z: number, { feet = WALK_START.feet, yaw = 0 } = {}) {
   await page.route("**/_next/static/chunks/*.js", async (route) => {
     const response = await route.fetch();
-    await route.fulfill({ response, body: (await response.text()).replaceAll(`{x:${WALK_START.x},z:${WALK_START.z},feet:${WALK_START.feet}}`, `{x:${x},z:${z},feet:${WALK_START.feet}}`) });
+    const body = (await response.text()).replaceAll(`{x:${WALK_START.x},z:${WALK_START.z},feet:${WALK_START.feet}}`, `{x:${x},z:${z},feet:${feet}}`);
+    await route.fulfill({ response, body: yaw ? body.replaceAll("yaw:0,pitch:-.08,pace:0", `yaw:${yaw},pitch:-.08,pace:0`) : body });
   });
 }

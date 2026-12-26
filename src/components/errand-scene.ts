@@ -1,19 +1,20 @@
 import * as THREE from "three";
 import { drive, DRIVE, exits, GATE, nearGate, parkedCar, type Driving } from "@/lib/car";
 import { advance, asksFor, begin, follower, goals, inBay, passenger, priceOf, REACH, RIDE_REACH, stepOf, waiting, type Run } from "@/lib/game/errand-run";
-import { BAYS, CARS, isNpc, PASSERS, type Npc, type Place, type PropId } from "@/lib/game/errands";
+import { FILM, inShot } from "@/lib/game/camera";
+import { BAYS, CARS, isNpc, PASSERS, STUDIO, type Npc, type Place, type PropId, type Studio } from "@/lib/game/errands";
 import type { Deed } from "@/lib/game/rules";
 import { createPasser, stepPasser, type Passer } from "@/lib/passer";
 import type { Hero } from "@/lib/heroes";
 import { REGISTER } from "@/lib/venue";
 import { doorOpen, floorAt, free, parkCars, setDoor, sight, toCar, type Car, type Spot } from "@/lib/walk";
-import { dropProps, prop, propSize } from "./errand-props";
+import { dropProps, hold, prop } from "./errand-props";
 import { createHeading, under } from "./gait";
 import { solid } from "./gear";
 import { footShadow, type HallScene } from "./hall-scene";
 import type { Janitor } from "./janitor";
 import { caption, discard } from "./others";
-import { loadFigures, type Figure, type FigureKit } from "./people";
+import { loadFigures, loadKit, type Figure, type FigureKit } from "./people";
 import { roomTinted } from "./room-light";
 import { play } from "./sounds";
 import { glowTexture } from "./venue-model";
@@ -36,10 +37,15 @@ type Host = {
   /** засчитать на сервере; false — не вышло */
   finish: (what: Deed) => Promise<boolean>;
   onView: (view: ErrandView | null) => void;
+  /** открыть окно студии; done — человек справился */
+  open: (what: Studio, done: () => void) => void;
+  /** камера из студии у человека */
+  camera: () => boolean;
   invalidate: () => void;
 };
 
-const HEROES: Record<keyof typeof PASSERS, { hero: Hero; hat: number; brim: number; beard?: number }> = {
+/** Эдик в своей куртке и без шапки: он в помещении */
+const HEROES: Record<Exclude<keyof typeof PASSERS, "edik">, { hero: Hero; hat: number; brim: number; beard?: number }> = {
   passer: { hero: "e", hat: 0x2f4a63, brim: 0x24394d },
   ded: { hero: "c", hat: 0x4a3a2c, brim: 0x6b5642, beard: 0xc9c6bf },
   neighbour: { hero: "f", hat: 0x8d3340, brim: 0xeadfcd },
@@ -52,7 +58,7 @@ const PINS = 6;
 const NEAR_NPC = 2;
 
 /** Вязаная шапка: на улице зима */
-function hat({ hat, brim, beard }: (typeof HEROES)[Who], glue: THREE.Material): THREE.Mesh {
+function hat({ hat, brim, beard }: (typeof HEROES)[keyof typeof HEROES], glue: THREE.Material): THREE.Mesh {
   const dome = new THREE.SphereGeometry(0.112, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.52).scale(0.93, 1.05, 1.1);
   const cuff = new THREE.TorusGeometry(0.108, 0.02, 8, 24).rotateX(Math.PI / 2).scale(0.93, 1.35, 1.1);
   const paint = (g: THREE.BufferGeometry, hex: number) => {
@@ -101,7 +107,7 @@ function sign(w: number, h: number, draw: (ctx: CanvasRenderingContext2D, w: num
 
 export type ErrandScene = ReturnType<typeof createErrands>;
 
-export function createErrands({ hall, prepare, local, note, done, points, finish, onView, invalidate }: Host) {
+export function createErrands({ hall, prepare, local, note, done, points, finish, onView, open, camera: hasCamera, invalidate }: Host) {
   const group = new THREE.Group();
   hall.scene.add(group);
   let run: Run | null = null;
@@ -171,17 +177,20 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
   const shadow = footShadow();
   const wool = roomTinted(solid(0xffffff, { vertexColors: true, side: THREE.DoubleSide, roughness: 0.95 }));
   const people: Local[] = WHO.map((who) => ({ who, me: createPasser(PASSERS[who].home), body: null, asked: false, name: caption(PASSERS[who].name, false), speech: null, until: 0 }));
-  const summon = async () => {
+  /** below — Эдик внизу, остальные на улице: каждого грузим, только когда к нему идут */
+  const summon = async (below: boolean) => {
     for (const p of people) {
-      if (p.asked) continue;
+      if (p.asked || (p.who === "edik") !== below) continue;
       p.asked = true;
       try {
-        const kit = await loadFigures(HEROES[p.who].hero);
+        const kit = await (p.who === "edik" ? loadKit("m") : loadFigures(HEROES[p.who].hero));
         const figure = kit.make();
         const g = new THREE.Group();
-        const cap = hat(HEROES[p.who], wool);
-        cap.position.set(0, 0.135, -0.012);
-        figure.root.getObjectByName("head")?.add(cap);
+        if (p.who !== "edik") {
+          const cap = hat(HEROES[p.who], wool);
+          cap.position.set(0, 0.135, -0.012);
+          figure.root.getObjectByName("head")?.add(cap);
+        }
         const foot = new THREE.Mesh(shadow.geometry, shadow.material);
         g.add(figure.root, foot);
         await prepare(new THREE.Group().add(kit.sample));
@@ -228,7 +237,10 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
   const others = () => cars.filter((_, i) => i !== mine);
   const park = () => parkCars(autos.length ? others() : []);
 
+  /** сколько секунд каждое место уже в кадре */
+  const filmed = new Map<number, number>();
   const show = () => {
+    filmed.clear();
     const step = run && stepOf(run);
     wait.clear();
     if (run) for (const { prop: id, at } of waiting(run)) wait.add(stand(id, at));
@@ -244,7 +256,7 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
       else if (p.who === lead) Object.assign(p.me, { follows: true, stays: false });
     }
     for (const s of spots) s.mesh.visible = step?.kind === "ride" && step.bay === s.bay;
-    const total = !step ? 0 : step.kind === "use" || step.kind === "ride" ? step.at.length : 1;
+    const total = !step ? 0 : step.kind === "use" || step.kind === "ride" || step.kind === "film" ? step.at.length : 1;
     onView(run && step ? { id: run.errand.id, title: run.errand.title, text: step.text, left: run.left.length, total } : null);
     invalidate();
   };
@@ -298,7 +310,7 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
     run = begin(id);
     sending = false;
     if (!run) return;
-    void summon();
+    if (!STUDIO.includes(run.errand)) void summon(false);
     // прохожие возвращаются на улицу, пока их никто не видит, а дедушкина машина — к воротам
     for (const p of people) if (p.me.stays && !p.body?.group.visible) p.me = createPasser(PASSERS[p.who].home);
     const own = run.errand.steps.find((s) => s.kind === "ride" && s.car !== undefined);
@@ -336,7 +348,6 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
     return true;
   };
 
-  const grips = { L: new THREE.Vector3(), R: new THREE.Vector3(), k: { L: 1, R: 1 } };
   return {
     /** модель двора пришла: по красной машине делаем обе свои */
     useCars(sample: THREE.Mesh | undefined) {
@@ -373,7 +384,7 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
           .reduce((a, b) => (b.d < a.d ? b : a));
         if (best.d < Infinity) {
           const y = isNpc(best.g.at) ? 1.1 : (best.g.at.y ?? 0.4);
-          return { kind: isNpc(best.g.at) ? "talk" : "touch", label: step.label, at: new THREE.Vector3(best.at!.x, best.at!.feet + y, best.at!.z), run: () => void pass(best.g.i) };
+          return { kind: isNpc(best.g.at) ? "talk" : "touch", label: step.label, at: new THREE.Vector3(best.at!.x, best.at!.feet + y, best.at!.z), run: () => ("opens" in step && step.opens ? open(step.opens, () => void pass(best.g.i)) : void pass(best.g.i)) };
         }
       }
       if (!run) {
@@ -474,18 +485,24 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
       if (!hands || !handsId) return null;
       hands.visible = !hidden;
       if (hidden) return null;
-      const { w, h, d } = propSize(handsId);
-      const small = w < 0.2;
-      const [x, y, z] = small ? [0.14, 1.12, -0.4] : [0, 0.98, -0.3 - d / 2];
-      const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)];
-      hands.position.set(at.x + x * cos + z * sin, feet + y, at.z - x * sin + z * cos);
-      hands.rotation.y = yaw;
-      grips.L.set(-w / 2, y - h * 0.15, z);
-      grips.R.set(x + (small ? 0.03 : w / 2), y - (small ? 0.02 : h * 0.15), z);
-      grips.k.L = small ? 0 : 1;
-      return grips;
+      return hold(hands, handsId, at, feet, yaw);
     },
     carries: () => handsId !== null,
+    /** камера смотрит из eye по look, запись идёт dt секунд; true — нужное место в кадре */
+    film(eye: THREE.Vector3, look: THREE.Vector3, dt: number): boolean {
+      if (!run || stepOf(run).kind !== "film") return false;
+      let aim = false;
+      for (const g of goals(run)) {
+        const at = g.at as Place;
+        if (!inShot(eye, look, { x: at.x, y: at.feet + (at.y ?? 0), z: at.z })) continue;
+        aim = true;
+        filmed.set(g.i, (filmed.get(g.i) ?? 0) + dt);
+        if (filmed.get(g.i)! < FILM.hold) continue;
+        void pass(g.i);
+        break;
+      }
+      return aim;
+    },
     /** куда идти: расстояние до ближайшего места, поворот от взгляда и разница этажей */
     pointer(me: Me): { far: number; turn: number; level: number } | null {
       if (!run) return null;
@@ -500,8 +517,11 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
       if (!walking) return false;
       let seen = false;
       const outside = me && me.feet > -1 && me.x < -7 && me.z < 20;
-      if ((outside || run) && people.some((p) => !p.asked)) void summon();
+      if (outside || (run && !STUDIO.includes(run.errand))) void summon(false);
+      if (me && me.feet < -1) void summon(true);
       for (const p of people) {
+        // пока нижнего этажа нет, под ним нет и пола
+        if (p.who === "edik" && !p.body) continue;
         for (let left = Math.min(dt, 1); left > 0; left -= 0.05) stepPasser(p.me, PASSERS[p.who].home, PASSERS[p.who].stroll, mine === null ? me : null, Math.min(left, 0.05));
         if (drawPasser(p, moving ? now / 1000 : 0, camera)) seen = true;
       }
@@ -511,6 +531,7 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
         const at = whereIs(step.who);
         if (at && Math.abs(at.feet - step.at.feet) < 0.7 && Math.hypot(at.x - step.at.x, at.z - step.at.z) < step.reach) void pass(0);
       }
+      if (run && step?.kind === "gear" && hasCamera()) void pass(0);
       const all = run ? goals(run) : [];
       pins.forEach((o, i) => {
         const at = all[i] && placeOf(all[i].at);

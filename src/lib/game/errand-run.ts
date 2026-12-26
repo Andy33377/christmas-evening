@@ -7,7 +7,7 @@ export type Run = { errand: Errand; step: number; /** номера мест эт
 /** Место или человек, к которому ведёт указатель */
 export type Goal = { i: number; at: Place | Npc };
 
-const placesOf = (s: Step): (Place | Npc)[] => (s.kind === "use" || s.kind === "ride" ? s.at : [s.at]);
+const placesOf = (s: Step): (Place | Npc)[] => (s.kind === "use" || s.kind === "ride" || s.kind === "film" ? s.at : [s.at]);
 const from = (errand: Errand, step: number) => placesOf(errand.steps[step]).map((_, i) => i);
 
 export const begin = (id: Deed): Run | null => {

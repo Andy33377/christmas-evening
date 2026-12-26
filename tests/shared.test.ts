@@ -47,7 +47,7 @@ async function phone(id: number, before?: (walk: typeof import("@/lib/walk")) =>
   const heard: string[] = [];
   const shared = createShared({
     things: { slide: (v?: number) => (screen.slide = v ?? screen.slide), party: (v?: number) => (screen.party = v ?? screen.party) } as never,
-    others: { loads } as Others, locals, onDoor: () => heard.push("дверь"), onMoved: () => {}, onTaken: () => heard.push("занят"), onRush: (key, value) => heard.push(`${key}=${value}`),
+    others: { loads } as Others, locals, onDoor: () => heard.push("дверь"), onMoved: () => {}, onTaken: () => heard.push("занят"), onRush: (key, value) => heard.push(`${key}=${value}`), onCameras: (rows) => heard.push(...rows.filter(([key]) => key >= 920).map(([key, value]) => `камера ${key}=${value}`)),
   });
   before?.(walk);
   link.ticket = createTicket({ id, name: "", sees: false }, SECRET);

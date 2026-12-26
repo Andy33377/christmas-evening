@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronRight, X } from "lucide-react";
 import { BADGES, DAILIES, dailiesFor, DAILY_QUIZ, DAILY_XP, DEEDS, EXTRA, SECRET, PRICES, STORY, TEAM, TRY_OUT, type Deed, type Quest } from "@/lib/game/rules";
-import { CHURCH, quests, STREET } from "@/lib/game/errands";
+import { CHURCH, quests, STREET, STUDIO } from "@/lib/game/errands";
 import type { Period, Top } from "@/lib/game/service";
 import { haptic, tmaFetch } from "@/lib/telegram/webapp-client";
 import type { Hero } from "@/lib/heroes";
@@ -165,6 +165,7 @@ function Tasks({ game, onRace, onTeam, onErrand, onChange, onQuiz }: { onErrand?
       </Block>
 
       <Fold title="На улице" all={quests(STREET)} done={done} row={errand} note={onErrand ? undefined : "Начать можно, когда вы в зале"} />
+      <Fold title="Студия Эдика" all={quests(STUDIO)} done={done} row={errand} />
       <Fold title="Помощь в церкви" all={quests(CHURCH)} done={done} row={errand} />
       <Fold title="Попробуйте всё" all={TRY_OUT} done={done} row={row} />
 

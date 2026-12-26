@@ -37,6 +37,8 @@ PEOPLE = {
     "k": dict(sex="male", old=0.5, tall=0.46, skin="middleage_caucasian_male", tone=(228, 182, 156), hair=None, shaved=0.13, color=(72, 60, 52), outfit="male_worksuit01", shoes="shoes01", brow="008", face={"head/head-round": 0.2, "head/head-fat-incr": 0.2, "nose/nose-scale-horiz-incr": 0.2, "head/head-age-decr": 0.25, "chin/chin-width-incr": 0.3}, eyes="grey", look=0, hands="one", beard=0.34, tache=0.34, walk=True, apart=True, seated=False),
     # Брат Анатолий: чёрная кожаная куртка, джинсы. Лицо тоже собирательное
     "j": dict(sex="male", tall=0.56, skin="young_caucasian_male2", tone=(222, 176, 148), hair="short02", color=(34, 27, 24), outfit="male_casualsuit02", leather=(30, 29, 31), shirt=(206, 202, 194), trousers=(40, 48, 66), boots=(34, 30, 30), shoes="shoes01", brow="004", face={"head/head-oval": 0.4, "chin/chin-width-incr": 0.25, "nose/nose-scale-horiz-decr": 0.15}, eyes="brown", look=0, hands="one", beard=0.42, walk=True, apart=True, seated=False),
+    # Эдик из студии: чёрный пуховик, тёмные волосы. Он сам попросил добавить его; лицо при этом собирательное, с фотографий ничего не взято
+    "m": dict(sex="male", tall=0.55, skin="young_caucasian_male", tone=(224, 178, 150), hair="short02", color=(40, 30, 26), outfit="male_casualsuit02", puffer=(30, 31, 35), shirt=(58, 60, 66), trousers=(36, 38, 44), boots=(26, 26, 28), shoes="shoes01", brow="004", face={"head/head-oval": 0.55, "nose/nose-scale-horiz-decr": 0.25, "chin/chin-width-decr": 0.15}, eyes="darkbrown", look=0, hands="one", beard=0.42, tache=0.5, walk=True, apart=True, seated=False),
 }
 # одежда скромная: у девушек свитер и юбка почти до пола, у парней рубашка или свитер и брюки; коротких и открытых вещей нет
 # у всех чуть полнее щёки и крупнее глаза: у заготовок впалые лица
@@ -557,6 +559,57 @@ def leather(atlas, part, tv, flat, index, v, p):
     brush(atlas, pos, tv, flat, index, np.flatnonzero(top), sleeve, colour)
 
 
+def puffer(atlas, part, tv, flat, index, v, p):
+    """Пуховик поверх кроя свитера: поперечные стёганые валики, молния, воротник. Валики ещё и слегка раздуты"""
+    J = BASE.meta["joints"]
+    at = lambda b: v[J[f"{b}____head"]].mean(0)
+    pos, skin = part["pos"].copy(), part["skin"]
+    top = upper(dict(part, uv=flat), tv, index, v)
+    arm = [np.array([b.startswith(("upperarm", "lowerarm", "wrist", "finger", "metacarpal")) and b.endswith(s) for b in ORDER]) for s in (".L", ".R")]
+    sleeve = [skin[:, m].sum(1)[tv].mean(1) > 0.5 for m in arm]
+    nrm = np.zeros_like(pos)
+    q = pos[tv]
+    np.add.at(nrm, tv, np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0])[:, None])
+    nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-9)
+    cloth, shirt = np.array(p["puffer"], float), np.array(p["shirt"], float)
+    steel, dark = np.array((150, 152, 158), float), np.array((8, 8, 10), float)
+    hem, neck = pos[np.unique(tv[top])][:, 1].min(), at("neck01")
+    roll = 0.62  # высота валика, дм
+    line = lambda d, wide: np.clip(1.5 - np.abs(d) / wide, 0, 1)[:, None]
+    fat = np.zeros(len(pos))
+    for t in np.flatnonzero(top):
+        side = next((s for s in (0, 1) if sleeve[s][t]), None)
+        c = pos[tv[t]]
+        fat[tv[t]] = (0.06 + 0.05 * np.abs(np.sin(np.pi * round_arm(at, side, c)[0] / roll))) if side is not None else 0.1 + 0.07 * np.abs(np.sin(np.pi * (c[:, 1] - hem) / roll))
+    fat *= np.clip((neck[1] + 0.1 - pos[:, 1]) / 0.5, 0.25, 1)
+
+    def colour(c, t, side):
+        n = nrm[tv[t]].mean(0)
+        sheen = max(0.0, float(n @ np.array([0.35, 0.72, 0.6]))) ** 3
+        if side is None:
+            along = c[:, 1] - hem
+        else:
+            along, ang, long = round_arm(at, side, c)
+        k = np.abs(np.sin(np.pi * along / roll))
+        wrinkle = 0.5 + 0.5 * np.sin((c[:, 0] + c[:, 2]) * 21 + 3 * np.sin(along * 5))
+        rgb = cloth * (0.55 + 0.75 * k + 1.5 * sheen * k * k + 0.18 * wrinkle * (1 - k))[:, None]
+        put = lambda m, tint: rgb * (1 - m) + tint * m
+        if side is None and float(n[2]) > 0.05:
+            X, Y = c[:, 0], c[:, 1]
+            open_ = neck[1] - 1.0
+            gap = np.clip((Y - open_) / 1.0, 0, 1) * 0.42
+            inside = np.clip((gap - np.abs(X)) / 0.03, 0, 1)[:, None] * (Y > open_)[:, None]
+            rgb = put(inside, shirt * (0.9 + 0.1 * np.sin(X * 60))[:, None])
+            rgb = put(line(X, 0.075) * (Y <= open_)[:, None], dark)
+            rgb = put(line(np.abs(X) - gap, 0.03), steel * (0.7 + 0.3 * np.sign(np.sin(Y * 130)))[:, None])
+            for s in (-1, 1):
+                rgb = put(line(np.abs(X - s * 1.0), 0.03) * (np.abs(Y - hem - 1.3) < 0.5)[:, None], dark)
+        return rgb
+
+    brush(atlas, pos, tv, flat, index, np.flatnonzero(top), sleeve, colour)
+    part["pos"] = pos + nrm * fat[:, None]
+
+
 def spots(flat, index, pos, box):
     """Каждый треугольник развёртки: точки картинки и их место на теле."""
     x, y, w, h = box
@@ -753,6 +806,8 @@ def character(p):
             knit(atlas, q, tv, flat, index.reshape(-1, 3), v, p["knit"])
         if key == "outfit" and p.get("leather"):
             leather(atlas, q, tv, flat, index.reshape(-1, 3), v, p)
+        if key == "outfit" and p.get("puffer"):
+            puffer(atlas, q, tv, flat, index.reshape(-1, 3), v, p)
         res.append((key, q["pos"], q["skin"], tv, flat, index.reshape(-1, 3)))
     return v, res, atlas
 

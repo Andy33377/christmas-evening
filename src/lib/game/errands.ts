@@ -1,29 +1,35 @@
 import { TABLES } from "../hall-layout";
 import { REGISTER, toWorld, VENUE } from "../venue";
 import type { Spot } from "../walk";
+import { CAMERAS } from "./camera";
 import type { Deed, Quest } from "./rules";
+import { thingsFor, type ThingId } from "./things";
 
 /**
  * Поручения: задания из нескольких шагов на улице и в церкви. Человек берёт одно, указатель ведёт его к следующему месту.
  * Здесь только данные: кто, где и что просит. Как шаги сменяются — errand-run.ts, как это выглядит — components/errand-scene.ts.
- * Прохожие и имена вымышлены.
+ * Прохожие и имена вымышлены; только Эдик настоящий: он сам попросил добавить его и студию.
  */
 export type Place = Spot & { /** пол, на котором стоит человек */ feet: number; /** высота вещи над этим полом */ y?: number };
 /** k — дядя Коля, j — брат Анатолий; остальные живут на улице */
-export type Npc = "k" | "j" | "passer" | "ded" | "neighbour";
+export type Npc = "k" | "j" | "edik" | "passer" | "ded" | "neighbour";
 export type PropId =
   | "box" | "bags" | "bucket" | "logs" | "water" | "wallet" | "bread" | "feeder" | "poster" | "sled" | "lantern" | "heap" | "sand" | "snowball" | "snowman" | "litter" | "cup" | "jar" | "coat"
-  | "candle" | "songbook" | "toy" | "pie" | "frost";
+  | "candle" | "songbook" | "toy" | "pie" | "frost" | "camera";
 
 /** text — что делать сейчас, label — надпись на кнопке */
 export type Step = { text: string; label: string } & (
-  | { /** дотронуться до каждого места в любом порядке; prop видно до этого, leaves остаётся после */ kind: "use"; at: Place[]; prop?: PropId; leaves?: PropId; says?: string }
+  | { /** дотронуться до каждого места в любом порядке; prop видно до этого, leaves остаётся после */ kind: "use"; at: Place[]; prop?: PropId; leaves?: PropId; says?: string; /** сначала сделать дело в окне */ opens?: Studio }
   | { kind: "take"; prop: PropId; at: Place }
   | { /** отдать или поставить то, что в руках */ kind: "give"; at: Place | Npc; leaves?: PropId; says?: string }
   | { kind: "talk"; at: Npc; says: string }
   | { /** привести за собой */ kind: "lead"; who: Npc; at: Place; reach: number; says?: string }
+  | { /** взять камеру со стола в студии; уже есть — шаг пропускается */ kind: "gear"; at: Place }
+  | { /** снять камерой каждое место */ kind: "film"; at: Place[] }
   | { /** приехать на машине; bay — встать ровно на отмеченное место, who — пассажир */ kind: "ride"; at: Place[]; bay?: Bay; car?: number; who?: Npc; says?: string }
 );
+/** Окна в студии: смонтировать ролик, прочитать сценку в микрофон, подобрать фон */
+export type Studio = "montage" | "script" | "chroma";
 export type Errand = { id: Deed; title: string; steps: readonly Step[] };
 
 const G = -0.3;
@@ -51,6 +57,7 @@ const bayAt = (b: Bay): Place => ({ x: b.x, z: b.z, feet: G });
 
 /** Где стоят прохожие и куда прогуливаются */
 export const PASSERS: Record<Exclude<Npc, "k" | "j">, { name: string; home: Place; stroll: Place | null }> = {
+  edik: { name: "Эдик", home: { x: -2.75, z: 12.2, feet: -2.7 }, stroll: null },
   passer: { name: "Прохожий", home: yard(-29.2, -18.7), stroll: yard(-25.4, -18.7) },
   ded: { name: "Дедушка Иван", home: yard(-7.9, -19.3), stroll: null },
   neighbour: { name: "Соседка Вера", home: yard(1.6, -19.7), stroll: yard(5.6, -19.4) },
@@ -225,7 +232,46 @@ export const CHURCH: readonly Errand[] = [
     ],
   },
 ];
-export const ERRANDS: readonly Errand[] = [...STREET, ...CHURCH];
+const studio = (x: number, z: number, y?: number): Place => ({ x, z, feet: -2.7, y });
+const EDIK = "Эдик в студии на нижнем этаже: дверь у молодёжного зала";
+const shot = (id: ThingId, y = 0): Place => {
+  const t = thingsFor("").find((x) => x.id === id)!;
+  return hall(t.x, t.z, t.y + y);
+};
+/** Студия Эдика на нижнем этаже */
+export const STUDIO: readonly Errand[] = [
+  {
+    id: "report", title: "Снимите репортаж",
+    steps: [
+      { kind: "talk", at: "edik", label: "Поговорить", text: EDIK, says: "О, привет! Мне нужен оператор. Бери камеру с белого стола" },
+      { kind: "gear", at: studio(CAMERAS[1].x, CAMERAS[1].z, 0.8), label: "", text: "Возьмите камеру с белого стола в студии" },
+      { kind: "film", at: [shot("lights", 0.2), shot("manger"), shot("piano", 0.2)], label: "", text: "Снимите ёлку, ясли и рояль на сцене: нажмите «Снимать» и держите в кадре две секунды" },
+      { kind: "talk", at: "edik", label: "Показать запись", text: "Вернитесь к Эдику и покажите запись", says: "Вот это кадры! Всё пойдёт в ролик" },
+    ],
+  },
+  {
+    id: "montage", title: "Смонтируйте ролик",
+    steps: [
+      { kind: "talk", at: "edik", label: "Поговорить", text: EDIK, says: "Садись за монтаж: собери кадры по порядку и положи музыку" },
+      { kind: "use", at: [studio(-1.35, 11.95, 0.95)], opens: "montage", label: "Монтировать", text: "Смонтируйте ролик за компьютером в студии", says: "Ролик готов" },
+    ],
+  },
+  {
+    id: "script", title: "Запишите сценку",
+    steps: [
+      { kind: "talk", at: "edik", label: "Поговорить", text: EDIK, says: "Пишем сценку! Я покажу реплику, а ты повтори в микрофон" },
+      { kind: "use", at: [studio(-2.3, 13, 1.35)], opens: "script", label: "К микрофону", text: "Подойдите к микрофону у зелёного экрана", says: "Снято! Отличный дубль" },
+    ],
+  },
+  {
+    id: "chroma", title: "Снимитесь на зелёном фоне",
+    steps: [
+      { kind: "talk", at: "edik", label: "Поговорить", text: EDIK, says: "Вставай к зелёному экрану, подберём фон" },
+      { kind: "use", at: [studio(-2.75, 13.5, 1.3)], opens: "chroma", label: "Встать в кадр", text: "Встаньте у зелёного экрана", says: "Как настоящее кино" },
+    ],
+  },
+];
+export const ERRANDS: readonly Errand[] = [...STREET, ...CHURCH, ...STUDIO];
 export const errandOf = (id: string) => ERRANDS.find((e) => e.id === id);
 /** Поручения так, как их показывает список заданий */
 export const quests = (list: readonly Errand[]): Quest[] => list.map((e) => ({ id: e.id, title: e.title, hint: e.steps[0].text, parts: [e.id] }));

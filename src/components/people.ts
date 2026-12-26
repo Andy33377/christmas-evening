@@ -31,7 +31,7 @@ const file = async (name: string) => {
   return gltf;
 };
 /** фигура для прогулки: у первых двух она в одном файле с сидящими гостями, у остальных — в своём */
-const walkFile = (name: ReturnType<typeof heroModel> | "k" | "j") => file(name === "a" || name === "b" ? `person_${name}` : `walk_${name}`);
+const walkFile = (name: ReturnType<typeof heroModel> | "k" | "j" | "m") => file(name === "a" || name === "b" ? `person_${name}` : `walk_${name}`);
 
 /**
  * Жёлтый свитер: на свитере парня «a» красная основа становится жёлтой, узор и остальная одежда не меняются.
@@ -436,8 +436,8 @@ export type Figure = { root: THREE.Object3D; pose: PoseFn; wear(mask: number): v
 export type FigureKit = { sample: THREE.Object3D; make(): Figure; dispose(): void };
 
 export const loadFigures = (hero: Hero) => loadKit(heroModel(hero), hero === GOLD);
-/** k — дядя Коля, j — брат Анатолий (janitor.ts), остальные — персонажи прогулки */
-export async function loadKit(name: ReturnType<typeof heroModel> | "k" | "j", gold = false): Promise<FigureKit> {
+/** k — дядя Коля, j — брат Анатолий (janitor.ts), m — Эдик (errand-scene.ts), остальные — персонажи прогулки */
+export async function loadKit(name: ReturnType<typeof heroModel> | "k" | "j" | "m", gold = false): Promise<FigureKit> {
   const { scene } = await walkFile(name);
   seatedOut(scene);
   const made = new Map<THREE.Material, THREE.Material>();

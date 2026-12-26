@@ -2,6 +2,7 @@ import type { Online } from "@/lib/online/client";
 import { pack, unpack, type News } from "@/lib/online/protocol";
 import { Track } from "@/lib/online/track";
 import { chairNumber, doorFlags, MUSIC, packChair, PARTY, roomFlags, SLIDE, unpackChair, type Flag } from "@/lib/online/world";
+import { CAMERA_FLAG } from "@/lib/game/camera";
 import { astray, away, heldChair, letGo, LIFT, LOOSE, movedHere, putChair, type Loose } from "@/lib/walk";
 import { hallMusic, leaveHallMusic } from "./app/music";
 import type { HallThings } from "./hall-things";
@@ -28,7 +29,7 @@ export type Shared = {
   clear(): void;
 };
 
-export function createShared({ things, others, locals, onDoor, onMoved, onTaken, onRush }: { things: HallThings; others: Others; locals: Janitor[]; /** дверь открыл кто-то другой */ onDoor: (at: { x: number; y: number; z: number }, key: string) => void; /** вещи сдвинули не здесь: человека могло задеть */ onMoved: () => void; /** стул, который человек взял, уже несёт другой */ onTaken: () => void; /** бубенцы командой: номер, значение и кто это сделал */ onRush: (key: number, value: number | null, who: number) => void }): Shared {
+export function createShared({ things, others, locals, onDoor, onMoved, onTaken, onRush, onCameras }: { things: HallThings; others: Others; locals: Janitor[]; /** дверь открыл кто-то другой */ onDoor: (at: { x: number; y: number; z: number }, key: string) => void; /** вещи сдвинули не здесь: человека могло задеть */ onMoved: () => void; /** стул, который человек взял, уже несёт другой */ onTaken: () => void; /** бубенцы командой: номер, значение и кто это сделал */ onRush: (key: number, value: number | null, who: number) => void; /** у кого камеры студии; fresh — всё заново после соединения */ onCameras: (rows: [key: number, value: number | null][], fresh: boolean) => void }): Shared {
   const flags = new Map<number, Flag>(
     [
       ...doorFlags,
@@ -124,11 +125,13 @@ export function createShared({ things, others, locals, onDoor, onMoved, onTaken,
           movedHere.clear();
           onMoved();
         }
+        onCameras((m.f ?? []).map(([, key, v]) => [key, v]), true);
         // своя музыка становится музыкой зала
         hallMusic(flags.get(MUSIC)!.read());
       } else
         m.f?.forEach(([who, key, v]) => {
           if (flags.has(key)) write(key, v);
+          else if (key >= CAMERA_FLAG) onCameras([[key, v]], false);
           else onRush(key, v, who);
         });
       if (m.host !== undefined && m.host !== host) {

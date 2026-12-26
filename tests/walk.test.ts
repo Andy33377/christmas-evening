@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { SEATS, TABLES } from "@/lib/hall-layout";
 import { CORRIDOR, NURSERY, LAMPS, SWITCHES, TITHE, toWorld } from "@/lib/venue";
 import { LINKS, PARTS, PLACES } from "@/lib/rooms";
-import { astray, atSwitches, atTithe, ceilingAt, chairAhead, clearance, DESK, doorAhead, doorOpen, DOORS, dropChair, escape, floorAt, free, heldChair, holdChair, inSight, isOpen, LIFT, LOOSE, looseChair, move, openPart, partAt, pinChairs, resetWalk, roomAt, setDoor, sitting, switchAhead, takeChair, turn, WALK, WALK_START, type Spot } from "@/lib/walk";
+import { astray, atSwitches, atTithe, ceilingAt, chairAhead, clearance, DESK, doorAhead, doorOpen, DOORS, dropChair, escape, floorAt, free, heldChair, holdChair, inSight, isOpen, LIFT, LOOSE, looseChair, move, openPart, partAt, pinChairs, putChair, resetWalk, roomAt, setDoor, sitting, switchAhead, takeChair, turn, WALK, WALK_START, type Spot } from "@/lib/walk";
 
 const STEP = 0.1;
 type Place = Spot & { feet: number };
@@ -288,6 +288,37 @@ describe("прогулка по залу", { timeout: 40_000 }, () => {
     move(side, -Math.cos(chair.yaw) * 0.3, Math.sin(chair.yaw) * 0.3, 0, 1.3);
     resetWalk();
     expect(LOOSE.some(astray)).toBe(false);
+  });
+
+  it("стулья в дверях не запирают зал, даже занятые; свой ряд при этом насквозь не пройти", () => {
+    openPart("corridor");
+    const { x } = CORRIDOR.door;
+    const chairs = LOOSE.filter((c) => c.part === "hall").slice(0, 4);
+    /** шесть секунд обычным шагом к двери */
+    const leave = () => {
+      let at: Spot = { x, z: 5.3 };
+      for (let i = 0; i < 360; i++) {
+        const [dx, dz] = [x - at.x, 9 - at.z];
+        const k = 1.3 / 60 / Math.hypot(dx, dz);
+        at = move(at, dx * k, dz * k, 0, 1.3);
+      }
+      return at.z;
+    };
+    expect(leave()).toBeGreaterThan(8);
+    for (const taken of [false, true])
+      for (const count of [1, 2, 3, 4]) {
+        chairs.slice(0, count).forEach((c, i) => putChair(c, { x: x + (i - (count - 1) / 2) * 0.48, z: 7.05, yaw: 0.3, y: 0 }));
+        pinChairs((id) => taken && chairs.some((c) => c.id === id));
+        expect(leave(), `стульев ${count}, заняты: ${taken}`).toBeGreaterThan(8);
+        chairs.forEach((c) => putChair(c, c.home));
+      }
+    pinChairs(() => true);
+    const [c] = chairs;
+    let at: Spot = { x: c.x, z: c.z + 0.9 };
+    if (free(at)) {
+      for (let i = 0; i < 300; i++) at = move(at, 0, -1.3 / 60, 0, 1.3);
+      expect(Math.hypot(at.x - c.x, at.z - c.z)).toBeGreaterThan(0.3);
+    }
   });
 
   it("после любого бардака человек не застревает, стулья не уезжают в стены, сброс всё возвращает", () => {

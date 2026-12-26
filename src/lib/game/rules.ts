@@ -52,6 +52,8 @@ export const DEEDS = {
   sky: 15, bench: 10, gate: 10,
   // в церкви
   register: 10, tolya: 50, thanks: 20, candles: 30, songs: 30, toys: 25, jar: 40, coat: 20, mics: 20, teak: 30, pie: 30,
+  // в студии Эдика
+  report: 60, montage: 50, script: 50, chroma: 35,
   salamj: 15, cams: 15, knees: 15, lift: 10, tour: 60, meet: 30,
 } as const;
 export type Deed = keyof typeof DEEDS;
@@ -150,6 +152,7 @@ export const BADGES: readonly { id: string; title: string; about: string; got: (
   { id: "team", title: "Одна команда", about: "Сделать все задания вместе", got: (t) => TEAM.every((q) => t.done.has(q.id)) },
   { id: "guest", title: "Гость вечера", about: "Зарегистрироваться за баллы", got: (t) => t.done.has("register") },
   { id: "driver", title: "Водитель", about: "Припарковать машину, прокатиться и подвезти соседку", got: (t) => ["park", "trip", "taxi"].every((d) => t.done.has(d)) },
+  { id: "studio", title: "Съёмочная группа", about: "Сделать все задания Эдика в студии", got: (t) => ["report", "montage", "script", "chroma"].every((d) => t.done.has(d)) },
   { id: "quiz10", title: "Знаток", about: "10 верных ответов", got: (t) => t.quiz >= 10 },
   { id: "quiz40", title: "Книжник", about: "40 верных ответов", got: (t) => t.quiz >= 40 },
   { id: "streak3", title: "Верный гость", about: "Заходить три дня подряд", got: (t) => t.streak >= 3 },
