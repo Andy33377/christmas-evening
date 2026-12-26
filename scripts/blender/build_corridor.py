@@ -465,7 +465,11 @@ with hallway.W.on(PHOTO["z"], 0, PHOTO["off"]):
     def tail(i, j):  # свободный конец у правой стойки
         return P(BW / 2 - 0.24 + 0.25 * i, 1.6 - 1.42 * j - 0.1 * i, 0.1 + 0.03 * wob(i, 2.5))
     for f_, a, b, m_ in ((back, 120, 14, velvet_deep), (sweep, 64, 20, velvet), (swag, 30, 54, velvet), (tail, 26, 12, velvet)):
-        R.put(grid("DECOR", "velvet", a, b, f_, m_))
+        o = grid("DECOR", "velvet", a, b, f_, m_)
+        # ткань светится с той стороны, куда смотрят нормали: разворачиваем её к комнате
+        R.put(o)
+        if sum((o.matrix_world.to_3x3() @ p.normal).x for p in o.data.polygons) < 0:
+            o.data.flip_normals()
     t_ = lettering("DECOR", "wish", "С Рождеством Христовым", 0.158, mat("wish", 0xfbf6ec), P(0, 1.93, 0.215), 0.0, os.path.join(ROOT, "assets", "fonts", "MarckScript-Regular.ttf"), "CENTER", 0.003)
     R.put(t_)
     for k in (-1, 1):

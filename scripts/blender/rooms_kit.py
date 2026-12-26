@@ -479,7 +479,7 @@ def cabin(r, k):
 def vanity(w=0.56):
     """Раковина на бежевом шкафчике: ящик с прорезью, две дверцы, ножки, смеситель и мыло. Спиной к z=0."""
     cer, wood_, slot = mat("ceramic", 0xf6f7f5), mat("vanity", 0xe6d8bd), mat("vanity_slot", 0x8f8674)
-    bx(w - 0.04, 0.58, 0.38, 0, 0.42, 0.2, wood_, 0.006, cut=0.3)
+    bx(w - 0.04, 0.58, 0.38, 0, 0.42, 0.2, wood_, 0.006, cut=0)  # без лишних точек: под прорезью они запеклись бы чёрными
     bx(w - 0.05, 0.004, 0.004, 0, 0.5, 0.392, slot, cut=0)
     bx(0.004, 0.36, 0.004, 0, 0.315, 0.392, slot, cut=0)
     bx(w * 0.42, 0.028, 0.004, 0.04, 0.535, 0.392, slot, cut=0)
@@ -490,11 +490,11 @@ def vanity(w=0.56):
     n = 20
     edge = [(-w / 2, 0.005)] + [(-w / 2 + w * i / n, 0.36 + 0.11 * math.sin(math.pi * i / n) ** 0.7) for i in range(n + 1)] + [(w / 2, 0.005)]
     m = len(edge)
-    low = [(x * 0.86, 0.005 + (z - 0.005) * 0.84) for x, z in edge]
-    v = [P(x, 0.7, z) for x, z in low] + [P(x, 0.83, z) for x, z in edge]
+    ring = lambda k, y: [P(x * k, y, 0.005 + (z - 0.005) * k) for x, z in edge]
+    v = ring(0.86, 0.711) + ring(0.9, 0.73) + ring(1, 0.83)
     hole = [(0.72 * (x if abs(x) > 1e-6 else 0), 0.1 + (z - 0.005) * 0.68) for x, z in edge]
     v += [P(x, 0.832, z) for x, z in hole] + [P(x * 0.6, 0.745, 0.13 + (z - 0.1) * 0.55) for x, z in hole]
-    f = [(i + k * m, (i + 1) % m + k * m, (i + 1) % m + (k + 1) * m, i + (k + 1) * m) for k in range(3) for i in range(m)] + [tuple(range(3 * m, 4 * m)), tuple(reversed(range(m)))]
+    f = [(i + k * m, (i + 1) % m + k * m, (i + 1) % m + (k + 1) * m, i + (k + 1) * m) for k in range(4) for i in range(m)] + [tuple(range(4 * m, 5 * m)), tuple(reversed(range(m)))]
     put(recalc(add("DECOR", "basin", v, f, cer)))
     disc_y(0, 0.7455, 0.24, 0.018, 0.004, C.steel, 12)
     cyl(0, 0.055, 0.83, 0.9, 0.022, C.chrome, 0.02, 12)

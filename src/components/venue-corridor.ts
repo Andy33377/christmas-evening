@@ -74,7 +74,7 @@ export async function loadCorridor(tiles: Tiles): Promise<Corridor | null> {
     if (/STONE/.test(name)) detail(m, "stone", marble, STONE);
     else if (/BRICK/.test(name)) detail(m, "brick", brick, reliefBody([1.8, 1.8], 1.1, 0.75, 0.1));
     else if (/METRO/.test(name)) detail(m, "metro", tiles.weave, glazed(0.3, 0.1, 0.0045, 0.22, 0.05));
-    else if (/MARBLE/.test(name)) detail(m, "r-wc", marble, veins(1.7, 2.6) + tiled(0.6, 0.3, 0.004, 0.55, { tone: 0.06, gloss: 0.35 }));
+    else if (/MARBLE/.test(name)) detail(m, "r-wc", marble, veins(2.4, 1.1) + tiled(0.6, 0.6, 0.004, 0.55, { tone: 0.05, gloss: 0.4 }));
     else if (/PLAIN/.test(name)) detail(m, "paint", tiles.weave, "diffuseColor.rgb *= 1. + (texture2D(tile, flatUv / .5).b - .5) * .05;");
     else if (/WOOD/.test(name)) detail(m, "oak", tiles.grain, WOOD);
     else if (/MIRROR/.test(name)) detail(m, "r-mirror", tiles.grain, "");
