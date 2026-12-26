@@ -1880,7 +1880,7 @@
   1.2,
   4.7
  ],
- "corridorHash": "9cfc5fc4",
+ "corridorHash": "0dc6f9d0",
  "corridor": {
   "door": {
    "x": -4.65,
@@ -1914,6 +1914,10 @@
    "z": 4.1,
    "w": 1.05,
    "h": 1.92
+  },
+  "photo": {
+   "z": 11.76,
+   "off": 0.4
   }
  }
 }

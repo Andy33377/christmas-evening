@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDownToLine, ArrowLeft, Backpack, Flower2, Gem, Gift, Hand, HandsFolded, Heart, HeartHandshake, Sparkles, Star, X, type LucideIcon } from "lucide-react";
+import { ArrowDownToLine, ArrowLeft, Backpack, Camera, Flower2, Gem, Gift, Hand, HandsFolded, Heart, HeartHandshake, Sparkles, Star, X, type LucideIcon } from "lucide-react";
 import { GEAR, ITEMS, PROPOSE, type ItemId } from "@/lib/shop/items";
 import { haptic } from "@/lib/telegram/webapp-client";
 
-export type ActionId = "pray" | "kneel" | "salam" | "hug" | "propose" | "bag" | `give-${ItemId}` | ItemId;
+export type ActionId = "pray" | "kneel" | "salam" | "hug" | "propose" | "bag" | "photo" | `give-${ItemId}` | ItemId;
 
 const ICONS: Record<ItemId, LucideIcon> = { ring: Gem, bouquet: Flower2, sparkler: Sparkles };
 
@@ -68,6 +68,20 @@ export function ActionWheel({ owned, wear, praying, kneeling, onPick, onClose }:
           </button>
         );
       })}
+      {/* девятой в круге тесно на маленьком экране: фото стоит отдельно, в углу */}
+      {!gifts && (
+        <button
+          type="button"
+          onClick={() => {
+            haptic("tap");
+            onPick("photo");
+          }}
+          className="press absolute bottom-[calc(var(--safe-bottom)+16px)] right-[calc(var(--safe-right)+16px)] flex h-17 w-17 flex-col items-center justify-center gap-0.5 rounded-full bg-night text-[11px] font-medium leading-tight text-ivory"
+        >
+          <Camera aria-hidden size={24} />
+          Фото
+        </button>
+      )}
     </div>
   );
 }
