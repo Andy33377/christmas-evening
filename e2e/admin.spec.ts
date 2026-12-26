@@ -164,7 +164,17 @@ test("рассылка всем, кто открывал бота: себе, п�
   await botUpdate(page.request, { message: { chat: { id: 402, type: "private" }, from: { id: 402 }, text: "/start" } });
   await botUpdate(page.request, { message: { chat: { id: 403, type: "private" }, from: { id: 403 }, text: "стоп" } });
   await login(page, "Сообщения");
-  // первой открыта рассылка про подарки: пар ещё нет, поэтому в бот слать некому
+  // первой открыта рассылка про новый квест
+  const quest = page.getByAltText("Баннер «Новый квест»");
+  await expect.poll(() => quest.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(1280);
+  const wide = page.viewportSize()!;
+  await page.setViewportSize({ width: 360, height: 740 });
+  // на телефоне названия рассылок не налезают друг на друга
+  expect(await page.getByRole("group", { name: "Какая рассылка" }).getByRole("button").evaluateAll((all) => all.filter((b) => b.scrollWidth > b.clientWidth).length)).toBe(0);
+  await page.screenshot({ path: "test-results/broadcast-quest.png" });
+  await page.setViewportSize(wide);
+  // подарки: пар ещё нет, поэтому в бот слать некому
+  await page.getByRole("button", { name: "Подпишите подарки" }).click();
   const gifts = page.getByAltText("Баннер «Подпишите подарки»");
   await expect.poll(() => gifts.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(1280);
   await expect(page.getByRole("button", { name: "Только в бот (0)" })).toBeDisabled();

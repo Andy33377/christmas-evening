@@ -4,18 +4,18 @@ import type { BroadcastState } from "@/lib/broadcast/service";
 import { formatEventTime } from "@/lib/time";
 import { confirmAction } from "@/lib/telegram/webapp-client";
 import { api, ApiError } from "../api";
-import { Btn, Card, Field, Segmented, Textarea, useAdmin, useData } from "../kit";
+import { Btn, Card, Field, Textarea, useAdmin, useData } from "../kit";
 
 type Portion = { sent: number; failed: number; more: boolean; wait: number };
 
-const KINDS = (["gifts", "open", "soon"] as const).map((id) => ({ id, label: BROADCASTS[id].label }));
+const KINDS = (["quest", "gifts", "open", "soon"] as const).map((id) => ({ id, label: BROADCASTS[id].label }));
 
 /** Баннер, текст и кнопка в приложение: постом в группу и сообщением в бот */
 export function BroadcastCard() {
   const { run } = useAdmin();
   const { data, refresh } = useData<BroadcastState>("broadcast", 5000);
-  const [kind, setKind] = useState<BroadcastKind>("gifts");
-  const [texts, setTexts] = useState<Record<BroadcastKind, string>>({ gifts: BROADCASTS.gifts.text, open: BROADCASTS.open.text, soon: BROADCASTS.soon.text });
+  const [kind, setKind] = useState<BroadcastKind>("quest");
+  const [texts, setTexts] = useState<Record<BroadcastKind, string>>({ quest: BROADCASTS.quest.text, gifts: BROADCASTS.gifts.text, open: BROADCASTS.open.text, soon: BROADCASTS.soon.text });
   const text = texts[kind];
   if (!data) return null;
   const { last, group } = data;
@@ -65,7 +65,19 @@ export function BroadcastCard() {
   return (
     <Card title="Рассылка в группу и в бот" hint="Бот может написать только тем, кто нажимал «Запустить» и не заблокировал его. Написавшим «стоп» не отправляем.">
       <div className="space-y-4">
-        <Segmented label="Какая рассылка" value={kind} options={KINDS} onChange={setKind} />
+        <div role="group" aria-label="Какая рассылка" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {KINDS.map((k) => (
+            <button
+              key={k.id}
+              type="button"
+              aria-pressed={kind === k.id}
+              onClick={() => setKind(k.id)}
+              className={`h-11 whitespace-nowrap rounded-full px-1 text-[13px] font-medium transition-colors ${kind === k.id ? "bg-ivory/18 text-ivory" : "bg-ivory/7 text-soft"}`}
+            >
+              {k.label}
+            </button>
+          ))}
+        </div>
         {early && <p className="text-[14px] text-ivory">Рассадка сейчас закрыта. Сначала откройте её в разделе «Рассадка».</p>}
         {onlyFriends && (
           <p className="text-[14px] text-ivory">
