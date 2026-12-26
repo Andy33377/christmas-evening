@@ -179,11 +179,13 @@ let parked: Block[] = [];
 export const parkCars = (cars: readonly Car[]) => void (parked = cars.map(carBlock));
 /** Открытые ворота машине не мешают: узкий проём и без них непросто пройти */
 const shutLeaves = () => leaves.filter((_, i) => !DOORS[i].open);
+/** Дальше каменной стены, в саду, машины не ездят */
+const GATEWAY = 31.5;
 /** Может ли машина оказаться здесь: не на сугробе, не в воротах, не в другой машине и не на человеке. Из тесноты выехать можно */
 export function carFits(now: Car, next: Car, cars: readonly Car[], people: readonly Spot[]): boolean {
   const [a, b] = [carBlock(now), carBlock(next)];
   const rim = corners(b);
-  if (![...rim, ...rim.map((p, i) => ({ x: (p.x + rim[(i + 1) % 4].x) / 2, z: (p.z + rim[(i + 1) % 4].z) / 2 }))].every((p) => within(p, 0.01, CAR.y))) return false;
+  if (![...rim, ...rim.map((p, i) => ({ x: (p.x + rim[(i + 1) % 4].x) / 2, z: (p.z + rim[(i + 1) % 4].z) / 2 }))].every((p) => p.z < GATEWAY && within(p, 0.01, CAR.y))) return false;
   const around = new Set<Block>();
   for (let i = -3; i <= 3; i++)
     for (let j = -1; j <= 1; j++) {

@@ -3,7 +3,7 @@ import { createHallScene } from "@/components/hall-scene";
 import { loadCorridor } from "@/components/venue-corridor";
 import { loadVenue } from "@/components/venue-model";
 import { loadPart } from "@/components/venue-rooms";
-import { CHAINS, type Part } from "@/lib/rooms";
+import { CHAINS, outdoors, type Part } from "@/lib/rooms";
 import { SKIN, type Grid } from "@/lib/solid";
 import { openPart, ZONES } from "@/lib/walk";
 
@@ -36,7 +36,7 @@ async function solid(): Promise<{ head: Omit<Grid, "hash">; cells: string }> {
   roots.splice(0, 1, ...[...seen].map((o): [Part, THREE.Object3D] => ["hall", o]));
 
   // карта нужна только там, где бывает камера: над полом комнат и двора
-  const boxes = ZONES.map((q) => ({ x0: q.x0 - 0.1, x1: q.x1 + 0.1, z0: q.z0 - 0.1, z1: q.z1 + 0.1, y0: Math.min(q.y0, q.y1) - 0.1, y1: Math.min(q.c, Math.max(q.y0, q.y1) + 4.2) + 0.1, kind: q.part !== "yard" && q.part !== "back" ? 2 : q.c > 8 ? 1 : 3 }));
+  const boxes = ZONES.map((q) => ({ x0: q.x0 - 0.1, x1: q.x1 + 0.1, z0: q.z0 - 0.1, z1: q.z1 + 0.1, y0: Math.min(q.y0, q.y1) - 0.1, y1: Math.min(q.c, Math.max(q.y0, q.y1) + 4.2) + 0.1, kind: !outdoors(q.part) ? 2 : q.c > 8 ? 1 : 3 }));
   const lo = (k: "x0" | "y0" | "z0") => Math.min(...boxes.map((b) => b[k]));
   const hi = (k: "x1" | "y1" | "z1") => Math.max(...boxes.map((b) => b[k]));
   const head = { x: lo("x0"), y: lo("y0"), z: lo("z0"), nx: Math.ceil((hi("x1") - lo("x0")) / STEP), ny: Math.ceil((hi("y1") - lo("y0")) / STEP), nz: Math.ceil((hi("z1") - lo("z0")) / STEP), step: STEP };
@@ -78,7 +78,7 @@ async function solid(): Promise<{ head: Omit<Grid, "hash">; cells: string }> {
     }
     for (const c of o.children) if (c.visible) visit(c, own);
   };
-  for (const [part, root] of roots) visit(root, part === "yard" ? [1] : part === "back" ? [1, 3] : [2]);
+  for (const [part, root] of roots) visit(root, part === "back" ? [1, 3] : outdoors(part) ? [1] : [2]);
   let cellsText = "";
   for (let i = 0; i < cells.length; i += 32768) cellsText += String.fromCharCode(...cells.subarray(i, i + 32768));
   return { head, cells: btoa(cellsText) };

@@ -515,7 +515,7 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
       cast = now_;
       recast();
       let seen = false;
-      const outside = me && me.feet > -1 && me.x < -7 && me.z < 20;
+      const outside = me && me.feet > -1 && (me.z > 17.5 || me.x < -7);
       if (outside || (run && !STUDIO.includes(run.errand))) void summon(false);
       if (me && me.feet < -1) void summon(true);
       for (const p of people) {

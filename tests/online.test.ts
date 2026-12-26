@@ -394,3 +394,18 @@ describe("сервер прогулки", () => {
     all.forEach((p) => p.ws.close());
   }, 20_000);
 });
+
+describe("сад и конец улицы", () => {
+  it("дальше 30 м человек виден на своём месте, а сервер принимает его числа", () => {
+    for (const [x, z] of [[0, 0], [29.9, -29.9], [-41.5, -31.8], [-21.9, 47.5], [31, 63], [-0.6, 30], [-0.6, 30.1], [-0.6, 40], [-0.6, 40.1]])
+      for (const yaw of [0, 3.1, -3.1]) {
+        const row = pack(0, { ...STAND, x, z, yaw });
+        expect(Math.max(Math.abs(row[1]), Math.abs(row[2]))).toBeLessThanOrEqual(3000);
+        expect(Math.abs(row[4])).toBeLessThanOrEqual(100_000);
+        const { pose } = unpack(row);
+        expect([pose.x, pose.z, pose.yaw].map((v) => Math.round(v * 100) / 100)).toEqual([x, z, yaw].map((v) => (v === 0 ? expect.closeTo(0) : v)));
+      }
+    // возле зала всё как раньше: старые телефоны это понимают
+    expect(pack(0, { ...STAND, x: 1, z: 2, yaw: 0.5 }).slice(1, 5)).toEqual([100, 200, 0, 50]);
+  });
+});

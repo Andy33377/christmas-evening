@@ -9,7 +9,7 @@ type Place = Spot & { feet: number };
 /** Все точки, куда можно дойти от начала прогулки, со всеми лестницами */
 function reachable(step = STEP): Place[] {
   // считаем от начала: иначе половинки шага округляются то туда, то сюда, и клетки теряются
-  const key = (p: Place) => `${Math.round((p.x - WALK_START.x) / step)}:${Math.round((p.z - WALK_START.z) / step)}:${Math.round(p.feet)}`;
+  const key = (p: Place) => `${Math.round((p.x - WALK_START.x) / step)}:${Math.round((p.z - WALK_START.z) / step)}:${Math.round(p.feet / 0.4)}`; // под лестницей и на её нижней ступени — разные места
   const start = { ...WALK_START, feet: 0 };
   const seen = new Map([[key(start), start]]);
   const queue = [start];
@@ -269,7 +269,7 @@ describe("прогулка по залу", { timeout: 40_000 }, () => {
     const names = new Set(PLACES.map((r) => r.name));
     const lit = new Set([...found.values()].flatMap((s) => s.rooms));
     for (const name of lit) expect(names.has(name), name).toBe(true);
-    for (const name of names) if (!/Лестница|[Дд]вор|Улица|Стоянка|Сад/.test(name)) expect(lit.has(name), `свет: ${name}`).toBe(true);
+    for (const name of names) if (!/Лестница|[Дд]вор|Улица|Стоянка|[Сс]ад/.test(name)) expect(lit.has(name), `свет: ${name}`).toBe(true);
   });
 
   it("стул можно толкнуть, но не сквозь стену и не вместе с сидящим", () => {
@@ -391,6 +391,24 @@ describe("прогулка по залу", { timeout: 40_000 }, () => {
       expect(partAt(p, 3.72)).toBe("attic");
       expect(floorAt(p, 0)).toBeLessThan(1);
     }
+  });
+});
+
+describe("Рождественский сад", () => {
+  afterEach(() => {
+    resetWalk();
+    PARTS.forEach(openPart);
+  });
+  it("от лестницы за церковью до ёлки доходят через ворота в стене, а сквозь стену — нет", () => {
+    PARTS.forEach(openPart);
+    const go = (x: number) => {
+      let p: Spot = { x, z: 29 };
+      for (let i = 0; i < 1500; i++) p = move(p, 0, 0.01, floorAt(p, -0.3));
+      return p.z;
+    };
+    expect(go(-0.6)).toBeGreaterThan(40);
+    expect(go(-17.5)).toBeLessThan(32.2);
+    expect(partAt({ x: -0.6, z: 40 }, -0.27)).toBe("garden");
   });
 });
 

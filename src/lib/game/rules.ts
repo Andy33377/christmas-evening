@@ -51,6 +51,8 @@ export const DEEDS = {
   guest: 90, park: 80, trip: 50, taxi: 60, snow: 40, sand: 30, snowman: 40, birds: 25, sled: 25, lanterns: 35, poster: 30, flyers: 35, tea: 30, cleancar: 35, carols: 45,
   parcel: 35, wood: 35, water: 35, wallet: 30, bags: 35, trash: 40,
   sky: 15, bench: 10, gate: 10,
+  // в саду за церковью
+  gtree: 40, gfire: 35, gcocoa: 40, grink: 35, gslide: 30, gmaze: 50,
   // в церкви
   register: 10, tolya: 50, thanks: 20, candles: 30, songs: 30, toys: 25, jar: 40, coat: 20, mics: 20, teak: 30, pie: 30, attic: 45, tinsel: 40,
   // в студии Эдика
@@ -154,6 +156,7 @@ export const BADGES: readonly { id: string; title: string; about: string; got: (
   { id: "team", title: "Одна команда", about: "Сделать все задания вместе", got: (t) => TEAM.every((q) => t.done.has(q.id)) },
   { id: "guest", title: "Гость вечера", about: "Зарегистрироваться за баллы", got: (t) => t.done.has("register") },
   { id: "driver", title: "Водитель", about: "Припарковать машину, прокатиться и подвезти соседку", got: (t) => ["park", "trip", "taxi"].every((d) => t.done.has(d)) },
+  { id: "garden", title: "Садовник", about: "Сделать все задания в саду", got: (t) => (["gtree", "gfire", "gcocoa", "grink", "gslide", "gmaze"] as const).every((d) => t.done.has(d)) },
   { id: "studio", title: "Съёмочная группа", about: "Сделать все задания Эдика в студии", got: (t) => ["report", "montage", "script", "chroma"].every((d) => t.done.has(d)) },
   { id: "quiz10", title: "Знаток", about: "10 верных ответов", got: (t) => t.quiz >= 10 },
   { id: "quiz40", title: "Книжник", about: "40 верных ответов", got: (t) => t.quiz >= 40 },
