@@ -39,7 +39,7 @@ describe("движение других людей", () => {
       expect(unpack(row).pose.feet).toBeCloseTo(feet, 2);
     }
     // чердак выше двух метров — не нижний этаж, а сад за церковью дальше границы сервера
-    for (const [z, feet] of [[12, 3.6], [36.5, -0.3], [21, 2.4]]) {
+    for (const [z, feet] of [[12, 3.6], [36.5, -0.3], [21, 2.4], [4, 3.72], [16.9, 3.72], [4, 4.3], [20, 2.1], [23, 0.4], [20, 3.9], [31.4, -0.3], [10, -2.7]]) {
       const row = pack(0, { ...STAND, z, feet });
       expect(Math.abs(row[2])).toBeLessThanOrEqual(3000);
       expect(row[7]).toBeLessThanOrEqual(60);

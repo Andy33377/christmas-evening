@@ -76,7 +76,8 @@ void main() {
   #include <colorspace_fragment>
 }`,
   });
-  const mesh = new THREE.Mesh(new THREE.CircleGeometry(230, 48).rotateX(-Math.PI / 2), m);
+  // мелкими кусками и с дырой под двором: огромный треугольник под самыми ногами теряет точность и ложится поверх плитки
+  const mesh = new THREE.Mesh(new THREE.RingGeometry(5, 230, 48, 6).rotateX(-Math.PI / 2), m);
   mesh.position.set(-10, GROUND - 0.12, 0);
   return shown(mesh);
 }
