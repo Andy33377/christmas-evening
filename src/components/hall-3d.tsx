@@ -8,8 +8,8 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HALL, SEATS, TABLES } from "@/lib/hall-layout";
 import type { Hero } from "@/lib/heroes";
 import { CHAINS, type Part } from "@/lib/rooms";
-import { astray, atSwitches, atTithe, ceilingAt, chairAhead, clearance, deskChair, doorAhead, doorOpen, dropChair, escape, floorAt, free, heldChair, holdChair, knocks, LIFT, move, openPart, partAt, pinChairs, pinned, placeNumber, pushing, resetWalk, setDoor, SIT_SECONDS, sitting, switchAhead, takeChair, turn, WALK, WALK_START, type Chair, type Spot } from "@/lib/walk";
-import { LAMPS, seatById, STAGE_FOCUS, toWorld, VENUE } from "@/lib/venue";
+import { astray, atSwitches, atTithe, ceilingAt, chairAhead, clearance, deskChair, doorAhead, doorOpen, dropChair, escape, floorAt, free, heldChair, holdChair, isOpen, knocks, LIFT, move, openPart, partAt, pinChairs, pinned, placeNumber, pushing, resetWalk, setDoor, SIT_SECONDS, sitting, switchAhead, takeChair, turn, WALK, WALK_START, type Chair, type Spot } from "@/lib/walk";
+import { CORRIDOR, LAMPS, seatById, STAGE_FOCUS, toWorld, VENUE } from "@/lib/venue";
 import { Snowfall } from "./app/winter";
 import { createHallScene } from "./hall-scene";
 import type { SeatVisual } from "./seat-map";
@@ -119,10 +119,12 @@ const DOOR_TAP = 2.4;
 type Api = { focusTable: (n: number, seatId?: string) => void; stageView: (id: string) => void; cover: () => void; ready: (h: Hero) => Promise<void>; walk: () => void; join: (h: Hero) => void; wear: (mask: number) => void; renew: () => void; /** взять поручение; null — отложить */ errand: (id: Deed | null) => void; /** общая вещь на сервере прогулки; false — связи нет или в зале больше никого */ flag: (key: number, value: number) => boolean; leaveStageView: () => void; reset: () => void; invalidate: () => void; cam: Camcorder; hall: ReturnType<typeof createHallScene> };
 
 const TAP_PX = 8;
+/** Стена зала с дверью в коридор */
+const VENUE_BACK = HALL.height / 200;
 /** Дальше этого расстояния стулья мелкие: нажатие сначала приближает стол */
 const PICK_DISTANCE = 11;
-/** Дольше ждать модель зала нельзя: человек пришёл выбрать место */
-const MODEL_TIMEOUT = 9000;
+/** Дольше ждать модель зала нельзя: человек пришёл выбрать место. В запасном зале нет двери в коридор, поэтому не торопимся */
+const MODEL_TIMEOUT = 20_000;
 const INTRO_KEY = "venueIntro2";
 /** Сколько самое меньшее видна церковь и сколько длится пролёт в зал */
 const CHURCH_MS = 2600;
@@ -459,9 +461,14 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
           hall.useCorridor(c);
           unlock("corridor");
           invalidate();
-          void loadRooms(has).catch(() => {}); // меню ждёт только коридор, остальная церковь догоняет
+          void loadRooms(has); // меню ждёт только коридор, остальная церковь догоняет
         },
-        () => void (door = null), // сеть подвела — попробуем при следующей прогулке
+        async () => {
+          // сеть подвела: без коридора из зала не выйти, поэтому пробуем снова сами
+          await new Promise((r) => setTimeout(r, 3000));
+          door = null;
+          if (!disposed && (before || covered)) void openDoor();
+        },
       ));
     };
     /** помещения, чьи модели уже на месте; в них можно войти, пока идёт прогулка */
@@ -470,10 +477,22 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       ready.push(part);
       if (before) openPart(part);
     };
+    /** сеть моргнула — пробуем ещё, пока не получится: иначе комната осталась бы закрытой до конца прогулки */
+    const insist = async <T,>(get: () => Promise<T>): Promise<T | null> => {
+      for (let pause = 2000; !disposed; pause = Math.min(pause * 2, 20_000)) {
+        try {
+          return await get();
+        } catch {
+          await new Promise((r) => setTimeout(r, pause));
+        }
+      }
+      return null;
+    };
     /** остальная церковь приходит по очереди, между частями телефон успевает рисовать прогулку */
     const loadRooms = async (has: Tiles) => {
-      const dressing = hall.useExtra(await loadExtra());
-      if (disposed) return;
+      const extra = await insist(loadExtra);
+      if (disposed || !extra) return;
+      const dressing = hall.useExtra(extra);
       if (dressing) {
         await prepare(dressing.sample, true);
         if (disposed) return;
@@ -482,7 +501,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       }
       for (const chain of CHAINS)
         for (const part of chain) {
-          const m = await loadPart(part, has).catch(() => null);
+          const m = await insist(() => loadPart(part, has));
           if (disposed) return;
           if (!m) break;
           await prepare(m.root, true);
@@ -759,6 +778,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       lightsKey = key;
       setLights(now);
     };
+    let waitNote = 0;
     let doorShown: DoorAct = null;
     const offerDoor = (next: DoorAct) => {
       if (next !== doorShown) setDoorAct((doorShown = next));
@@ -976,6 +996,11 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
           roomLights.set(name, !roomLights.on(name));
           haptic("tap");
         });
+      }
+      // дверь зала заперта, пока коридор не пришёл: говорим об этом, а то кажется, что выхода нет
+      if (!isOpen("corridor") && performance.now() > waitNote && w.at.z > VENUE_BACK - 1.2 && Math.abs(w.at.x - CORRIDOR.door.x) < 1.2) {
+        waitNote = performance.now() + 8000;
+        setToast("Коридор ещё загружается. Подождите немного");
       }
       if (!w.press || w.press.done) offerDoor(leaf ? (leaf.open ? "close" : "open") : null);
       // дверь: кнопкой, клавишей «действие», если рядом нет стула, или нажатием на саму створку

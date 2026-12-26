@@ -313,3 +313,23 @@ test("Эдик: сценка без микрофона и зелёный фон"
   }
   await awarded("chroma");
 });
+
+test("из зала можно выйти, даже если коридор загрузился не с первого раза", async ({ page }) => {
+  test.setTimeout(150_000);
+  let asked = 0;
+  await page.route("**/models/corridor.glb*", async (route) => {
+    // под меню сеть «лежит», на прогулке оживает
+    if (++asked === 1 || !(await page.getByRole("application", { name: "Прогулка по залу" }).isVisible())) await route.abort();
+    else await route.continue();
+  });
+  await startAt(page, -4.65, 6.6, { yaw: Math.PI });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openSeating(page, 301, { mode: "3d" });
+  await ready(page);
+  await enterHall(page);
+  await expect(page.getByText("Коридор ещё загружается")).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => asked, { timeout: 30_000 }).toBeGreaterThan(1);
+  await page.waitForTimeout(6000); // модель разбирается и встаёт на место
+  // за проёмом коридор, в его конце двери на лестницу и на улицу
+  await holdUntil(page, ["KeyW"], page.getByRole("button", { name: /^(Открыть|Закрыть)/ }), 60_000);
+});

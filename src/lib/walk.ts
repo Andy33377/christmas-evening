@@ -316,6 +316,8 @@ export function resetWalk() {
   away.clear();
   rocks.clear();
   press = null;
+  yielding.clear();
+  vain = 0;
   knocks.length = 0;
   leaves = DOORS.map(leaf);
   for (const c of LOOSE) if (astray(c)) putChair(c, c.home);
@@ -387,6 +389,8 @@ function rock(c: Loose, dx: number, dz: number, a: number) {
 }
 /** Во что человек упёрся и сколько уже давит, м непройденного пути */
 let press: { c: Loose; far: number } | null = null;
+/** Сколько человек шёл в сдвинутый стул и не продвинулся, м */
+let vain = 0;
 /** Ножки сразу не едут: задетый на ходу стул остаётся на месте, сдвинется только тот, на который давят */
 const GRIP = 0.22;
 /** Насколько толкать стул медленнее, чем идти рядом с ним */
@@ -433,13 +437,19 @@ export function free(at: Spot, feet = 0, { chairs = true, doors = true } = {}): 
   if (doors) for (const b of leaves) if (standing(b, feet) && hits(b, at, r)) return false;
   return !chairs || !inTheWay(at, feet);
 }
+/**
+ * Сдвинутые стулья, которые не поддались: их поставили в проёме, на них сидят, или они сцепились. Стулья общие для всех,
+ * и один такой запер бы зал каждому. Кто упёрся и давит, проходит насквозь; отошёл — стул снова настоящий.
+ */
+const yielding = new Set<Loose>();
+const GIVE_UP = 0.6;
 /** Стул, который мешает пройти */
 function inTheWay(at: Spot, feet: number): Loose | undefined {
   const [i, j] = [Math.floor(at.x / AROUND), Math.floor(at.z / AROUND)];
   for (let a = i - 1; a <= i + 1; a++)
     for (let b = j - 1; b <= j + 1; b++)
       for (const c of chairCells.get(chairCell(a, b)) ?? []) {
-        if (inHands(c) || !opened.has(c.part) || Math.abs(feet - c.y) > 0.75) continue;
+        if (inHands(c) || yielding.has(c) || !opened.has(c.part) || Math.abs(feet - c.y) > 0.75) continue;
         if (hits(seatBlocks.get(c.id)!, at, WALK.radius)) return c;
       }
 }
@@ -456,6 +466,7 @@ export function move(from: Spot, dx: number, dz: number, feet = floorAt(from), f
   pushing.count = 0;
   let touched = false;
   let at = from;
+  for (const c of yielding) if (Math.hypot(c.x - from.x, c.z - from.z) > 1.2) yielding.delete(c);
   for (let i = 0; i < steps; i++) {
     let [sx, sz] = [dx / steps, dz / steps];
     const slide = (a: number) => ({ x: at.x + (sx * Math.cos(a) - sz * Math.sin(a)) * Math.cos(a), z: at.z + (sx * Math.sin(a) + sz * Math.cos(a)) * Math.cos(a) });
@@ -484,6 +495,18 @@ export function move(from: Spot, dx: number, dz: number, feet = floorAt(from), f
     feet = Math.max(feet, floorAt(at, feet));
   }
   if (force > 0 && !touched && (dx || dz)) press = null;
+  const want = Math.hypot(dx, dz);
+  if (force > 0 && want) {
+    // топчется на месте: считается и тот, кого водит вдоль стула туда-сюда
+    const gone = ((at.x - from.x) * dx + (at.z - from.z) * dz) / want;
+    const c = gone < want * 0.25 ? inTheWay({ x: at.x + (dx / want) * 0.06, z: at.z + (dz / want) * 0.06 }, feet) : undefined;
+    if (!c) vain = Math.max(0, vain - gone);
+    else if (astray(c) && (vain += want - gone) > GIVE_UP) {
+      // в куче за одним стулом стоит другой: расступаются все, кто рядом
+      for (const o of LOOSE) if (o.part === c.part && astray(o) && Math.hypot(o.x - c.x, o.z - c.z) < 1) yielding.add(o);
+      vain = 0;
+    }
+  }
   return at;
 }
 /** Идёт ли створка этой двери сквозь человека, пока открывается или закрывается */
