@@ -2,6 +2,8 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { cancelBroadcast, getBroadcastState, postToGroup, rememberBotUser, sendBroadcast, startBroadcast } from "@/lib/broadcast/service";
 import { BROADCASTS, toHtml } from "@/lib/broadcast/text";
+import { STUDIO } from "@/lib/game/errands";
+import { DEEDS } from "@/lib/game/rules";
 import { optOut } from "@/lib/comms/service";
 import { botApi } from "@/lib/telegram/bot-api";
 import { ADMIN_ID, resetDb } from "./helpers/db";
@@ -84,6 +86,15 @@ describe("рассылка всем, кто открывал бота", () => {
       expect(JSON.stringify(p)).not.toMatch(/Аня|Боря|Вера|Глеб/);
     }
     expect(await startBroadcast(ADMIN_ID, "gifts", BROADCASTS.gifts.text)).toEqual({ ok: false, error: "nobody_left" });
+  });
+
+  it("«Новый квест»: обещанные баллы сходятся с игрой, текст помещается под картинку", async () => {
+    const { text, image } = BROADCASTS.quest;
+    expect(text).toContain(`до ${STUDIO.reduce((s, e) => s + DEEDS[e.id], 0)} за`);
+    expect(text.length).toBeLessThanOrEqual(1000);
+    expect(await startBroadcast(ADMIN_ID, "quest", text)).toEqual({ ok: true, count: 3 });
+    await sendBroadcast(ORIGIN);
+    expect(api.mock.calls[0][1]).toMatchObject({ photo: `${ORIGIN}${image}`, reply_markup: { inline_keyboard: [[{ text: "Войти в зал" }]] } });
   });
 
   it("сто человек получают сообщение за несколько секунд, каждый по разу; баннер скачивается однажды", async () => {

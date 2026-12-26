@@ -4,7 +4,7 @@ import { sight, type Spot } from "../walk";
 import { GIFTS, seedOf, STAR_PARTS, type Deed } from "./rules";
 
 /** Вещи в зале, с которыми можно что-то сделать. Места в метрах сцены, предметы — как в build_venue.py и build_corridor.py */
-export type ThingId = "piano" | "bible" | "verse" | "order" | "slides" | "lights" | "gifts" | "manger" | "lost" | (typeof STAR_PARTS)[number];
+export type ThingId = "piano" | "bible" | "verse" | "order" | "slides" | "lights" | "gifts" | "manger" | "lost" | "photo" | (typeof STAR_PARTS)[number];
 export type Thing = Spot & { id: ThingId; /** высота над полом зала: сюда тянется рука */ y: number; reach: number; label: string };
 
 const stage = toWorld(STAGE.x + STAGE.width / 2, STAGE.y + STAGE.height / 2);
@@ -39,6 +39,11 @@ export const RACE = {
   ] as Spot[],
 };
 
+/** Фотозона с бархатом: где стоит ткань */
+export const BOOTH: Spot = { x: CORRIDOR.x0 + CORRIDOR.photo.off, z: CORRIDOR.photo.z };
+/** Снимок сделан у фотозоны: человек рядом, и камера смотрит в её сторону. look — куда смотрит камера */
+export const atBooth = (at: Spot, look: Spot) => Math.hypot(at.x - BOOTH.x, at.z - BOOTH.z) < 2.6 && look.x < -0.5;
+
 const FIXED: Thing[] = [
   { id: "piano", x: stage.x - 3.85, z: stage.z + 1.3, y: S + 0.75, reach: 1.6, label: "Играть" },
   { id: "bible", x: stage.x + 4.23, z: stage.z + 0.59, y: S + 0.8, reach: 1.5, label: "Читать" },
@@ -48,6 +53,7 @@ const FIXED: Thing[] = [
   { id: "lights", x: stage.x - 2.05, z: back + 1.25, y: S + 1.1, reach: 2.3, label: "Огоньки" },
   { id: "gifts", x: stage.x + 2.06, z: back + 1.7, y: S + 0.4, reach: 2.1, label: "Подарок" },
   { id: "manger", x: stage.x, z: back + 1.67, y: S + 0.7, reach: 1.9, label: "Ясли" },
+  { id: "photo", x: BOOTH.x, z: BOOTH.z, y: 1.2, reach: 2.2, label: "Фото" },
   ...STAR_PARTS.map((id) => ({ id, x: PARTS[id][0], y: PARTS[id][1], z: PARTS[id][2], reach: 1.4, label: "Взять" })),
 ];
 /** Все вещи этого дня */

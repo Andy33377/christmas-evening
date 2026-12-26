@@ -38,11 +38,15 @@ describe("движение других людей", () => {
       expect(row[3]).toBeLessThanOrEqual(600);
       expect(unpack(row).pose.feet).toBeCloseTo(feet, 2);
     }
-    // чердак стоит над нижним этажом, а лестница к нему — за церковью: высоты не путаются
-    for (const [z, feet] of [[4, 3.72], [16.9, 3.72], [4, 4.3], [17, 3.72], [20, 2.1], [23, 0.4], [20, 3.9], [10, -2.7]]) {
+    // чердак выше двух метров — не нижний этаж, а сад за церковью дальше границы сервера
+    for (const [z, feet] of [[12, 3.6], [36.5, -0.3], [21, 2.4], [4, 3.72], [16.9, 3.72], [4, 4.3], [20, 2.1], [23, 0.4], [20, 3.9], [31.4, -0.3], [10, -2.7]]) {
       const row = pack(0, { ...STAND, z, feet });
-      expect(row[3]).toBeLessThanOrEqual(600);
-      expect(unpack(row).pose.feet).toBeCloseTo(feet, 2);
+      expect(Math.abs(row[2])).toBeLessThanOrEqual(3000);
+      expect(row[7]).toBeLessThanOrEqual(60);
+      const { pose } = unpack(row);
+      expect(pose.z).toBeCloseTo(z, 2);
+      expect(pose.feet).toBeCloseTo(feet, 2);
+      expect(pose.out).toBe(0);
     }
     for (const [kneel, air] of [[1, false], [0.5, true], [0, true]] as const) expect(unpack(pack(0, { ...STAND, pray: 1, kneel, air })).pose).toMatchObject({ pray: 1, kneel, air });
     // сервер (и старый тоже) принимает позу не длиннее пяти цифр

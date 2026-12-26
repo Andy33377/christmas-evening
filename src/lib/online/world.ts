@@ -14,7 +14,10 @@ export const PARTY = 901;
 export const MUSIC = 902;
 
 export type Flag = { key: number; read(): number; write(value: number): void; /** дверь: где она, чтобы слышать её скрип */ door?: (typeof DOORS)[number] };
-const doors = [...new Map(DOORS.map((d) => [d.key, d])).values()];
+const all = [...new Map(DOORS.map((d) => [d.key, d])).values()];
+/** Номера у телефонов с прошлой версией сайта должны остаться прежними, поэтому новые двери встают в конец */
+const late = (d: (typeof all)[number]) => d.key === "yard.lot" || d.part === "back";
+const doors = [...all.filter((d) => !late(d)), ...all.filter(late)];
 export const doorFlags: Flag[] = doors.map((door, key) => ({
   key,
   door,
@@ -29,12 +32,12 @@ const numbers = new Map(LOOSE.map((c, i) => [c, i]));
 export const chairNumber = (c: Loose) => numbers.get(c)!;
 type Place = Pick<Loose, "x" | "z" | "y" | "yaw">;
 /** Стул целыми числами: сантиметры и сотые радиана. Последнее число сервер ждёт по старой памяти: раньше стулья падали */
-export const packChair = (c: Loose): number[] => [chairNumber(c), Math.round(c.x * 100), Math.round(c.z * 100), Math.round(up(c.y, Math.round(c.z * 100) / 100) * 100), Math.round(Math.atan2(Math.sin(c.yaw), Math.cos(c.yaw)) * 100), 0];
+export const packChair = (c: Loose): number[] => [chairNumber(c), Math.round(c.x * 100), Math.round(c.z * 100), Math.round(up(c.y) * 100), Math.round(Math.atan2(Math.sin(c.yaw), Math.cos(c.yaw)) * 100), 0];
 /** Где стоит стул; без координат или почти на своём месте — ровно на нём, чтобы от округления ряды не съезжали */
 export function unpackChair(c: Loose, [x, z, y, yaw]: number[]): Place {
   if (x === undefined) return c.home;
   // стул мог оказаться за дверью, в чужой комнате: там его не видно
-  const p = { x: x / 100, z: z / 100, y: down(y / 100, z / 100), yaw: yaw / 100 };
+  const p = { x: x / 100, z: z / 100, y: down(y / 100), yaw: yaw / 100 };
   if (partAt(p, p.y) !== c.part && partAt(c.home, c.home.y) === c.part) return c.home;
   return Math.hypot(p.x - c.home.x, p.z - c.home.z) < 0.012 && Math.abs(Math.sin((p.yaw - c.home.yaw) / 2)) < 0.006 && Math.abs(p.y - c.home.y) < 0.02 ? c.home : p;
 }

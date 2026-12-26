@@ -19,7 +19,7 @@ export type PartModel = { part: Part; root: THREE.Object3D; fit: Fittings; scree
 const f = (n: number) => n.toFixed(3);
 
 /** Плитка на стенах и полу: шаг в метрах, шов, на сколько он темнее, сдвиг рядов. Издали швы растворяются, а не рябят */
-const tiled = (w: number, h: number, joint: number, dark: number, { shift = 0, tone = 0.05, gloss = 0.16 } = {}) => `
+export const tiled = (w: number, h: number, joint: number, dark: number, { shift = 0, tone = 0.05, gloss = 0.16 } = {}) => `
 vec3 tn = normalize(cross(dFdx(wp), dFdy(wp))), te = normalize(cameraPosition - wp);
 if (dot(tn, te) < 0.) tn = -tn;
 vec2 cell = vec2(${f(w)}, ${f(h)}), q = flatUv / cell;
@@ -60,7 +60,7 @@ diffuseColor.rgb *= mix(vec3(1.), vec3(.5, .33, .22), knot * .8 * mix(.5, 1., ne
 diffuseColor.rgb *= 1. - near * .5 * (1. - smoothstep(.0015, .006 + px, side));`;
 
 /** Прожилки камня из картинки мрамора: strength — насколько они заметны */
-const veins = (size: number, strength: number) => `diffuseColor.rgb *= pow(texture2D(tile, flatUv / ${f(size)}).rgb / .9, vec3(${f(strength)}));`;
+export const veins = (size: number, strength: number) => `diffuseColor.rgb *= pow(texture2D(tile, flatUv / ${f(size)}).rgb / .9, vec3(${f(strength)}));`;
 
 /** Крашеные двери остаются гладкими, у деревянных видны волокна: дерево узнаётся по тёплому цвету. В осях створки, поэтому рисунок не плывёт */
 const GRAIN = `
