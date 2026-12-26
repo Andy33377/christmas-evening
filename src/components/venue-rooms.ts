@@ -427,15 +427,33 @@ export function dice(mesh: THREE.Mesh, cell = 15, least = 5000): THREE.Mesh[] {
   const { geometry: g, matrixWorld } = mesh;
   if (!g.index || g.index.count < least * 3) return [mesh];
   const at = g.getAttribute("position");
+  // каждая точка распаковывается один раз, а не для каждого треугольника: на телефоне это была заметная остановка
+  const local = new Float32Array(at.count * 3);
+  const near = new Int32Array(at.count);
   const p = new THREE.Vector3();
-  const cells = new Map<string, { index: number[]; box: THREE.Box3 }>();
-  for (let i = 0; i < g.index.count; i += 3) {
-    const [a, b, c] = [0, 1, 2].map((k) => g.index!.getX(i + k));
-    p.fromBufferAttribute(at, a).applyMatrix4(matrixWorld);
-    const key = `${Math.floor(p.x / cell)},${Math.floor(p.z / cell)}`;
-    const to = cells.get(key) ?? cells.set(key, { index: [], box: new THREE.Box3() }).get(key)!;
-    to.index.push(a, b, c);
-    for (const v of [a, b, c]) to.box.expandByPoint(p.fromBufferAttribute(at, v));
+  for (let i = 0; i < at.count; i++) {
+    p.fromBufferAttribute(at, i).toArray(local, i * 3);
+    p.applyMatrix4(matrixWorld);
+    near[i] = Math.floor(p.x / cell) * 65536 + Math.floor(p.z / cell);
+  }
+  const cells = new Map<number, { index: number[]; box: THREE.Box3 }>();
+  const order = g.index.array;
+  for (let i = 0; i < order.length; i += 3) {
+    const key = near[order[i]];
+    let to = cells.get(key);
+    if (!to) cells.set(key, (to = { index: [], box: new THREE.Box3() }));
+    const { min, max } = to.box;
+    for (let k = 0; k < 3; k++) {
+      const v = order[i + k];
+      to.index.push(v);
+      const x = local[v * 3], y = local[v * 3 + 1], z = local[v * 3 + 2];
+      if (x < min.x) min.x = x;
+      if (y < min.y) min.y = y;
+      if (z < min.z) min.z = z;
+      if (x > max.x) max.x = x;
+      if (y > max.y) max.y = y;
+      if (z > max.z) max.z = z;
+    }
   }
   const parts = [...cells.values()].map(({ index, box }) => {
     const piece = new THREE.BufferGeometry();
@@ -475,7 +493,9 @@ export async function loadPart(part: Exclude<Part, "hall" | "corridor">, tiles: 
   if (part === "yard" || part === "back") {
     const big: THREE.Mesh[] = [];
     root.traverse((o) => void (o instanceof THREE.Mesh && !/^(DOOR|CAR)/.test(o.name) && big.push(o)));
-    for (const m of big) dice(m);
+    for (const m of big) {
+      if (dice(m).length > 1) await new Promise((next) => setTimeout(next)); // между крупными сетками проходит кадр
+    }
   }
   for (const o of [...root.children]) if (o.name.startsWith("PANES")) o.traverse((c) => c instanceof THREE.Mesh && (c.material = pane()));
   // после flatten: материалы створок и стульев свои, общий разбор их не трогает

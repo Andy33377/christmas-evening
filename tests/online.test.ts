@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { wrap } from "@/components/others";
 import { createPace, keepDpr, startDpr } from "@/components/pace";

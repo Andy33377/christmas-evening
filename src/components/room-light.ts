@@ -38,7 +38,6 @@ function boxesOf(part: Part): Boxes {
   spread();
   return has;
 }
-let settled = true;
 /** разнести свет комнат по частям церкви */
 function spread() {
   for (const [part, b] of boxes) lampOf(part).forEach((lamp, i) => void (b.roomOn.value[i] = lit.value[lamp]));
@@ -74,15 +73,16 @@ export const roomLights = {
   /** плавно довести свет; true — ещё меняется */
   step(ms: number): boolean {
     let moving = false;
+    let changed = false;
     goal.forEach((yes, i) => {
       const to = yes ? 1 : 0;
       if (lit.value[i] === to) return;
+      changed = true;
       lit.value[i] = Math.min(1, Math.max(0, lit.value[i] + (Math.sign(to - lit.value[i]) * ms) / 240));
       moving ||= lit.value[i] !== to;
     });
     show();
-    if (moving || !settled) spread();
-    settled = !moving;
+    if (changed) spread();
     return moving;
   },
 };
