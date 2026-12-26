@@ -559,7 +559,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
           const m = await insist(() => loadPart(part, has));
           if (disposed) return;
           if (!m) break;
-          await prepare(m.root, part !== "yard" && part !== "back"); // улица в полах не отражается
+          await prepare(m.root, part !== "yard" && part !== "back" && part !== "garden"); // улица в полах не отражается
           if (disposed) return;
           hall.usePart(m);
           if (part === "yard") errands.useCars(m.cars[1]);
