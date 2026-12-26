@@ -63,10 +63,10 @@ export const PASSERS: Record<Exclude<Npc, "k" | "j">, { name: string; home: Plac
   neighbour: { name: NPCS.neighbour.name, home: yard(1.6, -19.7), stroll: yard(5.6, -19.4) },
 };
 
-const garden = (x: number, z: number, y?: number, feet = -0.27): Place => ({ x, z, feet, y });
-/** Сад за церковью: места — из rooms_garden.py */
+/** Места в саду — как в rooms_garden.py, со сдвигом SHIFT оттуда же */
+const garden = (x: number, z: number, y?: number, feet = -0.27): Place => ({ x: x + 10.6, z: z + 17.8, feet, y });
 export const GARDEN: readonly Errand[] = [
-  { id: "gtree", title: "Зажгите фонарики у большой ёлки", steps: [{ kind: "use", leaves: "lantern", at: [garden(-15.6, 35.5, 0.05), garden(-11.2, 31.1, 0.05), garden(-6.8, 35.5, 0.05), garden(-11.2, 39.9, 0.05)], label: "Зажечь", text: "Сад за церковью: калитка в глубине двора. Поставьте четыре фонарика вокруг ёлки" }] },
+  { id: "gtree", title: "Зажгите фонарики у большой ёлки", steps: [{ kind: "use", leaves: "lantern", at: [garden(-15.6, 35.5, 0.05), garden(-11.2, 31.1, 0.05), garden(-6.8, 35.5, 0.05), garden(-11.2, 39.9, 0.05)], label: "Зажечь", text: "Рождественский сад: за церковью, через ворота в каменной стене. Поставьте четыре фонарика вокруг ёлки" }] },
   {
     id: "gfire", title: "Поддержите костёр",
     steps: [

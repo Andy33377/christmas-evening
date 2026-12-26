@@ -171,7 +171,7 @@ glow = mix(glow, .25 + .95 * pow(.5 + .5 * sin(time * 3.2 - lamp.y * 5. + phase 
 /** Заменить материалы экспорта на «цвет как есть»; точки превратить в огоньки. special — фактура для своих предметов. */
 export function flatten(root: THREE.Object3D, tiles: Tiles, special?: (m: THREE.Material, name: string) => boolean): THREE.MeshBasicMaterial[] {
   const made: THREE.MeshBasicMaterial[] = [];
-  const outdoors = root.getObjectByName("LIGHTS_yard") ?? root.getObjectByName("LIGHTS_garden");
+  const outdoors = ["yard", "back", "garden"].some((p) => root.getObjectByName(`LIGHTS_${p}`));
   // на улице огни видно издалека: они крупнее и не мельче нескольких точек экрана
   const points = new THREE.PointsMaterial({ map: glowTexture(), size: outdoors ? 0.21 : 0.085, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffdf9e, toneMapped: false });
   points.onBeforeCompile = (sh) => {

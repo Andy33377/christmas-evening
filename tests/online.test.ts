@@ -38,6 +38,16 @@ describe("движение других людей", () => {
       expect(row[3]).toBeLessThanOrEqual(600);
       expect(unpack(row).pose.feet).toBeCloseTo(feet, 2);
     }
+    // чердак выше двух метров — не нижний этаж, а сад за церковью дальше границы сервера
+    for (const [z, feet] of [[12, 3.6], [36.5, -0.3], [21, 2.4]]) {
+      const row = pack(0, { ...STAND, z, feet });
+      expect(Math.abs(row[2])).toBeLessThanOrEqual(3000);
+      expect(row[7]).toBeLessThanOrEqual(60);
+      const { pose } = unpack(row);
+      expect(pose.z).toBeCloseTo(z, 2);
+      expect(pose.feet).toBeCloseTo(feet, 2);
+      expect(pose.out).toBe(0);
+    }
     for (const [kneel, air] of [[1, false], [0.5, true], [0, true]] as const) expect(unpack(pack(0, { ...STAND, pray: 1, kneel, air })).pose).toMatchObject({ pray: 1, kneel, air });
     // сервер (и старый тоже) принимает позу не длиннее пяти цифр
     expect(pack(0, { ...STAND, sit: 1, low: 1, pray: 1, hold: 1, kneel: 1, air: true })[5]).toBeLessThanOrEqual(99999);
@@ -369,7 +379,7 @@ describe("сервер прогулки", () => {
 
 describe("сад и конец улицы", () => {
   it("дальше 30 м человек виден на своём месте, а сервер принимает его числа", () => {
-    for (const [x, z] of [[0, 0], [29.9, -29.9], [-41.5, -31.8], [-32.5, 35.5], [20, 51], [-11.2, 30], [-11.2, 30.1]])
+    for (const [x, z] of [[0, 0], [29.9, -29.9], [-41.5, -31.8], [-21.9, 53.3], [31, 69], [-0.6, 30], [-0.6, 30.1], [-0.6, 40], [-0.6, 40.1]])
       for (const yaw of [0, 3.1, -3.1]) {
         const row = pack(0, { ...STAND, x, z, yaw });
         expect(Math.max(Math.abs(row[1]), Math.abs(row[2]))).toBeLessThanOrEqual(3000);

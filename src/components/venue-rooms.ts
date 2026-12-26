@@ -78,8 +78,8 @@ const lampsOf = (at: { x: number; y: number; z: number }[]) => at.map((s) => `ve
 const SHINES = lampsOf([...PLANS.yard.spots.filter((s) => s.kind === "lamp"), { x: -9.4, y: 2.3, z: 10 }]);
 /** В саду на каждой площадке блестят только свои фонари: вокруг ёлки и вокруг катка */
 const gardenLamps = (x: number, z: number, reach: number) => lampsOf(PLANS.garden.spots.filter((s) => s.kind === "lamp" && Math.hypot(s.x - x, s.z - z) < reach));
-const SQUARE_LAMPS = gardenLamps(-11.2, 35.5, 10);
-const RINK_LAMPS = gardenLamps(11, 32.8, 12);
+const SQUARE_LAMPS = gardenLamps(-0.6, 53.3, 10);
+const RINK_LAMPS = gardenLamps(21.6, 50.6, 12);
 const glints = (n: string, wet: string, sharp: number, k: number, lamps = SHINES) => `
 {
   vec3 gr = reflect(normalize(wp - cameraPosition), normalize(vec3(${n}.x, 1., ${n}.y)));
@@ -159,7 +159,7 @@ function finish(m: THREE.MeshBasicMaterial, name: string, t: Tiles, x: Extra): b
   else if (kind === "BOARDS") detail(m, "r-boards", t.grain, planks(0.12, 3.2, 1.9));
   else if (kind === "PINE") detail(m, "r-pine", t.grain, PINE);
   else if (kind === "CARPET") detail(m, "r-carpet", t.weave, "diffuseColor.rgb *= 1. + (texture2D(tile, flatUv / .7).b - .5) * .9;");
-  else if (kind === "FOLIAGE" && /yard|garden/.test(name)) {
+  else if (kind === "FOLIAGE" && /yard|back|garden/.test(name)) {
     m.map = t.sprig;
     m.alphaTest = 0.4;
     detail(m, "r-frost", t.weave, FROST);
@@ -237,7 +237,7 @@ export type Fittings = {
 /** За сколько миллисекунд дверь распахивается */
 const SWING = 620;
 /** Калитки и дверца пульта: вокруг них нет косяков */
-const OPEN_AIR = /^(yard\.(gate|wicket)|hall\.booth)$/;
+const OPEN_AIR = /^(yard\.(gate|wicket|lot)|hall\.booth)$/;
 /**
  * Притвор: планки за створкой закрывают щели у косяков. Иначе в закрытую дверь видно соседнюю комнату.
  * Оси — как у закрытой створки: x от петли, z — куда она не открывается.
@@ -378,6 +378,7 @@ export function createFittings(part: Part, root: THREE.Object3D, tiles: Tiles, l
       for (const l of leaves) {
         const { door, pivot } = l;
         const to = door.open ? door.ajar : door.shut;
+        door.now = pivot.rotation.y; // камера обходит створку там, где она сейчас
         const left = to - pivot.rotation.y;
         if (!left) continue;
         const knock = (kind: "slam" | "latch") => !door.open && ms < 1000 && knocks.push({ ...door.at, y: door.y + 1, kind });

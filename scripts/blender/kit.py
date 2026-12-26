@@ -6,7 +6,7 @@ from mathutils import Matrix, Vector
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 QUICK = "--quick" in sys.argv  # быстрая проверка: мало лучей, маленькие текстуры
-SAMPLES = 24 if QUICK else 96
+SAMPLES = 24 if QUICK else int(os.environ.get("BAKE_RAYS", 96))  # BAKE_RAYS=32 — втрое быстрее, но чуть больше шума
 BIG = 768 if QUICK else 2048  # пол и столы видны вплотную
 t0 = time.time()
 log = lambda m: print(f"[{time.time() - t0:6.1f}s] {m}", flush=True)
@@ -356,7 +356,7 @@ def calm(o, buf, passes):
 def bake_vertices(o, light_only=False, passes=0):
     """Мелкие детали — цветом по вершинам, без текстуры."""
     at = o.data.color_attributes["bake"]
-    scene.cycles.samples = SAMPLES if QUICK else 256  # вершин мало, а шум на них заметнее
+    scene.cycles.samples = SAMPLES if QUICK else SAMPLES * 8 // 3  # вершин мало, а шум на них заметнее
     select(o)
 
     def make():

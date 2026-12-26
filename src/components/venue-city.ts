@@ -25,17 +25,17 @@ const BLOCKS: Block[] = [
   // восток
   [72, -39, 12, 44, 9], [74, 12, 12, 42, 5], [72, 60, 12, 38, 9], [102, -22, 12, 60, 12], [104, 48, 12, 52, 9],
   // юг, за садом
-  [-60, 82, 50, 12, 9], [-9, 80, 40, 12, 5], [40, 84, 44, 12, 9], [-34, 110, 60, 12, 9], [32, 112, 50, 12, 12],
+  [-60, 92, 50, 12, 9], [-9, 90, 40, 12, 5], [40, 94, 44, 12, 9], [-34, 116, 60, 12, 9], [32, 118, 50, 12, 12],
 ];
 const HOUSES: [x: number, z: number, w: number, d: number][] = [
   ...[-49, -35, -10, 5, 20, 36].map((z): [number, number, number, number] => [-69, z, 8, 9]),
   ...[-47, -34, -8, 7, 22, 38].map((z): [number, number, number, number] => [49, z, 8, 9.5]),
-  ...[-50, -36, -22, -7, 8, 23, 36].map((x): [number, number, number, number] => [x, 58.5, 9.5, 8]),
+  ...[-52, -40, 42].map((x): [number, number, number, number] => [x, 58.5, 9.5, 8]),
 ];
 /** Улицы: вдоль x на глубине at или вдоль z */
 const STREETS: { along: "x" | "z"; at: number; from: number; to: number }[] = [
   { along: "x", at: -70, from: -150, to: 125 },
-  { along: "x", at: 67, from: -150, to: 125 },
+  { along: "x", at: 79, from: -150, to: 125 },
   { along: "z", at: -78, from: -140, to: 125 },
   { along: "z", at: 57.5, from: -140, to: 125 },
 ];
@@ -280,8 +280,8 @@ function createTrees(): THREE.Mesh {
   const strew = (n: number, x0: number, x1: number, z0: number, z1: number, h = 5) => {
     for (let i = 0; i < n; i++) plant(x0 + (x1 - x0) * q(), z0 + (z1 - z0) * q(), h + q() * 4);
   };
-  strew(14, -60, -45, 27, 54); // по сторонам сада за церковью
-  strew(14, 25, 40, 27, 54);
+  strew(14, -60, -36, 40, 72); // по сторонам сада за церковью
+  strew(12, 34, 44, 40, 72);
   strew(34, -62, 42, -64, -55);
   strew(22, -60, 40, -46, -42, 6);
   strew(22, -66, -44, -14, 26);

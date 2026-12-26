@@ -1,7 +1,8 @@
 """
 Рождественский сад за церковью: площадь с большой ёлкой, каток, ярмарка, костёр, вертеп, беседка, горка и снежный лабиринт.
 Запуск: npm run rooms:build -- garden (--quick, --check). На фотографиях сада нет: всё здесь придумано.
-Вход со двора, через калитку в низкой ограде. Небо, снегопад, огонь и дым рисует приложение.
+Вход с участка за церковью, через проём в каменной стене (rooms_back.py). Размеры ниже считаны от своей точки, а на
+место всё встаёт в конце: SHIFT. Небо, снегопад, огонь и дым рисует приложение.
 """
 import os, sys
 
@@ -16,13 +17,13 @@ ice_rink = surf("rink", 0xb9d2e6, "ICE")
 hut = surf("hut_wall", 0x8a5f3c, "PINE")
 G = -0.27  # на три сантиметра выше двора: снег сада лежит поверх его плитки
 X0, X1, Z0, Z1 = -41.0, 21.0, 19.8, 52.0
-WALL_X, WALL_Z = -22.6, 24.0  # забор соседа доходит до сада
+SHIFT = (10.6, 17.8)
+WALL = (-33.2, 18.2)  # отсюда и досюда вместо забора стоит каменная стена участка
 GATE = (-12.4, -10.0)
 TREE = (-11.2, 35.5)
-WALK["rooms"].append({"name": "Рождественский сад", "x0": X0 - 3, "x1": X1 + 3, "z0": 17.2, "z1": Z1 + 3, "y": G, "h": 9.0, "sees": ["yard", "garden"]})
-zone(GATE[0] + 0.1, GATE[1] - 0.1, 18.0, 20.8, G, 9.0)
-zone(WALL_X + 0.6, X1 - 0.5, Z0 + 0.5, Z1 - 0.5, G, 9.0)
-zone(X0 + 0.5, WALL_X + 1.0, WALL_Z + 1.0, Z1 - 0.5, G, 9.0)
+WALK["rooms"].append({"name": "Рождественский сад", "x0": X0 - 3, "x1": X1 + 3, "z0": 20.2, "z1": Z1 + 3, "y": G, "h": 9.0, "sees": ["back", "garden"]})
+zone(GATE[0] + 0.1, GATE[1] - 0.1, 19.4, 21.8, G, 9.0)  # заходит в проём с запасом
+zone(X0 + 0.5, X1 - 0.5, Z0 + 1.0, Z1 - 0.5, G, 9.0)
 q = random.Random(2512)
 plank, plank_b, plank_c = mat("planks_a", 0x8a5f3c), mat("planks_b", 0x6f4a30), mat("planks_c", 0x9a7350)
 bench_w = mat("bench_wood", 0x4a2f22)
@@ -60,12 +61,11 @@ def fields(x0, x1, z0, z1, y, cell=2.4, rough=0.3):
     sheet_up(nu, nv, lambda i, j: (x0 + (x1 - x0) * i, y + rough * edge(i, j) * (0.5 + wave(x0 + (x1 - x0) * i, z0 + (z1 - z0) * j, 4.0)), z0 + (z1 - z0) * j))
 
 
-rect(WALL_X, X1, 16.9, WALL_Z, snow, G - 0.02)
-rect(X0, X1, WALL_Z, Z1, snow, G - 0.02)
-fields(-60, X0, WALL_Z, 57, G - 0.03)
-fields(X1, 40, 20, 57, G - 0.03)
+rect(X0, X1, 20.32, Z1, snow, G - 0.02)
+fields(-74, X0, 20.4, 57, G - 0.03)
+fields(X1, 32, 20.4, 57, G - 0.03)
 fields(X0, X1, Z1, 57, G - 0.03)
-trail([(-11.2, 17.9), (-11.2, 23.0), (-11.2, 28.0)], 2.3)
+trail([(-11.2, 20.4), (-11.2, 23.0), (-11.2, 28.0)], 2.3)
 trail([(-19.6, 35.5), (-24.0, 35.6), (-29.5, 35.5)], 4.4)
 trail([(-33.0, 33.0), (-33.2, 31.0), (-33.0, 29.8)], 2.0)
 trail([(-32.5, 38.5), (-30.5, 42.0), (-27.0, 45.5), (-26.4, 48.7)], 1.8)
@@ -80,23 +80,16 @@ for r0, r1 in ((8.55, 8.8), (4.6, 4.85)):  # два красных кольца 
 lay(ring(-32.5, 35.5, 3.4, 28), trod, G - 0.004)
 
 # ---------- ограда ----------
-def low_fence(x0, x1, z):
-    n = round((x1 - x0) / 0.25)
-    pipe([(x0, G + 0.9, z), (x1, G + 0.9, z)], 0.02, iron, 5)
-    pipe([(x0, G + 0.16, z), (x1, G + 0.16, z)], 0.014, iron, 4)
-    bx(x1 - x0, 0.03, 0.05, (x0 + x1) / 2, G + 0.93, z, lump, 0.01, cut=0)
-    for k in range(n + 1):
-        bx(0.05 if k % 10 == 0 else 0.016, 1.0 if k % 10 == 0 else 0.86, 0.05 if k % 10 == 0 else 0.016, x0 + (x1 - x0) * k / n, G + (0.5 if k % 10 == 0 else 0.46), z, iron, cut=0)
-
-
-low_fence(WALL_X + 0.1, GATE[0], Z0)
-low_fence(GATE[1], X1, Z0)
 picket_fence(X0, X1, Z1, G, plank_b, 1.25, 0.24, face=-1, wavy=0.06, m2=plank)
-for x, z0_, z1_ in ((X0, WALL_Z, Z1), (X1, Z0, Z1)):
+for x, z0_, z1_ in ((X0, 20.3, Z1), (X1, 20.3, Z1)):
     with place(x, 0, (z0_ + z1_) / 2, math.pi / 2 if x > 0 else -math.pi / 2):
         ln = (z1_ - z0_) / 2
         picket_fence(-ln, ln, 0, G, plank, 1.25, 0.24, face=-1, wavy=0.06, m2=plank_c)
-picket_fence(X0, WALL_X, WALL_Z, G, plank_c, 1.25, 0.24, m2=plank_b)
+picket_fence(X0, WALL[0], 20.3, G, plank_c, 1.25, 0.24, m2=plank_b)
+picket_fence(WALL[1], X1, 20.3, G, plank_c, 1.25, 0.24, m2=plank_b)
+solid_at(-1.1, 25.7, 2.3, 2.3)  # опоры зелёной вышки: сама она в модели участка
+for x, z, h in ((-38.4, 23.2, 5.4), (-34.0, 22.6, 4.2), (-27.4, 22.9, 5.0), (19.2, 22.6, 4.6)):
+    spruce(x, z, h, h * 0.3, G, int(-x * 7) % 97, dense=0.6)
 bank(X0 + 0.3, X1 - 0.3, Z1 - 0.45, 1.0, 0.36, G - 0.02)
 for x, s in ((X0 + 0.45, 1), (X1 - 0.45, 1)):
     with place(x, 0, 38, math.pi / 2):
@@ -171,7 +164,7 @@ def bench(x, z, yaw, snowy=False):
 
 LAMPS = [(TREE[0] + 9.4 * math.cos(a), TREE[1] + 9.4 * math.sin(a)) for a in (math.radians(v) for v in (-65, -22, 22, 65, 115, 158, 202, 245))]
 for x, z in LAMPS:
-    park_lamp(x, z, G)
+    park_lamp(x, z)
 for (xa, za), (xb, zb) in zip(LAMPS, LAMPS[1:] + LAMPS[:1]):  # огни от фонаря к фонарю
     lights_along([(xa + (xb - xa) * t, G + 2.98 - 2.0 * t * (1 - t), za + (zb - za) * t) for t in (i / 12 for i in range(13))], 2.6, 0.0, -0.05)
 for v in (-43, 43, 137, 223):
@@ -212,7 +205,7 @@ for k in range(26):
         e = 0.012 / (math.hypot(nx, nz) or 1)
         put(flat_to("DECOR", "rink_line", [P(xa - nx * e, G + 0.012, za - nz * e), P(xb - nx * e, G + 0.012, zb - nz * e), P(xb + nx * e, G + 0.012, zb + nz * e), P(xa + nx * e, G + 0.012, za + nz * e)], scratch, UP))
 for x, z in ((2.2, 27.0), (19.6, 26.6), (19.6, 39.0), (2.2, 39.4)):
-    park_lamp(x, z, G)
+    park_lamp(x, z)
 corners_ = [(2.2, 27.0), (19.6, 26.6), (19.6, 39.0), (2.2, 39.4), (2.2, 27.0)]
 for (xa, za), (xb, zb) in zip(corners_, corners_[1:]):
     lights_along([(xa + (xb - xa) * t, G + 2.98 - 2.6 * t * (1 - t), za + (zb - za) * t) for t in (i / 14 for i in range(15))], 2.2, 0.0, -0.05)
@@ -333,7 +326,7 @@ def stall(x, z, yaw, color, goods, seed):
 for x, z, yaw, color, goods, sd in ((-22.0, 31.6, 0.0, 0xa8242c, "Пряники", 3), (-26.0, 31.6, 0.0, 0x2c5a3e, "Чай и какао", 4), (-22.0, 39.5, math.pi, 0x2d4f86, "Свечи и звёзды", 5), (-26.0, 39.5, math.pi, 0xb0702a, "Варежки", 6)):
     stall(x, z, yaw, color, goods, sd)
 for z in (31.9, 39.2):
-    park_lamp(-24.0, z, G)
+    park_lamp(-24.0, z)
 for x in (-20.6, -23.9, -27.4):  # огни поперёк ярмарки
     lights_along([(x, G + 2.75 - 1.3 * t * (1 - t), 32.7 + 5.7 * t) for t in (i / 10 for i in range(11))], 3.2, 0.0, -0.05)
 for x, z, y_ in ((-24.1, 33.0, 0.0), (-19.9, 33.6, 0.4)):  # столики-бочки
@@ -523,7 +516,7 @@ for z in (SZ0 + 0.04, SZ1 - 0.04):  # борта и перила
 for x, z, r in ((-34.0, 47.2, 0.9), (-31.0, 50.4, 0.8), (-37.0, 50.3, 0.7)):
     drift(x, z, r, 0.35, G, seed=x)
 lights_along([(SX1, G + 1.06, SZ0 + 0.04), (PX1, G + TOP + 1.01, SZ0 + 0.04), (PX0, G + TOP + 1.01, SZ0 + 0.04)], 5, wire=False)
-park_lamp(-30.8, 46.9, G)
+park_lamp(-30.8, 46.9)
 sledge(-38.6, 46.6, G + 0.01, 0.5)
 sledge(-27.2, 50.5, G + 0.01, 2.2)
 
@@ -582,7 +575,7 @@ far_cell = (MX + (NX - 0.5) * CELL, MZ + 0.5 * CELL)  # в дальнем угл
 spruce(*far_cell, 1.7, 0.55, G, 91, lights=True, toys=True)
 light("POINT", "maze_tree", P(far_cell[0], G + 1.5, far_cell[1] + 0.9), 20, 0xffc27a, shadow_soft_size=0.2)
 for x, z in ((3.0, 41.6), (12.0, 51.2)):
-    park_lamp(x, z, G)
+    park_lamp(x, z)
 for i in (1, 2):  # фонарики у входа
     with place(MX, G, MZ + CELL * i):
         bx(0.16, 0.22, 0.16, 0, 2.08, 0, lamp_lit, 0.01, cut=0)
@@ -610,7 +603,7 @@ for k in range(15):  # опушка за забором
     spruce(X0 + 1.5 + k * 4.2 + q.uniform(-1, 1), 54.4 + q.uniform(-0.6, 0.9), q.uniform(4.5, 7.5), q.uniform(1.4, 2.0), G, 230 + k, dense=0.55)
     WALK["blocks"].pop()
 for x, z, h_, sd in ((-17.6, 26.2, 7.0, 301), (-5.6, 45.8, 7.4, 302), (-36.6, 26.6, 7.6, 303), (-27.6, 42.6, 7.0, 304), (6.0, 22.6, 7.2, 305), (14.0, 22.4, 6.8, 306)):
-    bare(x, z, h_, sd, G)
+    bare(x, z, h_, sd)
     solid_at(x, z, 0.4, 0.4)
     drift(x, z, 0.8, 0.2, G, seed=sd)
 for k, (x, z) in enumerate(((-14.4, 20.7), (-16.2, 20.8), (-8.0, 20.7), (-5.8, 20.8), (-3.4, 20.7), (3.0, 20.8), (10.0, 20.7), (-30.0, 25.8), (-20.0, 50.6), (-8.4, 50.6))):
@@ -618,14 +611,35 @@ for k, (x, z) in enumerate(((-14.4, 20.7), (-16.2, 20.8), (-8.0, 20.7), (-5.8, 2
     solid_at(x, z, 0.8, 0.7)
 for k in range(26):  # мелкие сугробы, чтобы поле не было столом
     x, z = q.uniform(X0 + 2, X1 - 2), q.uniform(21.5, Z1 - 1.5)
-    if math.hypot(x - TREE[0], z - TREE[1]) < 10.5 or (x > 2 and 26 < z) or (x < WALL_X + 2 and z < 26) or (-29 < x < -18 and 30 < z < 41) or math.hypot(x - FX_, z - FZ_) < 4 or abs(x + 11.2) < 2.4 or z > 45:
+    if math.hypot(x - TREE[0], z - TREE[1]) < 10.5 or (x > 2 and 26 < z) or (-29 < x < -18 and 30 < z < 41) or math.hypot(x - FX_, z - FZ_) < 4 or abs(x + 11.2) < 2.4 or z > 45:
         continue
     drift(x, z, q.uniform(0.6, 1.3), q.uniform(0.1, 0.2), G - 0.01, seed=k)
-footprints([(-11.0, 20.4), (-11.5, 23.4), (-11.2, 25.9)], G + 0.004, 0.37, 0.1, 31)
+footprints([(-11.0, 20.8), (-11.5, 23.4), (-11.2, 25.9)], G + 0.004, 0.37, 0.1, 31)
 footprints([(-7.5, 27.0), (-3.6, 23.6), (4.0, 24.0), (9.0, 24.6)], G - 0.012, 0.38, 0.1, 32)
 footprints([(-28.6, 34.6), (-31.2, 31.2), (-32.6, 30.0)], G + 0.002, 0.36, 0.1, 33)
 footprints([(-16.0, 43.4), (-13.0, 47.6), (-6.0, 47.0), (-3.4, 46.6)], G - 0.012, 0.36, 0.1, 34)
 cat(-20.4, G + 1.03, 32.6, -1.9, 0x3b3a3d)
 
+
+def settle():
+    """Поставить готовый сад на место: предметы, огни и план разом."""
+    bpy.context.view_layer.update()
+    by = P(SHIFT[0], 0, SHIFT[1])
+    for o in bpy.data.objects:
+        if o.parent is None:
+            o.matrix_world = Matrix.Translation(by) @ o.matrix_world
+    for p in BULBS:
+        p += by
+    SPRIGS.v = [tuple(Vector(v) + by) for v in SPRIGS.v]
+    for list_ in WALK.values():
+        for o in list_:
+            for k in o:
+                if k in ("x", "x0", "x1"):
+                    o[k] += SHIFT[0]
+                elif k in ("z", "z0", "z1"):
+                    o[k] += SHIFT[1]
+
+
+settle()
 light("SUN", "dusk", P(-20, 30, -10), 0.7, 0x9db8e8, P(-10, 0, 5), angle=0.6)
-finish("garden", 2048, 1.28, world=(0.115, 0.15, 0.235), rays=0.8, split=lambda p: p.x < -16.5, tints=TINTS)
+finish("garden", 2048, 1.28, world=(0.115, 0.15, 0.235), rays=0.8, split=lambda p: p.x < -16.5 + SHIFT[0], tints=TINTS)
