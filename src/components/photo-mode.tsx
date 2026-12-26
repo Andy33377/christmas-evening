@@ -80,7 +80,7 @@ export function PhotoMode({ lens, onLens, take, wanted, onSent, onClose }: { len
     );
   return (
     <div role="group" aria-label="Фотокамера" className="pointer-events-none absolute inset-0 z-20 text-ivory">
-      <p className="absolute inset-x-6 top-[calc(var(--safe-top)+72px)] mx-auto w-fit rounded-2xl bg-night/80 px-4 py-2 text-center text-[14px] leading-snug">Ведите пальцем, чтобы выбрать кадр. Фото придёт вам в чат с ботом</p>
+      <p className="absolute inset-x-6 bottom-[calc(var(--safe-bottom)+116px)] mx-auto w-fit rounded-2xl bg-night/80 px-4 py-2 text-center text-[14px] leading-snug">Ведите пальцем, чтобы выбрать кадр. Фото придёт вам в чат с ботом</p>
       <div className="pointer-events-auto absolute bottom-[calc(var(--safe-bottom)+22px)] left-1/2 flex -translate-x-1/2 items-center gap-5">
         <PadButton label="Закрыть фотокамеру" Icon={X} onPress={onClose} className="h-13 w-13" />
         <button

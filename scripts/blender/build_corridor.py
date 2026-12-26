@@ -443,6 +443,7 @@ FOL = sprigs.build("DECOR", "FOLIAGE_HALLWAY")
 
 # --- фотозона напротив зеркала: бордовый бархат на стойках (фото организатора 26.12.2026) ---
 velvet = mat("velvet", 0x540d1d)
+velvets = []  # отдельно от мелочей: ткань не блестит
 velvet_deep = mat("velvet_deep", 0x450a17)
 BW, BH = 1.56, 2.24
 wob = lambda t, k: math.sin(t * 2 * math.pi * k) + 0.45 * math.sin(t * 2 * math.pi * k * 1.73 + 1.1) + 0.25 * math.sin(t * 2 * math.pi * k * 2.9 + 0.4)
@@ -467,7 +468,7 @@ with hallway.W.on(PHOTO["z"], 0, PHOTO["off"]):
     for f_, a, b, m_ in ((back, 120, 14, velvet_deep), (sweep, 64, 20, velvet), (swag, 30, 54, velvet), (tail, 26, 12, velvet)):
         o = grid("DECOR", "velvet", a, b, f_, m_)
         # ткань светится с той стороны, куда смотрят нормали: разворачиваем её к комнате
-        R.put(o)
+        R.put(o, velvets)
         if sum((o.matrix_world.to_3x3() @ p.normal).x for p in o.data.polygons) < 0:
             o.data.flip_normals()
     t_ = lettering("DECOR", "wish", "С Рождеством Христовым", 0.158, mat("wish", 0xfbf6ec), P(0, 1.93, 0.215), 0.0, os.path.join(ROOT, "assets", "fonts", "MarckScript-Regular.ttf"), "CENTER", 0.003)
@@ -510,6 +511,7 @@ woods = [o for o in small if o.data.materials[0] == door_wood]
 small = [o for o in small if o not in woods]
 PLAIN, BRICK, METRO, SMALL = join(plain, "PLAIN_HALLWAY"), join(brick, "BRICK_HALLWAY"), join(tiles, "METRO_HALLWAY"), join(small, "DECOR_HALLWAY")
 MARBLE = join(marbles, "MARBLE_HALLWAY")
+VELVET = join(velvets, "VELVET_HALLWAY")
 WOODS = join(woods, "WOOD_HALLWAY")
 SHUT = [join(shut_entry, "SHUT_ENTRY"), join(shut_side, "SHUT_SIDE")]
 points = bpy.data.meshes.new("LIGHTS_HALLWAY")
@@ -520,7 +522,7 @@ bake_texture(FLOOR, BIG // 4, True)  # только свет, рисунок к�
 for o in (PLAIN, BRICK, METRO, MARBLE):
     unwrap(o, 0.003)
     bake_texture(o, {BRICK: BIG * 5 // 8, PLAIN: BIG // 2, METRO: BIG * 3 // 8, MARBLE: BIG // 2}[o])
-for o, only in ((SMALL, False), (WOODS, False), *((o, False) for o in SHUT), (FOL, True)):
+for o, only in ((SMALL, False), (VELVET, False), (WOODS, False), *((o, False) for o in SHUT), (FOL, True)):
     o.data.color_attributes.active_color = o.data.color_attributes.new("bake", "FLOAT_COLOR", "POINT" if only else "CORNER")
     bake_vertices(o, only)
 ART = [R.art_mesh("ART_HALLWAY")] if R.ARTS else []
@@ -528,5 +530,5 @@ GLASSES = R.mirrors("HALLWAY")
 LEAVES = R.split_loose()
 use_baked()
 FLOOR["corridor"], FLOOR["plan"] = L["corridorHash"], PLAN["hash"]
-export("corridor.glb", (FLOOR, PLAIN, BRICK, METRO, MARBLE, SMALL, WOODS, *ART, *GLASSES, *SHUT, *LEAVES, FOL, LAMPS))
+export("corridor.glb", (FLOOR, PLAIN, BRICK, METRO, MARBLE, SMALL, VELVET, WOODS, *ART, *GLASSES, *SHUT, *LEAVES, FOL, LAMPS))
 log("ГОТОВО")

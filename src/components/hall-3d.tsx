@@ -1950,7 +1950,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
           praying={praying}
           onActions={() => setOpened("actions")}
           together={together}
-          aim={ownEyes && !meeting && chairAct !== "stand" && !praying}
+          aim={ownEyes && opened !== "photo" && !meeting && chairAct !== "stand" && !praying}
           chatting={opened === "chat"}
           onChat={(open) => setOpened(open ? "chat" : null)}
           tithe={atBox}

@@ -65,6 +65,12 @@ vec3 wr = reflect(-we, wo);
 diffuseColor.rgb *= pow(fibre, 2.2);
 diffuseColor.rgb += vec3(1., .93, .82) * (.05 * smoothstep(.1, .8, wr.y) + .1 * pow(1. - max(dot(wo, we), 0.), 4.)) * fibre;`;
 
+/** Бархат: не блестит, а светлеет по краям складок */
+const VELVET = `
+vec3 vn = normalize(cross(dFdx(wp), dFdy(wp)));
+diffuseColor.rgb *= 1. + (texture2D(tile, vec2(wp.z, wp.y) / .3).g - .5) * .16;
+diffuseColor.rgb *= 1. + .45 * pow(1. - abs(dot(vn, normalize(cameraPosition - wp))), 3.);`;
+
 export async function loadCorridor(tiles: Tiles): Promise<Corridor | null> {
   const [root, marble, brick, art] = await Promise.all([load("corridor"), loadTile("marble", true), loadTile("brick"), loadTile("rooms-art", true, true)]);
   root.updateMatrixWorld(true);
@@ -75,6 +81,7 @@ export async function loadCorridor(tiles: Tiles): Promise<Corridor | null> {
     else if (/BRICK/.test(name)) detail(m, "brick", brick, reliefBody([1.8, 1.8], 1.1, 0.75, 0.1));
     else if (/METRO/.test(name)) detail(m, "metro", tiles.weave, glazed(0.3, 0.1, 0.0045, 0.22, 0.05));
     else if (/MARBLE/.test(name)) detail(m, "r-wc", marble, veins(2.4, 1.1) + tiled(0.6, 0.6, 0.004, 0.55, { tone: 0.05, gloss: 0.4 }));
+    else if (/VELVET/.test(name)) detail(m, "r-velvet", tiles.weave, VELVET);
     else if (/PLAIN/.test(name)) detail(m, "paint", tiles.weave, "diffuseColor.rgb *= 1. + (texture2D(tile, flatUv / .5).b - .5) * .05;");
     else if (/WOOD/.test(name)) detail(m, "oak", tiles.grain, WOOD);
     else if (/MIRROR/.test(name)) detail(m, "r-mirror", tiles.grain, "");
