@@ -269,7 +269,7 @@ describe("прогулка по залу", { timeout: 40_000 }, () => {
     const names = new Set(PLACES.map((r) => r.name));
     const lit = new Set([...found.values()].flatMap((s) => s.rooms));
     for (const name of lit) expect(names.has(name), name).toBe(true);
-    for (const name of names) if (!/Лестница|Двор|Улица/.test(name)) expect(lit.has(name), `свет: ${name}`).toBe(true);
+    for (const name of names) if (!/Лестница|Двор|Улица|Стоянка/i.test(name)) expect(lit.has(name), `свет: ${name}`).toBe(true);
   });
 
   it("стул можно толкнуть, но не сквозь стену и не вместе с сидящим", () => {
@@ -341,6 +341,22 @@ describe("прогулка по залу", { timeout: 40_000 }, () => {
     resetWalk();
     expect(LOOSE.some(astray)).toBe(false);
     expect(looseChair(moved[0].id)).toBe(moved[0]);
+  });
+
+  it("из туалета нельзя выйти сквозь стену под лестницу, а с чердака — провалиться в зал", () => {
+    openAll();
+    const wc = PLACES.filter((r) => r.part === "corridor" && r.name === "Площадка у туалета" && r.z1 > 17.2);
+    expect(wc.length).toBeGreaterThan(0);
+    for (const r of wc) {
+      const c = { x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2 };
+      for (const [dx, dz] of [[4, 0], [-4, 0], [0, 6]]) {
+        const p = move(c, dx, dz, 0);
+        expect(wc.some((q) => p.x > q.x0 && p.x < q.x1 && p.z > q.z0 && p.z < q.z1), `${r.x0} → ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`).toBe(true);
+      }
+    }
+    const attic = PLACES.find((r) => r.name === "Чердак")!;
+    for (let x = attic.x0 + 0.4; x < attic.x1 - 0.4; x += 0.5)
+      for (let z = attic.z0 + 0.4; z < attic.z1 - 0.4; z += 0.5) if (free({ x, z }, attic.y)) expect(floorAt({ x, z }, attic.y)).toBeCloseTo(attic.y);
   });
 
   it("пока модели нет, в помещение не войти; этажи не путаются", () => {

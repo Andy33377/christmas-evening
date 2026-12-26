@@ -96,7 +96,7 @@ export function createReflections(): Reflections {
   return {
     step(renderer, scene, at, ms, only) {
       const now = PLACES.find((r) => at.x > r.x0 && at.x < r.x1 && at.z > r.z0 && at.z < r.z1 && at.y > r.y - 0.2 && at.y < r.y + r.h) ?? room;
-      if (now && now.part === "yard") return false;
+      if (now && (now.part === "yard" || now.part === "back")) return false;
       if (now && (now !== room || (stale && face > 5))) {
         [room, face, stale] = [now, 0, false];
         eyes.position.set((now.x0 + now.x1) / 2, now.y + Math.min(1.5, now.h * 0.55), (now.z0 + now.z1) / 2);
