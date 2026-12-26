@@ -191,7 +191,6 @@ ground(-26, FX, Z_GATE - 0.1, 18.5, pave)
 FAR.append(flat_to("FLOOR", "garden", [P(FX, G + 0.02, Z_GATE), P(9.4, G + 0.02, Z_GATE), P(9.4, G + 0.02, Z_FRONT), P(FX, G + 0.02, Z_FRONT)], snow, P(0, 9, -12)))
 
 
-fields(-60, 45, 32.8, 57, G)
 fields(-60, -26, Z_GATE, 32.8, G)
 ZK, ZR, ZF = -22.6, -29.2, -32.6  # кромка тротуара, дальняя кромка дороги, заборы напротив
 fields(-62, 42, -58, ZF, G, 2.6, 0.2)

@@ -5,6 +5,7 @@ import cellar from "./rooms/cellar.json";
 import classes from "./rooms/classes.json";
 import corridor from "./rooms/corridor.json";
 import entry from "./rooms/entry.json";
+import garden from "./rooms/garden.json";
 import ground from "./rooms/ground.json";
 import hall from "./rooms/hall.json";
 import yard from "./rooms/yard.json";
@@ -30,16 +31,18 @@ export type Plan = {
   doors: PlanDoor[];
   switches: PlanSwitch[];
   chairs: PlanChair[];
-  /** lamp — фонарь на улице, smoke — труба с дымом, seat — место на лавке или диване, pc — компьютер, broom — где стоит метла */
+  /** lamp — фонарь на улице, fire — костёр, smoke — труба с дымом, seat — место на лавке или диване, pc — компьютер, broom — где стоит метла */
   spots: { kind: string; x: number; y: number; z: number; yaw: number }[];
   hash: string;
 };
 
 /** Новые части дописываются в конец: по порядку считаются общие номера дверей, комнат и мест (online/world.ts).
  * Части церкви: каждая — свой файл модели. Зал загружен всегда, остальные приходят по очереди, пока человек гуляет */
-export const PLANS = { hall, corridor, ground, annex, entry, yard, cellar, classes, back, attic } as unknown as Record<Part, Plan>;
-export type Part = "hall" | "corridor" | "ground" | "annex" | "entry" | "yard" | "cellar" | "classes" | "back" | "attic";
-export const PARTS: Part[] = ["hall", "corridor", "ground", "annex", "entry", "yard", "cellar", "classes", "back", "attic"];
+export const PLANS = { hall, corridor, ground, annex, entry, yard, cellar, classes, back, attic, garden } as unknown as Record<Part, Plan>;
+export type Part = "hall" | "corridor" | "ground" | "annex" | "entry" | "yard" | "cellar" | "classes" | "back" | "attic" | "garden";
+export const PARTS: Part[] = ["hall", "corridor", "ground", "annex", "entry", "yard", "cellar", "classes", "back", "attic", "garden"];
+/** Под открытым небом */
+export const outdoors = (part: Part) => part === "yard" || part === "back" || part === "garden";
 
 export type Room = PlanRoom & { part: Part };
 export const PLACES: Room[] = PARTS.flatMap((part) => PLANS[part].rooms.map((r) => ({ ...r, part })));
@@ -65,4 +68,4 @@ export const LINKS: Link[] = [
  * В каком порядке приходят модели. Часть открывается, когда готово всё, что из неё видно: сначала дальние комнаты, потом
  * ближние, иначе за дверью была бы пустота. Не загрузилась одна — закрыты и те, что за ней следуют в цепочке.
  */
-export const CHAINS: Exclude<Part, "hall" | "corridor">[][] = [["annex"], ["classes", "cellar", "ground"], ["attic", "back", "yard", "entry"]];
+export const CHAINS: Exclude<Part, "hall" | "corridor">[][] = [["annex"], ["classes", "cellar", "ground"], ["garden", "attic", "back", "yard", "entry"]];

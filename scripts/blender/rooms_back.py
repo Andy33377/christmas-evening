@@ -22,6 +22,7 @@ step_red = surf("step_red", 0x8c3a28, "TILE33")
 grey_sheet = surf("sheet_grey", 0x9da3a6, "TIN")
 rust, rust_lt = mat("rust", 0x5a3626), mat("rust_light", 0x7a4a32)
 glow, bar, wine_m = mat("window_warm", 0xffb068, emit=0.8), mat("window_frame", 0x2a2422), mat("sheet_wine_m", 0x5c1426)
+GATE_X = -0.6  # ворота Рождественского сада (rooms_garden.py) в каменной стене
 X1, ZB, ZG, EAVE, RISE = 8.9, 16.9, -17.0, 3.75, 3.95  # боковая и задняя стены церкви, линия улицы, свес, подъём крыши
 Z_FRONT, X_END, Z_END = -8.4, 29.3, 32.2  # белый забор и каменная стена
 UP = 3.72  # пол чердака
@@ -331,7 +332,9 @@ pink = surf("fence_foot", 0x9a5f52, "BARK")
 wall_fence((13.3, ZG), (15.6, ZG), foot=pink, per=2.3)
 wall_fence((21.2, ZG), (X_END, ZG), foot=pink)
 wall_fence((X_END, ZG), (X_END, Z_END))
-wall_fence((X_END, Z_END), (-22.6, Z_END), 2.5, stone, per=60, cap=True)
+wall_fence((X_END, Z_END), (GATE_X + 1.3, Z_END), 2.5, stone, per=30, cap=True)
+wall_fence((GATE_X - 1.3, Z_END), (-22.6, Z_END), 2.5, stone, per=30, cap=True)
+zone(GATE_X - 1.1, GATE_X + 1.1, 31.0, Z_END + 0.2, G, 9.0)
 SP = mat("gate_metal", 0x33291f)
 for x in (15.75, 21.05):
     bx(0.24, 2.35, 0.24, x, G + 1.175, ZG, SP, 0.012, cut=0.6)
@@ -543,7 +546,8 @@ solid_at(7.3, 24.5, 2.35, 7.7, True)
 for k in range(19):  # стена можжевельника вдоль каменного забора
     q = random.Random(100 + k)
     x = -3.5 + k * 1.72 + q.uniform(-0.3, 0.3)
-    thuja(x, 30.7 + q.uniform(-0.5, 0.5), q.uniform(4.6, 7.4), q.uniform(1.15, 1.6), 200 + k, fine=False)
+    if abs(x - GATE_X) > 2.7:
+        thuja(x, 30.7 + q.uniform(-0.5, 0.5), q.uniform(4.6, 7.4), q.uniform(1.15, 1.6), 200 + k, fine=False)
 for x, z, h, r, s, li in ((-19.6, 20.0, 4.6, 0.6, 61, False), (-19.4, 22.6, 5.2, 0.65, 62, True), (-19.8, 27.0, 5.4, 0.7, 63, False), (-15.5, 30.6, 4.8, 0.7, 64, False), (-10.5, 30.8, 4.2, 0.65, 65, False)):
     thuja(x, z, h, r, s, li, fine=False)
 thuja(18.7, 24.2, 1.9, 1.25, 71, fine=False)  # бурый кипарисовый куст у беседки

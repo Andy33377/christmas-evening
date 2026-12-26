@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HALL, SEATS, TABLES } from "@/lib/hall-layout";
 import { isNpcId, type Look, type Npc } from "@/lib/game/npc";
-import { CHAINS, type Part } from "@/lib/rooms";
+import { CHAINS, outdoors, type Part } from "@/lib/rooms";
 import { astray, atSwitches, atTithe, ceilingAt, chairAhead, clearance, deskChair, doorAhead, doorOpen, doorWaits, dropChair, escape, eyeRoom, floorAt, free, heldChair, holdChair, isOpen, knocks, leash, LIFT, move, openPart, partAt, pinChairs, pinned, placeNumber, pushing, resetWalk, setDoor, SIT_SECONDS, sitting, switchAhead, takeChair, turn, waitsAhead, WALK, WALK_START, type Chair, type Spot } from "@/lib/walk";
 import { CORRIDOR, LAMPS, seatById, STAGE_FOCUS, toWorld, VENUE } from "@/lib/venue";
 import { Snowfall } from "./app/winter";
@@ -656,7 +656,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
         seenParts.add(part);
         if ((["ground", "annex", "cellar", "classes", "yard"] as const).every((x) => seenParts.has(x))) tried("tour");
       }
-      if (w.chair?.k === 1 && w.chair.seat.id.startsWith("seat:") && (part === "yard" || part === "back")) tried("bench");
+      if (w.chair?.k === 1 && w.chair.seat.id.startsWith("seat:") && part && outdoors(part)) tried("bench");
       if (w.pray.kneel === 1) tried("knees");
       if (part === "yard" && w.at.z < -16 && heading.dot(STAR) > 0.93) tried("sky");
     };

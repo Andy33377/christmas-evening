@@ -441,6 +441,11 @@ export type HallScene = {
   dispose: () => void;
 };
 
+/** Каменная стена между участком церкви и садом */
+const WALL_Z = 32.2;
+/** Рождественский сад целиком: есть ли он в кадре */
+const BEHIND = new THREE.Sphere(new THREE.Vector3(0, 3, 48), 34);
+
 export function createHallScene(): HallScene {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x101713);
@@ -610,6 +615,7 @@ export function createHallScene(): HallScene {
   const parts = new Map<Part, { root: THREE.Object3D; fit: Fittings }>();
   let models: VenueModel | null = null;
   let screen: THREE.Mesh | null = null;
+  const hidden = { church: [] as THREE.Object3D[], garden: [] as THREE.Object3D[] };
   let street: ReturnType<typeof createYardLife> | null = null;
   /** где сейчас человек: машины на улице его пропускают */
   const afoot = new THREE.Vector3(0, 0, 0);
@@ -644,8 +650,13 @@ export function createHallScene(): HallScene {
     }
     // двор и сад со стоянкой — одна улица: порознь за углом была бы пустота
     if (parts.has("back") && (open.has("yard") || open.has("back"))) open.add("yard").add("back");
+    // сад за каменной стеной: ёлка и огни видны поверх неё, а из сада видна церковь. Мелочей другой стороны не видно, их не рисуем
+    if (parts.has("garden") && (open.has("yard") || open.has("back")) && camera.position.z > -17 && frustum.intersectsSphere(BEHIND)) open.add("garden");
+    if (open.has("garden")) open.add("yard").add("back");
     nave.visible = open.has("hall");
     for (const [part, { root }] of parts) root.visible = open.has(part);
+    for (const o of hidden.church) o.visible = camera.position.z < WALL_Z;
+    for (const o of hidden.garden) o.visible = camera.position.z >= WALL_Z - 6 || camera.position.y > 2.4;
     for (const j of joints) {
       j.o.visible = isInside && j.parts.some((p) => open.has(p)); // снаружи проёмы закрыты глухими дверями
       if (j.tunnel) j.tunnel.visible = !open.has(j.own);
@@ -736,7 +747,13 @@ export function createHallScene(): HallScene {
     },
     usePart({ part, root, fit, screen: pc, cars }) {
       root.visible = false;
-      if (part === "yard") root.add((street = createYardLife(cars)).group);
+      const small = (re: RegExp) => root.children.filter((o) => re.test(o.name));
+      if (part === "yard") {
+        hidden.church.push(...small(/^(DECOR|SNOW_lumps|DETAILS|WOOD)_far_yard/));
+        root.add((street = createYardLife(cars)).group);
+      }
+      if (part === "back") hidden.church.push(...small(/^(DETAILS|WOOD|(DECOR|SNOW_lumps|WOOD)_far)_back/));
+      if (part === "garden") hidden.garden.push(...small(/^((DECOR|SNOW_lumps|WOOD|DETAILS)_far|DETAILS|WOOD)_garden/));
       parts.set(part, { root, fit });
       join(part, fit);
       screen = pc ?? screen;
