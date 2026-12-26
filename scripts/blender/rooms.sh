@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 flags=() parts=()
 for a in "$@"; do if [[ $a == --* ]]; then flags+=("$a"); else parts+=("$a"); fi; done
-[[ ${#parts[@]} -gt 0 ]] || parts=(entry annex ground cellar classes yard)
+[[ ${#parts[@]} -gt 0 ]] || parts=(entry annex ground cellar classes yard back attic)
 npx tsx scripts/blender/export-layout.mts
 for p in "${parts[@]}"; do
   "${BLENDER_PYTHON:-python3}" "scripts/blender/rooms_$p.py" ${flags[@]+"${flags[@]}"}

@@ -2,7 +2,7 @@
 Двор у входа и улица перед церковью: стена зала с арочными окнами, козырёк, мостовая, скамейки, туи, фасад с крестом,
 пристройка, вывеска, ограда с воротами и калиткой, тротуар, дорога, фонари, машины и дома напротив.
 Запуск: npm run rooms:build -- yard (--quick, --check). Двор — фото 12–16, фасад — фото организатора 22.12.2026.
-Дома через дорогу и машины придуманы: на фото видны только забор и крыши. Небо, снегопад и дым рисует приложение.
+Стоянка, сад и лестница на чердак — в rooms_back.py. Дома через дорогу и машины придуманы: на фото видны только забор и крыши. Небо, снегопад и дым рисует приложение.
 """
 import os, sys
 
@@ -17,19 +17,19 @@ pave_red = surf("paving_red", 0x8a4a3e, "PAVE")
 snow = surf("snow", 0xe8eef6, "SNOW")
 roof = surf("roof_red", 0x7a2a26, "PAINT")
 fence = surf("fence_white", 0xdedcd5, "BARK")
-house = surf("house_brick", 0xb9a184, "PAINT")
+house = surf("house_brick", 0xd9b56a, "PAINT")
 step_red = surf("step_red", 0x7c3323, "TILE33")
 ROAD_MARKS = FAR
 zebra = surf("zebra", 0xf2f0e6, "ROAD")
 road, trod = surf("road", 0xaab2be, "ROAD"), surf("trodden", 0xd3dbe6, "TROD")
 apron = surf("apron", 0x9a8f86, "PAVE")
 tile_roof = surf("roof_annex", 0x5e2a30, "PAINT")
-G, FX = -0.3, -8.9  # уровень двора и плоскость стены
+FX = -8.9  # плоскость стены; уровень двора G — в street_kit
 Z_BACK, Z_FRONT, X_FAR, Z_GATE = 16.9, -8.4, -18.0, -17.0
 EAVE = 3.75
 VIEW = ("entry", "yard")
-WALK["rooms"].append({"name": "Двор", "x0": X_FAR - 4, "x1": FX, "z0": Z_GATE + 0.2, "z1": Z_BACK + 4, "y": G, "h": 9.0, "sees": list(VIEW)})
-WALK["rooms"].append({"name": "Улица", "x0": -44.0, "x1": 24.0, "z0": -32.6, "z1": -8.4, "y": G, "h": 9.0, "sees": list(VIEW)})
+WALK["rooms"].append({"name": "Двор", "x0": X_FAR - 4, "x1": FX, "z0": Z_GATE + 0.2, "z1": Z_BACK + 1.6, "y": G, "h": 9.0, "sees": list(VIEW)})
+WALK["rooms"].append({"name": "Улица", "x0": -44.0, "x1": 29.0, "z0": -32.6, "z1": -8.4, "y": G, "h": 9.0, "sees": list(VIEW)})
 zone(X_FAR, FX, Z_GATE + 0.4, Z_BACK + 1.6, G, 9.0)
 eye = P(-14, 1.4, 2)
 W = Side(type("R", (), dict(name="Двор", x0=FX - 9, x1=FX, z0=Z_FRONT, z1=Z_BACK, y=G, h=9.0, mid=eye)), "E")
@@ -59,10 +59,7 @@ arc_x = [FX - 0.45 + 9.3 * t for t in (0, 0.02, 0.05, 0.1, 0.18, 0.28, 0.4, 0.55
 arc_y = [EAVE + 0.1 + 3.4 * (1 - (1 - t) ** 2.1) ** 0.6 for t in (0, 0.02, 0.05, 0.1, 0.18, 0.28, 0.4, 0.55, 0.75, 1.0)]
 for (xa, ya), (xb, yb) in zip(zip(arc_x, arc_y), list(zip(arc_x, arc_y))[1:]):
     SURF.append(flat_to("ROOF", "roof", [P(xa, ya, Z_FRONT), P(xb, yb, Z_FRONT), P(xb, yb, Z_BACK), P(xa, ya, Z_BACK)], snow if ya > EAVE + 0.5 else roof, P(-14, 30, 4)))
-# тот же скат с другой стороны и стена под ним: их видно с улицы
-for (xa, ya), (xb, yb) in zip(zip(arc_x, arc_y), list(zip(arc_x, arc_y))[1:]):
-    FAR.append(flat_to("ROOF", "roof", [P(-xa, ya, Z_FRONT), P(-xb, yb, Z_FRONT), P(-xb, yb, Z_BACK), P(-xa, ya, Z_BACK)], snow if ya > EAVE + 0.5 else roof, P(14, 30, 4)))
-FAR.append(flat_to("WALLS", "side_far", [P(-FX, G, Z_FRONT), P(-FX, G, Z_BACK), P(-FX, EAVE, Z_BACK), P(-FX, EAVE, Z_FRONT)], plaster, P(30, 2, 0)))
+# другой скат, стены со стороны стоянки и сада — в rooms_back.py
 # кромка снега на крыше: неровный валик, ряды черепицы под ним и сосульки
 sheet_up(44, 4, lambda i, j: (FX - 0.42 + 0.75 * j, EAVE + 0.13 + (0.0 if j == 0 else (0.16 + 0.05 * wave(i * 25, 2)) * (0.8 if j < 0.3 else 1)) + 0.75 * j * 1.15 * (1 - 0.35 * j), Z_FRONT + (Z_BACK - Z_FRONT) * i))
 icicles((FX - 0.52, EAVE - 0.04, Z_FRONT + 0.2), (FX - 0.52, EAVE - 0.04, Z_BACK - 0.2), 74, 0.34, 3)
@@ -73,9 +70,9 @@ RISE = 3.95
 shoulder = lambda t: 0.84 * (1 - (1 - t) ** 2.1) ** 0.6
 half = [(FX - a_ * FX, EAVE + q * RISE) for a_, q in [(0, 0), (0.012, 0.13)] + [(t, shoulder(t)) for t in (0.04, 0.08, 0.14, 0.22, 0.32, 0.44, 0.56, 0.68, 0.78)] + [(0.84, 0.86), (0.89, 0.905), (0.925, 0.96), (0.96, 0.99), (1, 1)]]
 outline_ = half + [(-x, y) for x, y in half[-2::-1]]
-for z, s, to in ((Z_FRONT, -1, FAR), (Z_BACK, 1, SURF)):
+for z, s, to in ((Z_FRONT, -1, FAR),):
     to.append(flat_to("WALLS", "gable", [P(FX, G, z), P(-FX, G, z)] + [P(x, y, z) for x, y in outline_[::-1]], plaster, P(-10, 2, z + s * 20)))
-for z0_, z1_, to in ((Z_FRONT - 0.09, Z_FRONT + 0.3, SMALL), (Z_BACK - 0.3, Z_BACK + 0.09, SMALL)):  # красная кромка и снег по дуге
+for z0_, z1_, to in ((Z_FRONT - 0.09, Z_FRONT + 0.3, SMALL),):  # красная кромка и снег по дуге
     for lift_, m in ((0.03, mat("roof_edge", 0x7a2a26)), (0.05, lump)):
         n_ = len(outline_) - 1
         sheet_up(n_ * 2, 3, lambda i, j: (lambda k, f_: (outline_[k][0] + (outline_[k + 1][0] - outline_[k][0]) * f_, outline_[k][1] + (outline_[k + 1][1] - outline_[k][1]) * f_ + lift_ + (0.1 * math.sin(j * math.pi) ** 0.5 * (0.8 + 0.4 * wave(i * 40, z0_)) if m is lump else 0), z0_ + (z1_ - z0_) * j))(min(n_ - 1, int(i * n_)), i * n_ - min(n_ - 1, int(i * n_))), m)
@@ -190,20 +187,12 @@ def ground(x0, x1, z0, z1, m, y=G):
 
 
 BED = [(X_FAR + 0.4, 18.5), (X_FAR + 1.5, 12.0), (X_FAR + 0.4, 8.0), (X_FAR + 0.7, 1.5), (X_FAR + 1.9, -2.6), (X_FAR + 0.3, -7.5), (X_FAR + 0.8, Z_GATE)]  # белый бордюр зигзагом
-ground(-26, FX, Z_GATE - 0.1, 24, pave)
-FAR.append(flat_to("FLOOR", "garden", [P(FX, G + 0.02, Z_GATE), P(13.2, G + 0.02, Z_GATE), P(13.2, G + 0.02, Z_FRONT), P(FX, G + 0.02, Z_FRONT)], snow, P(0, 9, -12)))
+ground(-26, FX, Z_GATE - 0.1, 18.5, pave)
+FAR.append(flat_to("FLOOR", "garden", [P(FX, G + 0.02, Z_GATE), P(9.4, G + 0.02, Z_GATE), P(9.4, G + 0.02, Z_FRONT), P(FX, G + 0.02, Z_FRONT)], snow, P(0, 9, -12)))
 
 
-def fields(x0, x1, z0, z1, y, cell=2.4, rough=0.16):
-    """Снежное поле вдали: свет в вершинах, картинку света на него не тратим."""
-    nu, nv = max(2, int((x1 - x0) / cell)), max(2, int((z1 - z0) / cell))
-    edge = lambda i, j: min(1.0, 6 * min(i, 1 - i, j, 1 - j))
-    sheet_up(nu, nv, lambda i, j: (x0 + (x1 - x0) * i, y + rough * edge(i, j) * (0.4 + wave(x0 + (x1 - x0) * i, z0 + (z1 - z0) * j, 4.0)), z0 + (z1 - z0) * j))
-
-
-fields(-60, 40, 24, 56, G)
-fields(-60, -26, Z_GATE, 24, G)
-fields(13.2, 40, Z_GATE, 20, G)
+fields(-60, 45, 32.8, 57, G)
+fields(-60, -26, Z_GATE, 32.8, G)
 ZK, ZR, ZF = -22.6, -29.2, -32.6  # кромка тротуара, дальняя кромка дороги, заборы напротив
 fields(-62, 42, -58, ZF, G, 2.6, 0.2)
 
@@ -214,11 +203,13 @@ def far_ground(x0, x1, z0, z1, m, y=G):
 
 far_ground(-62, -16.6, ZK, Z_GATE - 0.1, trod)
 far_ground(-16.6, -7.9, ZK, Z_GATE - 0.1, apron)
-far_ground(-7.9, 42, ZK, Z_GATE - 0.1, trod)
+far_ground(-7.9, 15.4, ZK, Z_GATE - 0.1, trod)
+far_ground(15.4, 21.4, ZK, Z_GATE - 0.1, apron)  # въезд на стоянку
+far_ground(21.4, 42, ZK, Z_GATE - 0.1, trod)
 far_ground(-62, 42, ZR, ZK - 0.15, road, G - 0.1)
 far_ground(-62, 42, ZF, ZR - 0.15, trod)
 kerb = mat("kerb", 0xaaa79f)
-for a_, b_, z, low in ((-62, -16.6, ZK - 0.075, 0), (-16.6, -7.9, ZK - 0.075, 0.06), (-7.9, 42, ZK - 0.075, 0), (-62, 42, ZR - 0.075, 0)):
+for a_, b_, z, low in ((-62, -16.6, ZK - 0.075, 0), (-16.6, -7.9, ZK - 0.075, 0.06), (-7.9, 15.4, ZK - 0.075, 0), (15.4, 21.4, ZK - 0.075, 0.06), (21.4, 42, ZK - 0.075, 0), (-62, 42, ZR - 0.075, 0)):
     n_ = round((b_ - a_) / 2)
     for k in range(n_):
         bx((b_ - a_) / n_ - 0.012, 0.17, 0.15, a_ + (b_ - a_) * (k + 0.5) / n_, G - 0.075 - low, z, kerb, 0.012, cut=0)
@@ -233,6 +224,7 @@ for (xa, za), (xb, zb) in zip(BED, BED[1:]):
     with place((xa + xb) / 2 - 1.05, G, (za + zb) / 2, a):
         solid(ln + 0.9, 2.1 * abs(math.sin(a)) + 0.1)
     SURF.append(flat_to("FLOOR", "bed", [P(-26, G + 0.12, za), P(xa - 0.07, G + 0.12, za), P(xb - 0.07, G + 0.12, zb), P(-26, G + 0.12, zb)], snow, P(-20, 9, (za + zb) / 2)))
+low_rail(BED, G, 0.66, kerb=False, block=False)  # кованая оградка по бордюру
 # сугробы вдоль бордюра и у стены
 for k in range(26):
     t = k / 25
@@ -300,58 +292,17 @@ for z in (3.3, 5.5):
 
 
 # ---------- деревья ----------
-def thuja(x, z, h, r, seed, lights=False, fine=True):
-    """Туя свечкой: чешуйчатые ветки вокруг тёмной сердцевины, снег на верхних."""
-    q = random.Random(seed)
-    prof = lambda t: r * min(1, 0.55 + t * 3) * (1 - max(0, t - 0.25) / 0.75) ** 0.62
-    put(tube("DECOR", "thuja_core", [P(x, G + 0.1 + h * k / 8, z) for k in range(9)], lambda t: max(0.01, prof(t) * 0.84), 9, mat("fir_core", 0x1f3b27)), LEAFY)
-    count = int((125 if fine else 34) * h * r)
-    for k in range(count):  # веточки вверх и наружу, внахлёст по спирали
-        t = (k + 0.5) / count
-        a = k * 2.39996 + q.uniform(-0.3, 0.3)
-        rr = prof(t) * q.uniform(0.78, 0.98)
-        c = Vector(P(x + rr * math.cos(a), G + 0.06 + t * h * 0.97, z + rr * math.sin(a)))
-        out, side = Vector(P(math.cos(a), 0, math.sin(a))), Vector(P(-math.sin(a), 0, math.cos(a)))
-        ln = q.uniform(0.3, 0.46) * (1 if fine else 1.9)
-        d = (out * q.uniform(0.25, 0.6) + Vector((0, 0, 1)) + side * q.uniform(-0.35, 0.35)).normalized()
-        spray(c, d, (side + out * q.uniform(-0.5, 0.5)).normalized(), ln, ln * 0.62, -0.02, q.uniform(0.6, 0.95), 1)
-    if lights:
-        turns, n_ = 7, int(26 * h)
-        for k in range(n_):
-            t = k / n_
-            a = t * turns * 2 * math.pi
-            rr = prof(t) * 1.1 + 0.02
-            BULBS.append(P(x + rr * math.cos(a), G + 0.25 + t * (h - 0.2), z + rr * math.sin(a)))
-
-
 for x, z, h, r, s, li in ((-19.2, 14.2, 5.2, 0.75, 1, False), (-18.7, 7.6, 6.6, 0.85, 2, True), (-19.3, 5.9, 5.0, 0.7, 3, False), (-19.0, 1.6, 6.4, 0.85, 4, True), (-19.6, -0.4, 4.6, 0.65, 5, False), (-19.0, -4.4, 5.8, 0.8, 6, True), (-19.4, -6.1, 5.2, 0.7, 7, False), (-19.0, -10.2, 4.0, 0.6, 8, False), (-7.9, -9.6, 3.2, 0.6, 9, True)):
     thuja(x, z, h, r, s, li)
 
 
-def bare(x, z, h, seed):
-    """Голое дерево: ветви делятся надвое и утончаются."""
-    q, bark_m = random.Random(seed), mat("bark_dark", 0x2a211d)
-
-    def grow(p, d, ln, r, depth):
-        mid = p + d * ln * 0.5 + Vector([q.uniform(-1, 1) for _ in range(3)]) * ln * 0.06
-        end = p + d * ln
-        put(tube("DECOR", "branch", [p, mid, end], lambda t: r * (1 - 0.35 * t), 5 if depth < 2 else 3, bark_m))
-        if depth == 5:
-            return
-        for k in range(3 if depth in (0, 2) else 2):
-            nd = (d + Vector([q.uniform(-1, 1), q.uniform(-1, 1), q.uniform(-0.25, 0.7)]) * 0.72).normalized()
-            grow(end, nd, ln * q.uniform(0.62, 0.82), r * 0.62, depth + 1)
-
-    grow(Vector(P(x, G, z)), Vector((q.uniform(-0.05, 0.05), q.uniform(-0.05, 0.05), 1)).normalized(), h * 0.27, 0.16, 0)
-
-
-for x, z, h, s in ((-20.8, 3.6, 8.5, 3), (-21.6, 10.5, 7.5, 8), (-13.5, 21.5, 7.0, 12), (-20.5, -13.0, 7.0, 21)):
+for x, z, h, s in ((-20.8, 3.6, 8.5, 3), (-21.6, 10.5, 7.5, 8), (-20.5, -13.0, 7.0, 21)):
     bare(x, z, h, s)
 
 # ---------- ограда, соседний дом, ворота ----------
 FXX = -22.6
-SURF.append(flat_to("WALLS", "fence", [P(FXX, G, Z_GATE), P(FXX, G, 24), P(FXX, G + 2.0, 24), P(FXX, G + 2.0, Z_GATE)], fence, eye))
-bx(0.3, 0.06, 24 - Z_GATE, FXX, G + 2.03, (24 + Z_GATE) / 2, lump, 0.02, cut=1.5)
+SURF.append(flat_to("WALLS", "fence", [P(FXX, G, Z_GATE), P(FXX, G, 32.6), P(FXX, G + 2.0, 32.6), P(FXX, G + 2.0, Z_GATE)], fence, eye))
+bx(0.3, 0.06, 32.6 - Z_GATE, FXX, G + 2.03, (32.6 + Z_GATE) / 2, lump, 0.02, cut=1.5)
 for k in range(9):  # косые подпорки и колючая проволока
     z = -15 + k * 4.6
     pipe([(FXX + 0.05, G + 1.6, z), (FXX + 0.95, G + 0.1, z)], 0.035, C.dark, 5)
@@ -389,7 +340,7 @@ for k in range(9):
 # ограда вдоль улицы: рисунок с фото — дуга на два прута, три прута с навершиями
 white_f, red_f = mat("fence_base", 0xe6e2d8), mat("fence_red", 0x8e342a)
 arc_fence(-26, -16.25, Z_GATE, G, white=white_f, red=red_f)
-arc_fence(-8.3, 13.2, Z_GATE, G, white=white_f, red=red_f)
+arc_fence(-8.3, 9.4, Z_GATE, G, white=white_f, red=red_f)
 for x in (-16.12, -9.8, -8.42):
     bx(0.2, 2.15, 0.2, x, G + 1.075, Z_GATE, iron, 0.012, cut=0.5)
     bx(0.26, 0.04, 0.26, x, G + 2.17, Z_GATE, iron, 0.01, cut=0)
@@ -419,16 +370,14 @@ with place(-8.42, G, Z_GATE - 0.14, math.pi):  # почтовый ящик на 
     bx(0.28, 0.04, 0.14, 0, 1.44, 0.05, lump, 0.015, cut=0)
 
 # ---------- палисадник перед фасадом ----------
-zone(FX - 1.0, 12.6, Z_GATE + 0.4, az0 - 0.4, G, 9.0)
+zone(FX - 1.0, 9.2, Z_GATE + 0.4, az0 - 0.4, G, 9.0)
 zone(FX - 1.0, ax0 - 0.35, az0 - 1.0, Z_FRONT - 0.35, G, 9.0)
-sheet_up(40, 4, lambda i, j: (FX + 0.1 + 21.6 * i, G - 0.02 + (0.3 + 0.1 * wave(i * 21, 5)) * math.sin(j * math.pi) ** 0.8 * min(1, 9 * i, 9 * (1 - i)), Z_GATE + 0.2 + 0.85 * j))
+sheet_up(34, 4, lambda i, j: (FX + 0.1 + 18.0 * i, G - 0.02 + (0.3 + 0.1 * wave(i * 21, 5)) * math.sin(j * math.pi) ** 0.8 * min(1, 9 * i, 9 * (1 - i)), Z_GATE + 0.2 + 0.85 * j))
 sheet_up(26, 4, lambda i, j: (ax0 + 0.1 + 10.6 * i, G - 0.02 + (0.3 + 0.1 * wave(i * 13, 9)) * (1 - j) ** 1.2 * min(1, 9 * i, 9 * (1 - i)), az0 - 0.06 - 0.8 * j))
 for k, (x, z, h_) in enumerate(((-1.4, -13.7, 1.0), (0.3, -13.5, 1.25), (1.9, -13.8, 0.9), (3.9, -13.5, 1.2), (5.4, -13.7, 1.0), (7.0, -13.6, 1.15), (-4.4, -15.7, 0.8), (-2.6, -15.8, 0.75), (-6.2, -9.1, 1.1), (-4.6, -9.2, 0.9))):
     bush(x, z, h_, G, k + 3)
-spruce(10.3, -11.6, 4.6, 1.5, G, 21, lights=True, snow=0.75)
 spruce(-7.6, -11.4, 2.6, 0.95, G, 22, lights=True, snow=0.6)
 drift(-7.3, -12.6, 0.8, 0.22, G, seed=3)
-drift(9.0, -14.9, 0.9, 0.3, G, seed=6)
 footprints([(-9.1, -16.6), (-8.8, -15.3), (-6.0, -14.9), (0.5, -15.1), (5.5, -15.0), (8.6, -14.3)], G + 0.028, 0.35, 0.09, 11)
 with place(-0.6, G, -15.3, math.pi):  # скамейка в палисаднике
     for k in range(3):
@@ -437,10 +386,6 @@ with place(-0.6, G, -15.3, math.pi):  # скамейка в палисадник
         bx(0.06, 0.45, 0.36, x, 0.225, 0.15, iron, 0.01, cut=0)
     sheet_up(8, 4, lambda i, j: (-0.75 + 1.5 * i, 0.465 + 0.09 * math.sin(i * math.pi) ** 0.4 * math.sin(j * math.pi) ** 0.5, -0.04 + 0.4 * j))
     solid(1.5, 0.45, 0, 0.15)
-FAR.append(flat_to("WALLS", "fence", [P(13.2, G, Z_GATE), P(13.2, G, -4), P(13.2, G + 1.9, -4), P(13.2, G + 1.9, Z_GATE)], fence, P(0, 1, -12)))
-FAR.append(flat_to("WALLS", "fence", [P(13.44, G, Z_GATE), P(13.44, G, -4), P(13.44, G + 1.9, -4), P(13.44, G + 1.9, Z_GATE)], fence, P(40, 1, -12)))
-sheet_up(18, 4, lambda i, j: (13.12 + 0.4 * j, G + 1.88 + 0.13 * math.sin(j * math.pi) ** 0.6 * (0.8 + 0.4 * wave(2, i * 13)), Z_GATE + 13 * i))
-flat([(-FX, G, -8.6), (13.2, G, -8.6), (13.2, G + 1.9, -8.6), (-FX, G + 1.9, -8.6)], fence, (10, 1, -20), FAR)
 light("SPOT", "gable_light", P(-5.2, 0.5, -11.9), 520, 0xffdcae, P(-1.0, 5.4, Z_FRONT), spot_size=1.7, spot_blend=1, shadow_soft_size=0.3)
 light("SPOT", "gable_light", P(6.6, 4.4, -16.4), 300, 0xffdcae, P(2.5, 5.6, Z_FRONT), spot_size=1.9, spot_blend=1, shadow_soft_size=0.3)
 with place(-5.2, G, -12.0, 0.6):  # прожектор на фасад
@@ -451,15 +396,15 @@ with place(-5.2, G, -12.0, 0.6):  # прожектор на фасад
 # ---------- улица ----------
 zone(-15.9, -10.0, Z_GATE - 1.0, Z_GATE + 1.2, G, 9.0)
 zone(-9.6, -8.62, Z_GATE - 1.0, Z_GATE + 1.2, G, 9.0)
-zone(-42.0, 21.5, ZK, Z_GATE - 0.42, G, 9.0)
-zone(-42.0, 21.5, ZF + 0.55, ZK + 0.6, G - 0.1, 9.0, G)
-step(-42.0, 21.5, ZK - 0.15, Z_GATE, G)
-step(-42.0, 21.5, ZF, ZR, G)
+zone(-42.0, 28.5, ZK, Z_GATE - 0.42, G, 9.0)
+zone(-42.0, 28.5, ZF + 0.55, ZK + 0.6, G - 0.1, 9.0, G)
+step(-42.0, 28.5, ZK - 0.15, Z_GATE, G)
+step(-42.0, 28.5, ZF, ZR, G)
 bank(-42, -17.2, ZK + 0.75, 1.15, 0.42, G, side=1)
-bank(-7.4, 36, ZK + 0.75, 1.15, 0.46, G, gaps=((-5.6, -4.0), (15.5, 17)), side=1)
+bank(-7.4, 36, ZK + 0.75, 1.15, 0.46, G, gaps=((-5.6, -4.0), (15.2, 21.6)), side=1)
 bank(-60, 40, ZR - 0.75, 1.1, 0.4, G, gaps=((-34.2, -31.2), (-19.5, -16.2), (-3.8, -0.8), (12.2, 15.2)), side=-1)
 sheet_up(24, 4, lambda i, j: (-26 + 9.6 * i, G - 0.02 + (0.3 + 0.08 * wave(i * 9, 1)) * (1 - j) ** 1.3 * min(1, 8 * i, 8 * (1 - i)), Z_GATE - 0.13 - 0.8 * j))
-sheet_up(48, 4, lambda i, j: (-8.2 + 21.4 * i, G - 0.02 + (0.3 + 0.08 * wave(i * 21, 1)) * (1 - j) ** 1.3 * min(1, 9 * i, 9 * (1 - i)), Z_GATE - 0.16 - 0.8 * j))
+sheet_up(40, 4, lambda i, j: (-8.2 + 17.4 * i, G - 0.02 + (0.3 + 0.08 * wave(i * 21, 1)) * (1 - j) ** 1.3 * min(1, 9 * i, 9 * (1 - i)), Z_GATE - 0.16 - 0.8 * j))
 for x, z in ((-22.5, -25.0), (3.5, -27.4), (-10.2, -20.4)):  # люки: снег на них подтаял
     y_ = G - 0.096 if z < ZK else G + 0.004
     cyl(x, z, y_ - 0.01, y_ + 0.004, 0.42, mat("asphalt_wet", 0x2b2e33), sides=20)
@@ -569,7 +514,7 @@ spruce(-26.0, -35.4, 6.8, 2.0, G, 31, snow=0.8, dense=0.8)
 spruce(3.2, -35.8, 5.2, 1.6, G, 32, lights=True, snow=0.6, dense=0.8)
 spruce(21.0, -37.0, 7.6, 2.2, G, 33, snow=0.85, dense=0.75)
 spruce(-43.0, -36.0, 6.0, 1.8, G, 34, snow=0.8, dense=0.8)
-for x, z, h_, sd in ((-28.2, -39.5, 8.5, 41), (-11.6, -40.0, 9.0, 42), (4.4, -43.0, 9.5, 43), (-42.0, -44.0, 8.0, 44), (19.0, -44.0, 9.0, 45), (17.6, -12.0, 8.0, 46)):
+for x, z, h_, sd in ((-28.2, -39.5, 8.5, 41), (-11.6, -40.0, 9.0, 42), (4.4, -43.0, 9.5, 43), (-42.0, -44.0, 8.0, 44), (19.0, -44.0, 9.0, 45)):
     bare(x, z, h_, sd)
 # концы улицы закрыты дальними домами и деревьями
 for x, s in ((-61.5, 1), (41.5, -1)):
@@ -579,15 +524,8 @@ for x, s in ((-61.5, 1), (41.5, -1)):
         for u in (-3.5, 0, 3.5):
             with place(u, G + 1.0, 0):
                 lit_window(1.3, 1.3, u != 0)
-for k, (x, z) in enumerate(((-57, -20.5), (-58, -31.5), (38, -20.2), (38.5, -31.0), (24, -14.0), (31, -12.0))):
+for k, (x, z) in enumerate(((-57, -20.5), (-58, -31.5), (38, -20.2), (38.5, -31.0))):
     spruce(x, z, 5.5 + (k % 3), 1.8, G, 50 + k, snow=0.8, dense=0.6)
-for a, b in (((-26, 19.8), (-6, 19.8)),):  # низкая ограда сада
-    pipe([(a[0], G + 0.9, a[1]), (b[0], G + 0.9, b[1])], 0.018, iron, 4)
-    for k in range(80):
-        bx(0.016, 0.85, 0.016, a[0] + 0.25 * k, G + 0.45, a[1], iron, cut=0)
-for k in range(12):
-    thuja(-25 + k * 1.9 + g.uniform(-0.5, 0.5), 24 + g.uniform(0, 3), g.uniform(3.4, 5.6), g.uniform(0.9, 1.3), 40 + k, fine=False)
-
 # газ по улице, номера домов, тарелки
 gas_pipe(-46.0, 23.0, ZF - 0.32, G, ((-34.3, -31.1), (-19.6, -16.1), (-3.9, -0.7), (12.0, 15.4)))
 for x, u, sb, n_ in ((-34.5, 3.9, 3.4, "18"), (-19.0, 0.5, 3.4, "20"), (-4.5, 1.3, 4.4, "22"), (10.5, 1.8, 5.0, "24")):
@@ -606,7 +544,6 @@ bin_(-33.9, Z_GATE - 1.4, G, mat("bin_blue", 0x2b4a6a))
 # живность: вороны на проводах, кот на снежном заборе, ещё один у калитки
 for x, y_, z in ((-9.3, 7.47, 0.45), (-8.7, 7.47, 0.45), (-7.6, 7.47, 0.45), (-12.2, 7.5, 0.45), (-30.0, 7.47, 0.45), (-29.5, 7.47, 0.45)):
     crow(x, G + y_, ZK + z, 0.3 if int(x * 10) % 2 else 2.8)
-cat(13.32, G + 2.0, -13.4, 2.2)
 cat(-7.9, G + 0.02, -15.6, 1.9, 0x3b3a3d)
 sledge(-15.7, -9.6, G + 0.03, 2.5)
 woodpile(-23.2, ZF - 3.0, G, 1.5, 1.0)
@@ -615,9 +552,9 @@ woodpile(-8.0, ZF - 4.1, G, 1.3, 0.9, seed=5)
 # соседние участки по обе стороны церкви: забор, дом лицом к улице
 sheet_fence(-34.0, -26.3, Z_GATE, G, metal)
 picket_fence(-60.0, -34.4, Z_GATE, G, planks_c, 1.45, 0.17, face=-1, wavy=0.07, m2=planks_b)
-picket_fence(13.7, 40.0, Z_GATE, G, planks_a, 1.4, 0.17, face=-1, m2=planks_c)
+picket_fence(29.8, 42.0, Z_GATE, G, planks_a, 1.4, 0.17, face=-1, m2=planks_c)
 far_home(-42.5, -12.6, 10, 7.5, 2.9, 2.3, wall_c, old_roof, math.pi, (1, 1, 0), G, FAR, 11)
-far_home(27.5, -12.4, 9.5, 7.5, 2.9, 2.3, wall_b, slate, math.pi, (1, 0, 1), G, FAR, 12)
+far_home(36.5, -12.4, 9.5, 7.5, 2.9, 2.3, wall_b, slate, math.pi, (1, 0, 1), G, FAR, 12)
 # второй ряд домов; дальше город, его рисует приложение (venue-city.ts)
 for x, z, w_, lit, m, r_, sd in ((-46, -47, 9, (1, 0), wall_a, slate, 13), (-27, -49, 10, (0, 1, 1), wall_b, old_roof, 14), (-12.5, -50, 9, (1, 1), wall_c, slate, 15), (2.5, -51, 9.5, (1, 0, 1), wall_a, old_roof, 16), (20, -52, 10, (0, 1), wall_b, slate, 17), (35, -47, 9, (1, 1), wall_c, old_roof, 18)):
     far_home(x, z, w_, 7, 2.9, 2.3, m, r_, 0.0, lit, G, FAR, sd)
@@ -629,27 +566,15 @@ for x, x2, sd in ((-41.0, -41.0, 1), (-17.4, -20.2, 2), (6.4, 6.4, 3)):
     across((x, G + 6.35, ZK + 0.45), (x2, G + 6.1, ZR - 0.5), sd)
     snowflake(x, G + 4.6, ZK - 0.12, 0.42, math.pi / 2)
     pipe([(x, G + 4.6, ZK + 0.35), (x, G + 4.6, ZK - 0.12)], 0.02, C.steel, 5)
-well(17.0, -19.2, G, 0.0)
+well(26.0, -19.2, G, 0.0)
 # деревья и кусты вдоль улицы
 for x, z, h, sd in ((-24.6, -18.2, 7.2, 61), (-2.6, -18.3, 7.6, 62), (12.4, -18.4, 6.8, 63), (-31.0, -31.3, 7.4, 64), (-13.9, -31.2, 6.6, 65), (9.0, -31.3, 7.8, 66)):
-    bare(x, z, h, sd)
+    bare(x, z, h, sd, True)
     solid_at(x, z, 0.4, 0.4)
     drift(x, z, 0.8, 0.2, G, seed=sd)
 for k, x in enumerate((-29.6, -28.4, 1.2, 2.5, 3.7, 9.6)):
     bush(x, Z_GATE - 0.95, 0.7 + 0.12 * (k % 3), G, 70 + k)
     solid_at(x, Z_GATE - 0.95, 0.8, 0.7)
-
-
-def park_lamp(x, z, face=0.0):
-    """Парковый фонарь: тонкий столб, шар в кованом кольце, шапка снега."""
-    cyl(x, z, G, G + 0.5, 0.075, iron, 0.055, 10)
-    cyl(x, z, G + 0.5, G + 2.95, 0.035, iron, 0.03, 8)
-    bulb((x, G + 3.12, z), 0.17, lamp_lit, 2)
-    cyl(x, z, G + 3.24, G + 3.3, 0.2, iron, 0.05, 12)
-    drift(x, z, 0.2, 0.09, G + 3.3, seed=2)
-    solid_at(x, z, 0.2, 0.2)
-    light("POINT", "park_lamp", P(x, G + 2.86, z), 42, 0xffc27a, shadow_soft_size=0.17)
-    WALK["spots"].append({"kind": "lamp", "x": x, "y": G + 3.12, "z": z, "yaw": 0.0})
 
 
 for x, z in ((-29.0, -20.9), (-7.4, -20.6), (13.6, -20.6), (-17.0, 9.6), (-16.9, -4.6)):

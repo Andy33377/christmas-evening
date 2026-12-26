@@ -773,3 +773,116 @@ def far_home(x, z, w, d, h, rise, m, roof_m, yaw=0.0, lit=(1, 0, 1), y=0.0, far=
             with place(-w / 2 + w * (k + 0.5) / len(lit), 1.05, 0):
                 lit_window(1.2, 1.25, bool(on), rows=1)
 
+
+# ---------- общее для двора спереди (rooms_yard.py) и сзади (rooms_back.py) ----------
+G = -0.3  # уровень двора
+
+
+def fields(x0, x1, z0, z1, y, cell=2.4, rough=0.16):
+    """Снежное поле вдали: свет в вершинах, картинку света на него не тратим."""
+    nu, nv = max(2, int((x1 - x0) / cell)), max(2, int((z1 - z0) / cell))
+    edge = lambda i, j: min(1.0, 6 * min(i, 1 - i, j, 1 - j))
+    sheet_up(nu, nv, lambda i, j: (x0 + (x1 - x0) * i, y + rough * edge(i, j) * (0.4 + wave(x0 + (x1 - x0) * i, z0 + (z1 - z0) * j, 4.0)), z0 + (z1 - z0) * j))
+
+
+def thuja(x, z, h, r, seed, lights=False, fine=True):
+    """Туя свечкой: чешуйчатые ветки вокруг тёмной сердцевины, снег на верхних."""
+    q = random.Random(seed)
+    prof = lambda t: r * min(1, 0.55 + t * 3) * (1 - max(0, t - 0.25) / 0.75) ** 0.62
+    put(tube("DECOR", "thuja_core", [P(x, G + 0.1 + h * k / 8, z) for k in range(9)], lambda t: max(0.01, prof(t) * 0.84), 9, mat("fir_core", 0x1f3b27)), LEAFY)
+    count = int((125 if fine else 34) * h * r)
+    for k in range(count):  # веточки вверх и наружу, внахлёст по спирали
+        t = (k + 0.5) / count
+        a = k * 2.39996 + q.uniform(-0.3, 0.3)
+        rr = prof(t) * q.uniform(0.78, 0.98)
+        c = Vector(P(x + rr * math.cos(a), G + 0.06 + t * h * 0.97, z + rr * math.sin(a)))
+        out, side = Vector(P(math.cos(a), 0, math.sin(a))), Vector(P(-math.sin(a), 0, math.cos(a)))
+        ln = q.uniform(0.3, 0.46) * (1 if fine else 1.9)
+        d = (out * q.uniform(0.25, 0.6) + Vector((0, 0, 1)) + side * q.uniform(-0.35, 0.35)).normalized()
+        spray(c, d, (side + out * q.uniform(-0.5, 0.5)).normalized(), ln, ln * 0.62, -0.02, q.uniform(0.6, 0.95), 1)
+    if lights:
+        turns, n_ = 7, int(26 * h)
+        for k in range(n_):
+            t = k / n_
+            a = t * turns * 2 * math.pi
+            rr = prof(t) * 1.1 + 0.02
+            BULBS.append(P(x + rr * math.cos(a), G + 0.25 + t * (h - 0.2), z + rr * math.sin(a)))
+
+
+def bare(x, z, h, seed, white=False):
+    """Голое дерево: ветви делятся надвое и утончаются. white — ствол побелён, как на улице у церкви."""
+    q, bark_m = random.Random(seed), mat("bark_dark", 0x2a211d)
+
+    def grow(p, d, ln, r, depth):
+        mid = p + d * ln * 0.5 + Vector([q.uniform(-1, 1) for _ in range(3)]) * ln * 0.06
+        end = p + d * ln
+        put(tube("DECOR", "branch", [p, mid, end], lambda t: r * (1 - 0.35 * t), 5 if depth < 2 else 3, bark_m))
+        if depth == 5:
+            return
+        for k in range(3 if depth in (0, 2) else 2):
+            nd = (d + Vector([q.uniform(-1, 1), q.uniform(-1, 1), q.uniform(-0.25, 0.7)]) * 0.72).normalized()
+            grow(end, nd, ln * q.uniform(0.62, 0.82), r * 0.62, depth + 1)
+
+    grow(Vector(P(x, G, z)), Vector((q.uniform(-0.05, 0.05), q.uniform(-0.05, 0.05), 1)).normalized(), h * 0.27, 0.16, 0)
+    if white:
+        put(tube("DECOR", "whitewash", [P(x, G, z), P(x, G + min(1.15, h * 0.2), z)], lambda t: 0.172 - 0.012 * t, 8, mat("whitewash", 0xe9e8e2)))
+
+
+def park_lamp(x, z, face=0.0):
+    """Парковый фонарь: тонкий столб, шар в кованом кольце, шапка снега."""
+    cyl(x, z, G, G + 0.5, 0.075, iron, 0.055, 10)
+    cyl(x, z, G + 0.5, G + 2.95, 0.035, iron, 0.03, 8)
+    bulb((x, G + 3.12, z), 0.17, lamp_lit, 2)
+    cyl(x, z, G + 3.24, G + 3.3, 0.2, iron, 0.05, 12)
+    drift(x, z, 0.2, 0.09, G + 3.3, seed=2)
+    solid_at(x, z, 0.2, 0.2)
+    light("POINT", "park_lamp", P(x, G + 2.86, z), 42, 0xffc27a, shadow_soft_size=0.17)
+    WALK["spots"].append({"kind": "lamp", "x": x, "y": G + 3.12, "z": z, "yaw": 0.0})
+
+
+def fig(x, z, h, seed, ribbons=0):
+    """Инжир зимой: от земли расходится пучок светлых стволов, концы веток загнуты вверх. ribbons — красные ленточки на ветках."""
+    q, bark_m = random.Random(seed), mat("fig_bark", 0xa9a094)
+    tips = []
+
+    def grow(p, d, ln, r, depth):
+        end = p + d * ln
+        nd = (d + Vector((0, 0, 0.35))).normalized()
+        put(tube("DECOR", "fig_branch", [p, p + d * ln * 0.55 - Vector((0, 0, ln * 0.03)), end + nd * ln * 0.12], lambda t: r * (1 - 0.4 * t), 5 if depth < 2 else 3, bark_m))
+        if depth == 3:
+            tips.append(end + nd * ln * 0.12)
+            return
+        for k in range(3 if depth else 2):
+            a = Vector([q.uniform(-1, 1), q.uniform(-1, 1), q.uniform(0.0, 0.8)])
+            grow(end + nd * ln * 0.1, (nd + a * 0.75).normalized(), ln * q.uniform(0.55, 0.8), r * 0.6, depth + 1)
+
+    n = 5 + seed % 3
+    for k in range(n):
+        a = 2 * math.pi * (k + q.uniform(-0.3, 0.3)) / n
+        grow(Vector(P(x + 0.12 * math.cos(a), G, z + 0.12 * math.sin(a))), Vector((math.cos(a) * 0.8, math.sin(a) * 0.8, q.uniform(0.75, 1.2))).normalized(), h * q.uniform(0.3, 0.38), 0.055, 0)
+    red_ = mat("ribbon_red", 0xb3202a)
+    for k in range(ribbons):
+        t = tips[(k * 7) % len(tips)]
+        put(tube("DECOR", "ribbon_red", [t - Vector((0, 0, 0.02)), t - Vector((0.02, 0.01, 0.2)), t - Vector((-0.02, 0, 0.36))], 0.012, 3, red_))
+    solid_at(x, z, 0.7, 0.7)
+
+
+def low_rail(pts, y=G, h=0.62, kerb=True, block=True, per=0.15, posts=1.9):
+    """Белёный бордюр и низкая кованая оградка вдоль ломаной (x, z): так огорожены клумбы и сад."""
+    white_ = mat("kerb_white", 0xdedcd4)
+    for (xa, za), (xb, zb) in zip(pts, pts[1:]):
+        ln, a = math.hypot(xb - xa, zb - za), math.atan2(-(zb - za), xb - xa)
+        with place((xa + xb) / 2, y, (za + zb) / 2, a):
+            if kerb:
+                bx(ln + 0.06, 0.17, 0.16, 0, 0.085, 0, white_, 0.02, cut=0.8)
+                sheet_up(max(2, int(ln / 0.5)), 3, lambda i, j: ((i - 0.5) * ln, 0.168 + 0.045 * math.sin(j * math.pi) ** 0.6 * (0.7 + 0.5 * wave(xa + i * ln, za)), (j - 0.5) * 0.15))
+            for v in (0.27, h):
+                pipe([(-ln / 2, v, 0), (ln / 2, v, 0)], 0.012, iron, 4)
+            n = max(2, round(ln / per))
+            for k in range(1, n):
+                pipe([(ln * (k / n - 0.5), 0.27, 0), (ln * (k / n - 0.5), h, 0)], 0.007, iron, 3)
+            for k in range(max(1, round(ln / posts)) + 1):
+                u = ln * (k / max(1, round(ln / posts)) - 0.5)
+                bx(0.03, h, 0.03, u, h / 2 + 0.03, 0, iron, cut=0)
+            if block:
+                solid(ln + 0.1, 0.16)

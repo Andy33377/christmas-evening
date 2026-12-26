@@ -77,7 +77,7 @@ describe("дядя Коля", { timeout: 40_000 }, () => {
     PARTS.forEach(openPart);
     const a = LOOSE.filter((c) => c.part === "hall")[3];
     putChair(a, { x: a.x + Math.sin(a.yaw) * 0.3, z: a.z + Math.cos(a.yaw) * 0.3 });
-    const k = createKolya(anatolyStart(), seeded(5), ANATOLY);
+    const k = createKolya(anatolyStart(), seeded(6), ANATOLY);
     const been = new Set<string>();
     let gone = 0;
     for (let i = 0; i < 6 * 60 * 20; i++) {

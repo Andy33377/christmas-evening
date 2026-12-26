@@ -23,8 +23,10 @@ export type Pose = { x: number; z: number; feet: number; yaw: number; sit: numbe
 
 /** Сервер прогулки принимает высоту не ниже −1 м, поэтому нижний этаж едет к нему на шесть метров выше: сцена и прыжок так высоко не достают */
 const BELOW = 6;
-export const up = (feet: number) => (feet < -0.9 ? feet + BELOW : feet);
-export const down = (feet: number) => (feet > 2 ? feet - BELOW : feet);
+/** Чердак (пол 3,72 м) стоит над нижним этажом, и высоты путались бы: он едет выше, под самый предел сервера. На лестнице за церковью (z > BEHIND) высота настоящая */
+const [ABOVE, SEAM, BEHIND] = [1.4, 5.11, 17];
+export const up = (feet: number, z: number) => (feet < -0.9 ? feet + BELOW : feet > 3 && z < BEHIND ? Math.min(5.99, feet + ABOVE) : feet);
+export const down = (feet: number, z: number) => (feet <= 2 || z >= BEHIND ? feet : feet > SEAM ? feet - ABOVE : feet - BELOW);
 
 /** За рулём: вместо номера стула идёт этот номер и номер машины. Сервер и старые телефоны видят просто сидящего */
 export const DRIVER = 900;
@@ -38,7 +40,7 @@ const fifth = (p: Pose) => (p.air ? 1 : 0) + 2 * Math.min(4, Math.max(0, Math.ro
 /** Дальше 30 м от зала сервер координаты не принимает: в самом конце улицы человека видят на этой границе */
 const edge = (v: number) => Math.max(-30, Math.min(30, v));
 export const pack = (at: number, p: Pose): number[] => [
-  Math.round(at), cm(edge(p.x)), cm(edge(p.z)), cm(up(p.feet)), cm(Math.atan2(Math.sin(p.yaw), Math.cos(p.yaw))),
+  Math.round(at), cm(edge(p.x)), cm(edge(p.z)), cm(up(p.feet, Math.round(edge(p.z) * 100) / 100)), cm(Math.atan2(Math.sin(p.yaw), Math.cos(p.yaw))),
   digit(p.sit) + digit(p.low) * 10 + digit(p.pray) * 100 + digit(p.hold) * 1000 + fifth(p) * 10000,
   p.seat, cm(p.out),
 ];
@@ -46,7 +48,7 @@ export const pack = (at: number, p: Pose): number[] => [
 export const unpack = ([at, x, z, feet, yaw, body, seat, out]: number[]): { at: number; pose: Pose } => {
   const part = (n: number) => (Math.floor(body / n) % 10) / 9;
   const top = Math.floor(body / 10000);
-  return { at, pose: { x: x / 100, z: z / 100, feet: down(feet / 100), yaw: yaw / 100, sit: part(1), low: part(10), pray: part(100), hold: part(1000), kneel: Math.floor(top / 2) / 4, air: top % 2 === 1, seat, out: out / 100 } };
+  return { at, pose: { x: x / 100, z: z / 100, feet: down(feet / 100, z / 100), yaw: yaw / 100, sit: part(1), low: part(10), pray: part(100), hold: part(1000), kneel: Math.floor(top / 2) / 4, air: top % 2 === 1, seat, out: out / 100 } };
 };
 
 export type Card = [id: number, hero: Hero, /** у того, кто играет персонажа, — с его ролью (badge в game/npc.ts) */ name: string, state: number[] | null, wear?: number];

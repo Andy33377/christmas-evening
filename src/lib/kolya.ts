@@ -222,7 +222,7 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
   };
   const sweepJob = (): Job | null => {
     const mine = partAt(me.at, me.feet);
-    const rooms = PLACES.filter((r) => isOpen(r.part) && (who.outside || r.part !== "yard") && !/Лестница/.test(r.name));
+    const rooms = PLACES.filter((r) => isOpen(r.part) && (who.outside || r.part !== "yard") && r.part !== "back" && r.part !== "attic" && !/Лестница/.test(r.name));
     for (let i = 0; i < 30; i++) {
       // чаще остаётся там же, но понемногу обходит всю церковь
       const stay = random() < 0.55;

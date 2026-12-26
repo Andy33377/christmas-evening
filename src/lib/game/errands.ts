@@ -34,6 +34,8 @@ export type Errand = { id: Deed; title: string; steps: readonly Step[] };
 
 const G = -0.3;
 const yard = (x: number, z: number, y?: number): Place => ({ x, z, feet: G, y });
+/** Пол чердака */
+const attic = (x: number, z: number, y?: number): Place => ({ x, z, feet: 3.72, y });
 const hall = (x: number, z: number, y?: number): Place => ({ x, z, feet: 0, y });
 
 const desk = hall(REGISTER.x, REGISTER.z, 0.95);
@@ -159,7 +161,7 @@ export const STREET: readonly Errand[] = [
   {
     id: "water", title: "Принесите воды из колодца",
     steps: [
-      { kind: "take", prop: "water", at: yard(15.6, -19.3, 0.6), label: "Набрать воды", text: "Колодец в конце улицы, справа от ворот" },
+      { kind: "take", prop: "water", at: yard(24.6, -19.3, 0.6), label: "Набрать воды", text: "Колодец в конце улицы, справа от ворот" },
       { kind: "give", at: "neighbour", label: "Отдать ведро", text: "Отнесите ведро соседке Вере", says: "Вода из колодца самая вкусная. Храни вас Бог!" },
     ],
   },
@@ -231,6 +233,14 @@ export const CHURCH: readonly Errand[] = [
       { kind: "give", leaves: "pie", at: hall(0.35, 13.65, 0.82), label: "Поставить", text: "Поставьте его на стол в столовой" },
     ],
   },
+  {
+    id: "attic", title: "Принесите игрушки с чердака",
+    steps: [
+      { kind: "take", prop: "box", at: attic(1.2, -0.7, 0.1), label: "Взять коробку", text: "Ёлочные игрушки лежат на чердаке. Туда ведёт железная лестница за церковью" },
+      { kind: "give", leaves: "box", at: yard(15.2, 25.6, 0.23), label: "Поставить", text: "Отнесите коробку в беседку в саду" },
+    ],
+  },
+  { id: "tinsel", title: "Развесьте фонарики в саду", steps: [{ kind: "use", leaves: "lantern", at: [yard(14.2, 22.2, 0.4), yard(16.3, 22.2, 0.4), yard(-9.6, 26.6, 0.4), yard(17.9, 22.6, 0.4)], label: "Поставить фонарик", text: "Поставьте четыре фонарика в саду за церковью" }] },
 ];
 const studio = (x: number, z: number, y?: number): Place => ({ x, z, feet: -2.7, y });
 const EDIK = "Эдик в студии на нижнем этаже: дверь у молодёжного зала";

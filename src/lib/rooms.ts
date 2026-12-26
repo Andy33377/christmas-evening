@@ -1,4 +1,6 @@
 import annex from "./rooms/annex.json";
+import attic from "./rooms/attic.json";
+import back from "./rooms/back.json";
 import cellar from "./rooms/cellar.json";
 import classes from "./rooms/classes.json";
 import corridor from "./rooms/corridor.json";
@@ -33,10 +35,11 @@ export type Plan = {
   hash: string;
 };
 
-/** Части церкви: каждая — свой файл модели. Зал загружен всегда, остальные приходят по очереди, пока человек гуляет */
-export const PLANS = { hall, corridor, ground, annex, entry, yard, cellar, classes } as unknown as Record<Part, Plan>;
-export type Part = "hall" | "corridor" | "ground" | "annex" | "entry" | "yard" | "cellar" | "classes";
-export const PARTS: Part[] = ["hall", "corridor", "ground", "annex", "entry", "yard", "cellar", "classes"];
+/** Новые части дописываются в конец: по порядку считаются общие номера дверей, комнат и мест (online/world.ts).
+ * Части церкви: каждая — свой файл модели. Зал загружен всегда, остальные приходят по очереди, пока человек гуляет */
+export const PLANS = { hall, corridor, ground, annex, entry, yard, cellar, classes, back, attic } as unknown as Record<Part, Plan>;
+export type Part = "hall" | "corridor" | "ground" | "annex" | "entry" | "yard" | "cellar" | "classes" | "back" | "attic";
+export const PARTS: Part[] = ["hall", "corridor", "ground", "annex", "entry", "yard", "cellar", "classes", "back", "attic"];
 
 export type Room = PlanRoom & { part: Part };
 export const PLACES: Room[] = PARTS.flatMap((part) => PLANS[part].rooms.map((r) => ({ ...r, part })));
@@ -54,10 +57,11 @@ export const LINKS: Link[] = [
   { parts: ["entry", "yard"], x: -8.8, y: 1.1, z: 10, r: 1.5, door: "entry.entry" },
   { parts: ["ground", "cellar"], x: 7, y: -1.6, z: 9.9, r: 2.4 },
   { parts: ["cellar", "classes"], x: 0.8, y: -1.7, z: 7.9, r: 1.3 },
+  { parts: ["attic", "back"], x: 0.95, y: 4.7, z: 16.75, r: 1.4, door: "attic.hatch" },
 ];
 
 /**
  * В каком порядке приходят модели. Часть открывается, когда готово всё, что из неё видно: сначала дальние комнаты, потом
  * ближние, иначе за дверью была бы пустота. Не загрузилась одна — закрыты и те, что за ней следуют в цепочке.
  */
-export const CHAINS: Exclude<Part, "hall" | "corridor">[][] = [["annex"], ["yard", "entry"], ["classes", "cellar", "ground"]];
+export const CHAINS: Exclude<Part, "hall" | "corridor">[][] = [["annex"], ["attic", "back", "yard", "entry"], ["classes", "cellar", "ground"]];

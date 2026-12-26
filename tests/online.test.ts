@@ -38,6 +38,12 @@ describe("движение других людей", () => {
       expect(row[3]).toBeLessThanOrEqual(600);
       expect(unpack(row).pose.feet).toBeCloseTo(feet, 2);
     }
+    // чердак стоит над нижним этажом, а лестница к нему — за церковью: высоты не путаются
+    for (const [z, feet] of [[4, 3.72], [16.9, 3.72], [4, 4.3], [17, 3.72], [20, 2.1], [23, 0.4], [20, 3.9], [10, -2.7]]) {
+      const row = pack(0, { ...STAND, z, feet });
+      expect(row[3]).toBeLessThanOrEqual(600);
+      expect(unpack(row).pose.feet).toBeCloseTo(feet, 2);
+    }
     for (const [kneel, air] of [[1, false], [0.5, true], [0, true]] as const) expect(unpack(pack(0, { ...STAND, pray: 1, kneel, air })).pose).toMatchObject({ pray: 1, kneel, air });
     // сервер (и старый тоже) принимает позу не длиннее пяти цифр
     expect(pack(0, { ...STAND, sit: 1, low: 1, pray: 1, hold: 1, kneel: 1, air: true })[5]).toBeLessThanOrEqual(99999);

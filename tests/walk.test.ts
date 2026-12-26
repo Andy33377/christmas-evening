@@ -269,7 +269,7 @@ describe("прогулка по залу", { timeout: 40_000 }, () => {
     const names = new Set(PLACES.map((r) => r.name));
     const lit = new Set([...found.values()].flatMap((s) => s.rooms));
     for (const name of lit) expect(names.has(name), name).toBe(true);
-    for (const name of names) if (!/Лестница|Двор|Улица/.test(name)) expect(lit.has(name), `свет: ${name}`).toBe(true);
+    for (const name of names) if (!/Лестница|[Дд]вор|Улица|Стоянка|Сад/.test(name)) expect(lit.has(name), `свет: ${name}`).toBe(true);
   });
 
   it("стул можно толкнуть, но не сквозь стену и не вместе с сидящим", () => {
@@ -353,12 +353,24 @@ describe("прогулка по залу", { timeout: 40_000 }, () => {
     expect(partAt(c, low.y)).toBe("cellar");
     expect(roomAt(c, low.y)?.name).toBe(low.name);
     expect(ceilingAt(c, low.y)).toBeLessThan(0);
+    // чердак над залом: под ногами его пол, а не сцена
+    for (const p of [{ x: 0.3, z: 0 }, { x: 0.3, z: -7 }, { x: 0.9, z: 14 }]) {
+      expect(floorAt(p, 3.72)).toBeCloseTo(3.72);
+      expect(partAt(p, 3.72)).toBe("attic");
+      expect(floorAt(p, 0)).toBeLessThan(1);
+    }
   });
 });
 
 describe("что видно через проёмы", () => {
   const link = (a: string, b: string) => LINKS.find((l) => l.parts.includes(a as never) && l.parts.includes(b as never))!;
   it("из кухни через две двери виден зал", () => expect(inSight({ x: 4.6, y: 1.6, z: 13 }, link("hall", "ground"))).toBe(true));
+  it("с лестницы чердак виден только через дверь", () => {
+    openAll();
+    expect(inSight({ x: 0.95, y: 5.4, z: 18 }, link("attic", "back"))).toBe(true);
+    expect(inSight({ x: 0.3, y: 5.4, z: 2 }, link("attic", "back"))).toBe(true);
+    expect(inSight({ x: 0, y: 1.6, z: 3 }, link("attic", "back"))).toBe(false);
+  });
   it("сквозь стену столовой площадку подвала не видно", () => expect(inSight({ x: -1, y: 1.6, z: 13.5 }, link("ground", "cellar"))).toBe(false));
   it("из дальнего класса не видно коридор у лестницы", () => expect(inSight({ x: 5.5, y: -1.4, z: -11 }, link("cellar", "classes"))).toBe(false));
   it("из середины зала видны все его двери", () => {

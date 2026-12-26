@@ -617,7 +617,7 @@ export function createHallScene(): HallScene {
   /** где была камера, когда она была в какой-нибудь комнате: в толще стены комнаты нет */
   const places = new Map<object, Part>();
   const placeOf = (who: object, p: { x: number; y: number; z: number }) => {
-    const now = Math.abs(p.x) < W / 2 + 0.1 && Math.abs(p.z) < D / 2 + 0.1 && p.y > -0.3 ? "hall" : PLACES.find((r) => p.x > r.x0 - 0.2 && p.x < r.x1 + 0.2 && p.z > r.z0 - 0.2 && p.z < r.z1 + 0.2 && p.y > r.y - 0.2 && p.y < r.y + r.h + 0.1)?.part;
+    const now = Math.abs(p.x) < W / 2 + 0.1 && Math.abs(p.z) < D / 2 + 0.1 && p.y > -0.3 && p.y < 3.5 ? "hall" : PLACES.find((r) => p.x > r.x0 - 0.2 && p.x < r.x1 + 0.2 && p.z > r.z0 - 0.2 && p.z < r.z1 + 0.2 && p.y > r.y - 0.2 && p.y < r.y + r.h + 0.1)?.part;
     if (now) places.set(who, now);
     return places.get(who) ?? "hall";
   };
@@ -642,6 +642,8 @@ export function createHallScene(): HallScene {
         }
       }
     }
+    // двор и сад со стоянкой — одна улица: порознь за углом была бы пустота
+    if (parts.has("back") && (open.has("yard") || open.has("back"))) open.add("yard").add("back");
     nave.visible = open.has("hall");
     for (const [part, { root }] of parts) root.visible = open.has(part);
     for (const j of joints) {
@@ -707,7 +709,7 @@ export function createHallScene(): HallScene {
       sortAll();
       drawAll(null);
       nave.add(haze.group);
-      if (m.square) nave.add((glazing = createGlazing(m.square)).group);
+      if (m.views.west) nave.add((glazing = createGlazing(m.views.west, m.views.east)).group);
     },
     useCorridor(c) {
       corridor = c;

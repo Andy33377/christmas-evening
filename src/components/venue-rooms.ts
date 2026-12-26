@@ -5,7 +5,8 @@ import { HALL } from "@/lib/hall-layout";
 import { LINKS, PLACES, PLANS, type Part } from "@/lib/rooms";
 import { chairMatrix } from "./loose-chair";
 import { roomLit } from "./room-light";
-import { detail, flatten, load, loadTile, reliefBody, type Tiles } from "./venue-model";
+import { backWindows } from "./venue-windows";
+import { detail, flatten, load, loadTile, loadView, reliefBody, type Tiles } from "./venue-model";
 
 /**
  * Остальные помещения церкви (scripts/blender/rooms_*.py): столовая, братская, классы, молодёжный зал, двор с улицей.
@@ -74,12 +75,15 @@ diffuseColor.rgb *= 1. + n1 * .22 + n2 * .2 + n3 * .3;
 diffuseColor.rgb += vec3(.85, .92, 1.) * smoothstep(.3, .42, n1 + n2 * .6) * .22 * step(.35, diffuseColor.g);`;
 
 /** Фонари улицы и светильник над входом блестят на льду и мокрой плитке. n — наклон неровностей, wet — где мокро */
-const SHINES = [...PLANS.yard.spots.filter((s) => s.kind === "lamp"), { x: -9.4, y: 2.3, z: 10 }].map((s) => `vec3(${f(s.x)}, ${f(s.y)}, ${f(s.z)})`);
-const glints = (n: string, wet: string, sharp: number, k: number) => `
+type Lamp = { x: number; y: number; z: number };
+const lampsOf = (part: Part): Lamp[] => PLANS[part].spots.filter((s) => s.kind === "lamp");
+const YARD: Lamp[] = [...lampsOf("yard"), { x: -9.4, y: 2.3, z: 10 }];
+const shines = (lamps: Lamp[]) => lamps.map((s) => `vec3(${f(s.x)}, ${f(s.y)}, ${f(s.z)})`);
+const glints = (n: string, wet: string, sharp: number, k: number, lamps = YARD) => `
 {
   vec3 gr = reflect(normalize(wp - cameraPosition), normalize(vec3(${n}.x, 1., ${n}.y)));
   float shine = 0.;
-${SHINES.map((s) => `  { vec3 l = ${s} - wp; float d2 = dot(l, l); shine += pow(max(dot(gr, l * inversesqrt(d2)), 0.), ${f(sharp)}) / (1. + d2 * .006); }`).join("\n")}
+${shines(lamps).map((s) => `  { vec3 l = ${s} - wp; float d2 = dot(l, l); shine += pow(max(dot(gr, l * inversesqrt(d2)), 0.), ${f(sharp)}) / (1. + d2 * .006); }`).join("\n")}
   diffuseColor.rgb += vec3(1., .72, .42) * shine * ${f(k)} * ${wet};
 }`;
 const ROAD_Z = -25.975;
@@ -105,12 +109,26 @@ diffuseColor.rgb += vec3(.85, .92, 1.) * smoothstep(.3, .42, a4 + a2 * .6) * .16
 const PAVE = `
 float b1 = texture2D(tile, wp.xz / 3.7).b - .5, b2 = texture2D(tile, wp.zx / .61).b - .5, b3 = texture2D(tile, wp.xz / .17).b - .5;
 diffuseColor.rgb *= .94 + b3 * .5 + b2 * .25;`;
-const paved = () => `${PAVE}
+/** Плитка «катушка»: волнистые края, кое-где красные камни */
+const paved = (lamps: Lamp[]) => `${PAVE}
+flatUv += vec2(.017 * sin(flatUv.y * 36.96), .013 * sin(flatUv.x * 29.92));
 ${tiled(0.21, 0.17, 0.011, 0.42, { shift: 0.5, tone: 0.3, gloss: 0 })}
+diffuseColor.rgb *= mix(vec3(1.), vec3(1.28, .74, .64), step(.3, shade) * body * near * smoothstep(-.12, .1, b1));
 float lies = smoothstep(-.02, .3, b1 * 1.5 + b2 * .45 + b3 * .1 - .02) * .85;
 lies = max(lies, (1. - body) * near * .8 * smoothstep(-.3, .05, b1 + b2 * .5));
-${glints("(vec2(b2, b3) * .2)", "(1. - lies) * body", 46, 0.34)}
+${glints("(vec2(b2, b3) * .2)", "(1. - lies) * body", 46, 0.34, lamps)}
 diffuseColor.rgb = mix(diffuseColor.rgb, min(diffuseColor.rgb * vec3(2.6, 3.2, 4.1), vec3(.93, .95, 1.)) * (1. + b3 * .3), lies * smoothstep(.55, .75, wn.y));`;
+
+/** Профнастил: гофра вдоль ската, на солнечной грани светлее; издали растворяется, чтобы не рябила */
+const TIN = `
+float tu = (wn.x > wn.z ? wp.z : wp.x) / .17, far = 1. - smoothstep(.18, .5, fwidth(tu));
+float rib = sin(tu * 6.2832), lee = cos(tu * 6.2832);
+diffuseColor.rgb *= 1. + far * (.24 * lee + .12 * smoothstep(.5, .95, rib) - .2 * smoothstep(.75, 1., -rib)) + (texture2D(tile, wp.xz / 1.3 + wp.y).b - .5) * .3;`;
+/** Котелец: крупные блоки известняка, шершавые, со светлыми швами */
+const STONE = `
+float s1 = texture2D(tile, flatUv / .5).b - .5, s2 = texture2D(tile, flatUv / .13).b - .5, s3 = texture2D(tile, flatUv / 2.9).b - .5;
+diffuseColor.rgb *= 1. + s1 * .3 + s2 * .3 + s3 * .3;
+${tiled(0.49, 0.195, 0.014, 0.66, { shift: 0.5, tone: 0.26, gloss: 0 })}`;
 
 /** Снег на хвое: лежит шапками на верхней стороне лап, у концов веток его меньше. Снизу ветка тёмная */
 const FROST = `
@@ -134,7 +152,9 @@ function finish(m: THREE.MeshBasicMaterial, name: string, t: Tiles, x: Extra): b
   else if (kind === "METRO") detail(m, "r-metro", t.weave, tiled(0.2, 0.1, 0.004, 0.55, { shift: 0.5, gloss: 0.3 }));
   else if (kind === "MARBLE") detail(m, "r-marble", x.marble, veins(2.4, 1.6) + tiled(0.6, 0.6, 0.003, 0.6, { tone: 0.04, gloss: 0.4 }));
   else if (kind === "VEINED") detail(m, "r-veined", x.marble, veins(1.6, 2.6) + tiled(0.6, 0.6, 0.004, 0.6, { tone: 0.05, gloss: 0.3 }));
-  else if (kind === "PAVE") detail(m, "r-pave", t.weave, paved());
+  else if (kind === "PAVE") detail(m, name.includes("back") ? "r-pave-back" : "r-pave", t.weave, paved(name.includes("back") ? lampsOf("back") : YARD));
+  else if (kind === "TIN") detail(m, "r-tin", t.weave, TIN);
+  else if (kind === "STONE") detail(m, "r-stone", t.weave, STONE);
   else if (kind === "ROAD") detail(m, "r-road", t.weave, ROAD);
   else if (kind === "TROD") detail(m, "r-trod", t.weave, TROD);
   else if (kind === "BRICK") detail(m, "r-brick", x.brick, reliefBody([1.8, 1.8], 1.1, 0.75, 0.06));
@@ -142,7 +162,7 @@ function finish(m: THREE.MeshBasicMaterial, name: string, t: Tiles, x: Extra): b
   else if (kind === "BOARDS") detail(m, "r-boards", t.grain, planks(0.12, 3.2, 1.9));
   else if (kind === "PINE") detail(m, "r-pine", t.grain, PINE);
   else if (kind === "CARPET") detail(m, "r-carpet", t.weave, "diffuseColor.rgb *= 1. + (texture2D(tile, flatUv / .7).b - .5) * .9;");
-  else if (kind === "FOLIAGE" && name.includes("yard")) {
+  else if (kind === "FOLIAGE" && /yard|back/.test(name)) {
     m.map = t.sprig;
     m.alphaTest = 0.4;
     detail(m, "r-frost", t.weave, FROST);
@@ -220,7 +240,7 @@ export type Fittings = {
 /** За сколько миллисекунд дверь распахивается */
 const SWING = 620;
 /** Калитки и дверца пульта: вокруг них нет косяков */
-const OPEN_AIR = /^(yard\.(gate|wicket)|hall\.booth)$/;
+const OPEN_AIR = /^(yard\.(gate|wicket)|back\.gate|hall\.booth)$/;
 /**
  * Притвор: планки за створкой закрывают щели у косяков. Иначе в закрытую дверь видно соседнюю комнату.
  * Оси — как у закрытой створки: x от петли, z — куда она не открывается.
@@ -401,7 +421,7 @@ export function createFittings(part: Part, root: THREE.Object3D, tiles: Tiles, l
 
 /** null — модель построена по другому плану: ходить по ней нельзя */
 export async function loadPart(part: Exclude<Part, "hall" | "corridor">, tiles: Tiles): Promise<PartModel | null> {
-  const [root, x] = await Promise.all([load(`rooms_${part}`), loadExtra()]);
+  const [root, x, behind] = await Promise.all([load(`rooms_${part}`), loadExtra(), part === "ground" ? loadView("south") : null]);
   root.updateMatrixWorld(true);
   let hash = "";
   root.traverse((o) => void (hash ||= o.userData.plan ?? ""));
@@ -420,6 +440,7 @@ export async function loadPart(part: Exclude<Part, "hall" | "corridor">, tiles: 
   for (const o of [...root.children]) if (o.name.startsWith("PANES")) o.traverse((c) => c instanceof THREE.Mesh && (c.material = pane()));
   // после flatten: материалы створок и стульев свои, общий разбор их не трогает
   const fit = createFittings(part, root, tiles, (m) => roomLit(m, part));
+  if (behind) root.add(backWindows(behind));
   return { part, root, fit, screen: screen ?? null, cars };
 }
 

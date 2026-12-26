@@ -35,7 +35,8 @@ export type VenueModel = {
   settingFar: THREE.BufferGeometry | null;
   glass: THREE.BufferGeometry | null;
   /** площадь за окнами; null — картинка не загрузилась, остаются простые стёкла из модели */
-  square: THREE.Texture | null;
+  /** что видно из окон зала: двор и стоянка */
+  views: { west: THREE.Texture | null; east: THREE.Texture | null };
 };
 
 const HASH = layoutHash();
@@ -84,7 +85,7 @@ export function loadTile(name: string, color = false, upright = false): Promise<
   return coming;
 }
 
-async function loadTiles(): Promise<Tiles> {
+export async function loadTiles(): Promise<Tiles> {
   const [wood, weave, sprig, grain, plaster] = await Promise.all([loadTile("wood", true), loadTile("weave"), loadTile("sprig", true), loadTile("grain"), loadTile("plaster")]);
   for (const t of [wood, weave, grain, plaster]) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return { wood, weave, sprig, grain, plaster };
@@ -273,9 +274,11 @@ void main() {
   });
 }
 
+export const loadView = (name: string) => loadPicture(modelUrl(`view-${name}.webp`)).then((t) => fitTexture(t), () => null);
+
 /** null — модель запечена под другую расстановку столов: показывать её нельзя. */
 export async function loadVenue(): Promise<VenueModel | null> {
-  const [root, tiles, square] = await Promise.all([load("venue"), loadTiles(), loadPicture(modelUrl("square.webp")).then((t) => fitTexture(t), () => null)]);
+  const [root, tiles, west, east] = await Promise.all([load("venue"), loadTiles(), loadView("west"), loadView("east")]);
   root.updateMatrixWorld(true);
   const chair = sample(root, "chair", 0.9);
   const chairFar = sample(root, "chair_far", 0.9);
@@ -307,5 +310,5 @@ export async function loadVenue(): Promise<VenueModel | null> {
   for (const n of ["INNER", "TRIM_INNER"]) root.getObjectByName(n)?.traverse((o) => o instanceof THREE.Mesh && inner.push(o.material));
   const garlands: THREE.Material[] = [];
   root.getObjectByName("FOLIAGE_TOP")?.traverse((o) => o instanceof THREE.Mesh && garlands.push(o.material));
-  return { root, tiles, fit, chair, chairFar: chairFar ?? chair, setting, settingFar, glass, square, weave: tiles.weave, inner, top: root.children.filter((o) => ["TOP", "LIGHTS_TOP"].includes(o.name)), garlands };
+  return { root, tiles, fit, chair, chairFar: chairFar ?? chair, setting, settingFar, glass, views: { west, east }, weave: tiles.weave, inner, top: root.children.filter((o) => ["TOP", "LIGHTS_TOP"].includes(o.name)), garlands };
 }

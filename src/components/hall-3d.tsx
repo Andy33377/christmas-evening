@@ -340,7 +340,8 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
           controls.target.y = 0;
         }
       }
-      const inside = camera.position.y < VENUE.wallHeight - 0.05;
+      // на лестнице и на чердаке камера выше стен зала, но человек всё равно внутри
+      const inside = camera.position.y < VENUE.wallHeight - 0.05 || (!!walker && walker.feet > 0.7 && camera.position.y < walker.feet + 3);
       hall.setInside(inside);
       const alive = hall.tick(reduced ? 0 : (now / 1000) % 3600) && inside && !reduced;
       if (glide(step)) more = true;
