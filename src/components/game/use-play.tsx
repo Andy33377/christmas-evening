@@ -260,7 +260,7 @@ export function usePlay({ game, hall, draw, note, flag, clips, onPhoto }: { /** 
     </>
   );
 
-  return { day, here, use, did, tried, passing, dark, label, icon: (id: ThingId) => ICONS[id] ?? Star, window, open: !!open, studio: (kind: Studio, done: () => void) => setOpen({ kind, done }), race, startRace, startRush, rush, together, raceOver, reset };
+  return { day, here, use, did, tried, passing, dark, label, icon: (id: ThingId) => ICONS[id] ?? Star, window, open: !!open, studio: (kind: Studio, done: () => void) => setOpen({ kind, done }), race, startRace, startRush, rush, together, raceOver, show, reset };
 }
 export type Play = ReturnType<typeof usePlay>;
 

@@ -348,7 +348,8 @@ test("общая прогулка: двое видят друг друга, ча
   // самая длинная кнопка действия не наезжает на сообщения, кто бы ни стоял рядом
   await boris.getByRole("button", { name: "Действия", exact: true }).evaluate((e) => {
     const pad = e.closest(".items-end")!;
-    pad.querySelectorAll(":scope > .fade").forEach((b) => ((b as HTMLElement).style.display = "none"));
+    // такая кнопка всегда вместо «Взять» и «Сесть», а у входа теперь стоят стулья
+    pad.querySelectorAll<HTMLElement>(":scope > :not(:last-child)").forEach((b) => (b.style.display = "none"));
     const long = document.createElement("button");
     long.id = "long";
     long.className = "fade h-12 px-5 text-[14px] font-medium pl-[46px]";

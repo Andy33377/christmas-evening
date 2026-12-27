@@ -1704,6 +1704,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
         watch ??= createWatch(hall);
         ready.forEach(openPart);
         hall.arrange(true);
+        cb.current.quest.show(); // зал мог загрузиться позже, чем стало известно, что найдено
         errands.enter();
         errandsAt = 0;
         pinChairs((id) => !vacant(id) || walker?.chair?.seat.id === id);
