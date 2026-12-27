@@ -13,7 +13,10 @@ annex_w = surf("wall_annex", 0xe9e6de, "BARK")
 plinth = surf("plinth_brick", 0x8a3a2c, "BRICK")
 pave = surf("paving", 0x8d8279, "PAVE")
 snow = surf("snow", 0xe8eef6, "SNOW")
-roof = surf("roof_red", 0x9a2c2c, "TIN")
+roof = surf("roof_red", 0xb02f38, "TIN")
+pave_red = surf("paving_red", 0x8f5e54, "PAVE")
+pink = surf("fence_foot", 0x9a6a5e, "BARK")
+coping = mat("coping", 0x8a6552)
 wine = surf("sheet_wine", 0x5c1426, "TIN")
 fence = surf("fence_white", 0xdedcd5, "BARK")
 stone = surf("limestone", 0xb9a98c, "STONE")
@@ -29,7 +32,7 @@ UP = 3.72  # пол чердака
 
 
 def room(name, x0, x1, z0, z1):
-    WALK["rooms"].append({"name": name, "x0": x0, "x1": x1, "z0": z0, "z1": z1, "y": G, "h": 9.0, "sees": ["yard", "attic"]})
+    WALK["rooms"].append({"name": name, "x0": x0, "x1": x1, "z0": z0, "z1": z1, "y": G, "h": 9.0, "sees": ["yard", "attic", "ground"]})
     zone(x0, x1, z0, z1, G, 9.0)
 
 
@@ -63,12 +66,15 @@ rect = lambda x0, x1, z0, z1: [(x0, z0), (x1, z0), (x1, z1), (x0, z1)]
 # ---------- боковая стена церкви ----------
 E = side("W", X1, X1 + 9, Z_FRONT, ZB, (14, 1.4, 2))
 PL = 0.75
-E_WIN = (-5.8, -2.3, 1.2, 4.7, 8.4, 12.0)  # первые четыре — окна зала (WINDOWS_RIGHT в venue.ts)
+E_WIN = (-5.8, -2.3, 1.2, 4.7, 10.9, 13.0)  # первые четыре — окна зала (WINDOWS_RIGHT в venue.ts)
+EDOOR = (8.82, 0.92, 2.1)  # коричневая дверь с площадки у лестницы (rooms_ground.py): середина, ширина, высота от пола церкви
+E.holes.append((EDOOR[0] - 0.46, EDOOR[0] + 0.46, -G, EDOOR[2] - G))
 for zc in E_WIN:
     arch_window(E, zc - 0.85, zc + 0.85, 1.2, 3.15, plaster, 0.18, glow, bar)
     light("AREA", "window_spill", E.at(zc, 2.1, 0.12), 26, 0xffc98a, E.at(zc, 0, 3), size=1.3)
 banded(E, "wall_side", ((0, PL, plinth), (PL, EAVE - G, plaster)), (14, 1.4, 2))
-E.slab(Z_FRONT, ZB, PL - 0.015, PL + 0.02, 0, 0.03, C.grey)
+for a_, b_ in ((Z_FRONT, 8.0), (9.64, ZB)):
+    E.slab(a_, b_, PL - 0.015, PL + 0.02, 0, 0.03, C.grey)
 for u in (-7.5, 0.0, 6.5, 14.6):
     with E.on(u, 2.55):
         outdoor_unit()
@@ -83,6 +89,50 @@ for (xa, ya), (xb, yb) in zip(arc, arc[1:]):
 sheet_up(44, 4, lambda i, j: (X1 - 0.02 - 0.55 * j, EAVE + 0.86 + (0.0 if j == 0 else 0.15 + 0.05 * wave(i * 25, 5)) + 0.55 * j * 0.75, Z_FRONT + (ZB - Z_FRONT) * i))
 icicles((X1 + 0.52, EAVE - 0.04, Z_FRONT + 0.2), (X1 + 0.52, EAVE - 0.04, ZB - 0.2), 60, 0.3, 13)
 lights_along([(X1 + 0.55, EAVE - 0.02, Z_FRONT + 0.1), (X1 + 0.55, EAVE - 0.02, ZB - 0.1)], 2.6, 0.07)
+
+brick_m = [mat(f"tooth{k}", c) for k, c in enumerate((0x8a3a2c, 0x7a3126, 0x964434))]
+for k in range(29):  # зубчатая кирпичная кайма вокруг двери
+    y = 0.18 + k * 0.077
+    for s in (-1, 1):
+        ln = 0.3 if k // 3 % 2 else 0.17
+        with E.on(EDOOR[0] + s * (EDOOR[1] / 2 + 0.04 + ln / 2), y):
+            bx(ln, 0.066, 0.016, 0, 0.033, 0.008, brick_m[(k * 7 + s) % 3], cut=0)
+with E.on(EDOOR[0], -G - 0.05):  # дуговой козырёк из поликарбоната на белом каркасе, коврик
+    cv = lambda t: (2.42 + 0.42 * math.cos(t * math.pi / 2) ** 0.8, 0.02 + 1.05 * t)
+    put(grid("DECOR", "canopy_side", 10, 6, lambda i, j: P(-0.78 + 1.56 * i, *cv(j)), mat("canopy_clear", 0x9fa6a4, emit=0.2)))
+    put(grid("DECOR", "canopy_side_in", 10, 6, lambda i, j: P(0.78 - 1.56 * i, cv(j)[0] - 0.012, cv(j)[1]), mat("canopy_clear", 0x9fa6a4, emit=0.2)))
+    sheet_up(10, 5, lambda i, j: (-0.74 + 1.48 * i, cv(j * 0.62)[0] + 0.012 + 0.06 * math.sin(i * math.pi) ** 0.5 * math.sin(j * math.pi) ** 0.5, cv(j * 0.62)[1]))
+    for x in (-0.78, 0.0, 0.78):
+        pipe([(x, *cv(k / 8)) for k in range(9)], 0.014, C.plastic, 5)
+        pipe([(x, 2.42, 0.02), (x, 2.42, 1.07)], 0.012, C.plastic, 5)
+    pipe([(-0.78, 2.42, 1.07), (0.78, 2.42, 1.07)], 0.015, C.plastic, 5)
+    bulb((0.6, 2.3, 0.1), 0.055, lamp_lit, 2)
+    light("POINT", "side_lamp", STACK[-1] @ P(0.6, 2.2, 0.35), 26, 0xffcf96, shadow_soft_size=0.07)
+with E.on(9.86, 1.55):
+    bx(0.12, 0.17, 0.07, 0, 0, 0.035, C.grey, 0.008, cut=0)
+with E.on(11.95, 0.28):  # жёлтый лючок в цоколе
+    bx(0.24, 0.3, 0.02, 0, 0.1, 0.01, mat("hatch_yellow", 0xd3c48a), 0.004, cut=0)
+
+
+def wheelie(x, z, yaw=0.0):
+    """Зелёный мусорный бак на колёсах."""
+    g_ = mat("bin_plastic", 0x1f3f35)
+    with place(x, G, z, yaw):
+        v = [P(a * wx, y, b * wz) for y, wx, wz in ((0.08, 0.2, 0.22), (0.92, 0.28, 0.33)) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        put(recalc(add("DECOR", "bin_plastic", v, [(0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], g_)))
+        bx(0.62, 0.05, 0.72, 0, 0.955, 0.02, g_, 0.02, cut=0)
+        sheet_up(5, 5, lambda i, j: ((i - 0.5) * 0.56, 0.975 + 0.06 * math.sin(i * math.pi) ** 0.5 * math.sin(j * math.pi) ** 0.5, 0.02 + (j - 0.5) * 0.64))
+        pipe([(-0.24, 0.93, -0.38), (0.24, 0.93, -0.38)], 0.016, g_, 5)
+        for s in (-1, 1):
+            put(tube("DECOR", "rubber", [P(s * 0.2, 0.1, -0.24), P(s * 0.26, 0.1, -0.24)], 0.1, 12, rubber))
+        solid(0.62, 0.72)
+
+
+with E.on(EDOOR[0]):  # ступень и коврик
+    bx(1.3, 0.15, 0.62, 0, 0.075, 0.31, mat("step_grey", 0x9a958c), 0.012, cut=0.4)
+    bx(1.0, 0.014, 0.6, 0, 0.012, 1.0, C.black, 0.004, cut=0.4)
+step(X1, X1 + 0.62, EDOOR[0] - 0.65, EDOOR[0] + 0.65, G + 0.15)
+wheelie(10.6, 7.55, 0.2)
 
 # ---------- задний фронтон ----------
 B = side("N", -X1, X1, ZB, ZB + 9, (0, 1.4, 26))
@@ -131,14 +181,7 @@ def cellar_way(x, z, yaw, w=2.3, d=1.25):
 cellar_way(4.6, ZB, 0.0, 2.2, 1.15)
 cellar_way(-0.62 + 0.3, ZB, 0.0, 1.1, 1.0)
 cellar_way(X1, 14.6, math.pi / 2, 2.6, 1.3)
-# здесь за стеной внутренняя площадка лестницы заходит под козырёк: обходим её по краю, иначе изнутри вышли бы сквозь стену
-BL = WALK["blocks"]
-n_ = len(BL)
-cellar_way(X1, 8.82, math.pi / 2, 2.55, 1.98)
-del BL[n_:]
-solid_at(X1 + 1.98, 8.82, 0.16, 2.7)
-for z in (7.54, 10.1):
-    solid_at(X1 + 1.0, z, 2.1, 0.16)
+cellar_way(X1, 6.85, math.pi / 2, 2.2, 1.3)
 
 # ---------- железная лестница на чердак ----------
 SX0, SX1, SZ, N_ = 0.3, 1.6, 18.15, 22
@@ -148,6 +191,9 @@ for k in range(N_ - 1):  # рифлёные ступени на косоурах
     y, z = UP - rise * (k + 1), SZ + run * (k + 0.5)
     bx(SX1 - SX0 - 0.1, 0.035, 0.27, (SX0 + SX1) / 2, y - 0.018, z, rust_lt if k % 5 == 2 else rust, 0.006, cut=0.5)
     bx(SX1 - SX0 - 0.5, 0.014, 0.17, (SX0 + SX1) / 2 + 0.06 * math.sin(k * 2.1), y + 0.004, z - 0.02, lump, 0.006, cut=0)
+    for i in range(9):  # рифление «чечевица» видно снизу и у края
+        for j in (0, 1):
+            o = bx(0.055, 0.004, 0.012, SX0 + 0.14 + i * 0.128 + j * 0.06, y + 0.001, z + 0.07 + j * 0.04, rust_lt, cut=0, yaw=0.7 if (i + j) % 2 else -0.7)
     step(SX0, SX1, z - run / 2, z + run / 2, y)
 for x in (SX0 + 0.05, SX1 - 0.05):
     o = bx(0.05, 0.17, math.hypot(S_END - SZ, UP - G), 0, 0, 0, rust, cut=0.6)
@@ -166,13 +212,13 @@ zone(SX0, SX1, ZB, SZ + 0.05, UP, 5.0)
 
 def stair_rail(x):
     top = [(x, UP + 1.0, ZB + 0.05), (x, UP + 1.0, SZ), (x, G + 1.05, S_END - 0.05)]
-    pipe(top, 0.035, rust_lt, 7)
+    pipe(top, 0.035, mat("rail_grey", 0x5f4b44), 7)
     for a, b in zip(top, top[1:]):
         n = round(math.hypot(b[2] - a[2], b[1] - a[1]) / 0.17)
         for k in range(n + 1):
             y, z = a[1] + (b[1] - a[1]) * k / n, a[2] + (b[2] - a[2]) * k / n
             foot = UP - 0.02 if z <= SZ else max(G, UP - (z - SZ) / run * rise - 0.05)
-            pipe([(x, foot, z), (x, y, z)], 0.032 if k in (0, n) else 0.011, rust if k % 4 else rust_lt, 6 if k in (0, n) else 4)
+            pipe([(x, foot, z), (x, y, z)], 0.032 if k in (0, n) else 0.024 if k % 6 == 0 else 0.0105, mat("rail_grey", 0x5f4b44) if k % 6 == 0 or k == n else rust if k % 4 else rust_lt, 6 if k in (0, n) or k % 6 == 0 else 4)
     for lvl in (G + 0.4, G + 1.6, G + 2.8, UP):
         with place(x, lvl, (ZB + S_END) / 2):
             solid(0.07, S_END - ZB)
@@ -214,7 +260,7 @@ for s, span in ((A, "s"), (AE, "e"), (AW, "w")):
 with AE.on(21.2, 1.55):  # продух и маленькое окно со стороны лестницы
     bx(0.4, 0.3, 0.05, 0, 0.35, 0.02, C.grey, 0.006, cut=0)
 with AE.on(19.6, 1.05):
-    lit_window(0.7, 0.75, True, C.white, 1)
+    lit_window(0.62, 0.72, False, C.white, 1)
 with A.on(-3.2, 1.2):
     lit_window(1.1, 0.95, True, C.white, 2)
 ROOF_T, ROOF_B = AH + 1.35, AH - 0.05  # скат к лестнице, от западного края вниз
@@ -223,7 +269,11 @@ SURF.append(flat_to("ROOF", "annex_roof", [P(*q) for q in rf], roof, P(4, 40, 20
 flat([(q[0], q[1] - 0.03, q[2]) for q in rf], C.white, (-4, -40, 20))
 SURF.append(flat_to("WALLS", "annex_side", [P(AX0, AH, AZ1), P(AX1, AH, AZ1), P(AX0, ROOF_T - 0.07, AZ1)], annex_w, P(-4, 1, 60)))
 flat([(AX0, AH, ZB), (AX0, AH, AZ1), (AX0, ROOF_T - 0.07, AZ1), (AX0, ROOF_T - 0.07, ZB)], C.white, (-60, 1, 20))
-sheet_up(22, 14, lambda i, j: (lambda u, v: (AX0 - 0.3 + (AX1 - AX0 + 0.1) * u, ROOF_T + (ROOF_B - ROOF_T) * u * 0.97 + 0.015 + (0.1 + 0.05 * wave(u * 9, v * 6)) * min(1, 7 * v, 7 * (1 - v), 5 * u, max(0.0, 6 * (1 - u - 0.12 * wave(3, v * 9)))), ZB + 0.05 + (AZ1 - ZB + 0.3) * v))(i * 0.86, j))
+sheet_up(22, 14, lambda i, j: (lambda u, v: (AX0 - 0.3 + (AX1 - AX0 + 0.1) * u, ROOF_T + (ROOF_B - ROOF_T) * u * 0.985 - 0.012 + 0.03 * min(1, 9 * v) + (0.085 + 0.04 * wave(u * 9, v * 6)) * min(1, 7 * v, 7 * (1 - v), 5 * u, max(-0.4, 6 * (0.5 - u - 0.2 * wave(3, v * 14)))), ZB + 0.05 + (AZ1 - ZB + 0.3) * v))(i * 0.66, j))
+bx(0.035, 0.13, AZ1 - ZB + 0.4, AX1 + 0.355, ROOF_B - 0.02, (ZB + AZ1 + 0.4) / 2, wine_m, cut=1.2)
+for k in range(30):  # рёбра профлиста по скату
+    z = ZB + 0.12 + k * (AZ1 - ZB + 0.2) / 29
+    pipe([(AX0 - 0.3, ROOF_T + 0.012, z), (AX1 + 0.33, ROOF_B + 0.018, z)], 0.016, mat("roof_rib", 0xc03a44), 4)
 pipe([(AX1 + 0.4, ROOF_B - 0.03, ZB + 0.1), (AX1 + 0.4, ROOF_B - 0.03, AZ1 + 0.42)], 0.05, C.white, 6)
 pipe([(AX1 + 0.4, ROOF_B - 0.05, AZ1 + 0.3), (AX1 + 0.08, ROOF_B - 0.35, AZ1 - 0.1), (AX1 + 0.08, G + 0.1, AZ1 - 0.1)], 0.045, C.white, 7)
 icicles((AX1 + 0.42, ROOF_B - 0.07, ZB + 1.0), (AX1 + 0.42, ROOF_B - 0.07, AZ1 + 0.35), 18, 0.26, 5)
@@ -232,8 +282,8 @@ for u0, u1 in ((AX0, AX1),):
 AE.slab(ZB, AZ1, 0.605, 0.64, 0, 0.03, C.grey)
 
 # ---------- земля ----------
-K = [(X1 + 0.35, ZB + 0.4), (9.5, 18.6), (10.6, 19.6), (12.6, 20.1), (14.5, 20.3)]  # бордюр сада: левее дорожки к беседке
-K2 = [(16.1, 20.4), (20.0, 20.7), (24.5, 21.2), (25.7, 21.6)]
+K = [(9.7, 21.1), (10.5, 20.75), (11.4, 20.15), (12.7, 20.05), (14.5, 20.3)]  # бордюр сада: левее дорожки к беседке
+K2 = [(16.1, 20.4), (19.0, 20.6), (22.0, 20.85), (24.22, 21.2)]
 ground(rect(X1 - 0.05, X_END, ZG - 0.1, 22.0), pave)
 ground(rect(-0.4, X1, ZB, 20.6), pave)
 ground(rect(-0.4, 5.4, 20.6, 25.2), pave)
@@ -244,23 +294,59 @@ ground([(14.6, 20.3), (16.0, 20.4), (15.9, 23.0), (14.6, 23.0)], pave, G + 0.025
 
 
 def lawn(x0, x1, z0, z1, holes=(), cell=0.9, y=0.05):
-    """Снег в саду: свет в вершинах, у бордюра и на дорожке к беседке он сходит на нет."""
+    """Снег в саду: свет в вершинах, у дорожки к беседке он сходит на нет."""
     nu, nv = round((x1 - x0) / cell), round((z1 - z0) / cell)
 
     def f(i, j):
         x, z = x0 + (x1 - x0) * i, z0 + (z1 - z0) * j
         k = min([1.0] + [max(0.0, min(1.0, (abs(x - a) - w / 2) / 0.5)) for a, w, zz in holes if z < zz])
-        return x, G + y * k + (0.03 if k else -0.02) + 0.09 * k * (0.5 + 0.5 * wave(x, z, 1.6)) + 0.04 * k * wave(x * 3, z * 3), z
+        return x, G + snow_at(x, z) * k - 0.02 * (1 - k), z
     sheet_up(nu, nv, f)
 
 
-lawn(9.7, X_END, 21.2, Z_END, ((15.25, 1.2, 23.0),))
-lawn(5.5, 9.8, 20.4, Z_END)
-lawn(-26, 5.6, 25.15, Z_END, ((-12.6, 1.2, 25.6),))
-for a, b in zip(K + K2, (K + K2)[1:]):  # снег между бордюром и ровной частью
-    if a[0] == 14.5:
-        continue
-    sheet_up(4, 3, lambda i, j: (a[0] + (b[0] - a[0]) * i, G + 0.1 + 0.05 * wave(i * 4, j * 3), (a[1] + (b[1] - a[1]) * i) * (1 - j) + 21.4 * j))
+snow_at = lambda x, z: 0.085 + 0.06 * (0.5 + 0.5 * wave(x, z, 1.6)) + 0.025 * wave(x * 3, z * 3)
+
+
+def edge_snow(line, z_in):
+    """Снег от бордюра вглубь сада: край ровно лежит за кромкой камня, без зубцов."""
+    n = len(line) - 1
+
+    def f(i, j):
+        x, z = line[round(i * n)]
+        z = z + 0.075 + (z_in + 0.1 - z - 0.075) * j
+        return x, G + (0.1 + (snow_at(x, z) - 0.1) * min(1, j * 2.2)), z
+    sheet_up(n, 6, f)
+
+
+CORNER = (24.2, 26.35)  # у дальней постройки снег убран: здесь плитка
+lawn(9.7, CORNER[0], 21.2, Z_END, ((15.25, 1.2, 23.0),))
+lawn(CORNER[0], X_END, CORNER[1], Z_END)
+ground(rect(CORNER[0], X_END, 22.0, CORNER[1]), pave)
+curb([(24.22, 21.2), (24.22, 23.8), (24.3, 26.0), (25.2, 26.36), (27.4, 26.36), (29.2, 26.36)])
+KW = [(5.55, 25.05), (5.5, 23.4), (5.5, 21.6), (5.95, 20.7), (7.2, 20.45), (8.7, 20.6), (9.7, 21.1)]  # клумба фургона: бордюр обходит её от дорожки
+lawn(5.6, 9.8, 21.2, Z_END)
+lawn(-26, 5.7, 25.35, Z_END, ((-12.6, 1.2, 25.7),))
+line1, line2 = curb(K), curb(K2)
+edge_snow([p for p in line1 if p[0] > 9.55], 21.4)
+edge_snow(line2, 21.4)
+curb([(14.5, 20.3), (14.62, 21.2), (14.6, 22.6)])
+curb([(16.1, 20.4), (15.98, 21.2), (16.0, 22.6)])
+line3 = curb(KW)
+edge_snow([p for p in line3[::-1] if p[1] < 21.25 and p[0] < 9.75][::-1], 21.4)
+for a, b in ((-0.2, 5.5), (-8.0, -0.2), (-11.9, -8.0), (-22.0, -13.3)):
+    ln_ = curb([(a, 25.12), ((a + b) / 2, 25.12), (b, 25.12)])
+    edge_snow(ln_, 25.5)
+# красная плитка дорожкой по серой: дуга от лестницы к стоянке и вдоль неё
+tiles = smooth_line([(-12.0, 22.0), (-8.6, 24.0), (-3.0, 24.4), (2.6, 23.4), (4.4, 19.6), (8.0, 18.5), (12.0, 18.2), (17.5, 18.8), (22.4, 17.6)], 0.4)
+for (xa, za), (xb, zb) in zip(tiles, tiles[1:]):
+    d_ = math.dist((xa, za), (xb, zb))
+    nx, nz = -(zb - za) / d_ * 0.15, (xb - xa) / d_ * 0.15
+    ground([(xa - nx, za - nz), (xb - nx, zb - nz), (xb + nx, zb + nz), (xa + nx, za + nz)], pave_red, G + 0.004)
+for x0_, z0_ in ((11.6, 13.4), (12.4, 14.2), (17.0, 13.0), (18.6, 14.4), (20.4, 11.6), (11.8, 16.6)):  # заплаты из красной плитки
+    ground(rect(x0_, x0_ + 0.62, z0_, z0_ + 0.62), pave_red, G + 0.004)
+puddle = mat("puddle", 0x3d4654)
+for x_, z_, r_ in ((12.3, 18.9, 0.55), (17.6, -11.2, 0.8), (19.8, 4.2, 0.6), (-3.4, 23.8, 0.45)):  # подмёрзшие лужи
+    put(flat_to("DECOR", "puddle", [P(x_ + r_ * (1 + 0.22 * math.sin(a * 3 + x_)) * math.cos(a), G + 0.008, z_ + r_ * 0.6 * (1 + 0.2 * math.sin(a * 2 + z_)) * math.sin(a)) for a in (2 * math.pi * k / 22 for k in range(22))], puddle, P(x_, 9, z_)))
 # разметка стоянки
 E_BAYS = [-12.6 + 2.75 * k for k in range(12)]
 W_BAYS = [-4.6 + 2.75 * k for k in range(4)]
@@ -285,7 +371,8 @@ def swept(at, a, b, wide=0.8, high=0.26, seed=1):
     sheet_up(n, 5, lambda i, j: (lambda p: (p[0], G - 0.02 + (high + 0.08 * wave(seed, i * abs(b - a))) * (1 - j) ** 1.4 * min(1, 7 * i, 7 * (1 - i)), p[1]))(at(a + (b - a) * i, (wide + 0.15 * wave(3 + seed, i * abs(b - a))) * j)))
 
 
-swept(lambda u, q: (X1 + 0.02 + q, u), -7.9, 13.0, seed=2)
+swept(lambda u, q: (X1 + 0.02 + q, u), -7.9, 5.6, seed=2)
+swept(lambda u, q: (X1 + 0.02 + q, u), 9.8, 13.2, seed=2)
 swept(lambda u, q: (X_END - 0.12 - q, u), ZG + 0.3, 20.8, 0.9, 0.34, 4)
 swept(lambda u, q: (u, AZ1 + 0.02 + q), -5.9, -0.7, 0.6, 0.2, 6)
 swept(lambda u, q: (21.6 + u, ZG + 0.16 + q), 0.0, 7.4, 0.9, 0.36, 7)
@@ -303,15 +390,16 @@ def wall_fence(a, b, h=1.95, m=fence, foot=None, to=None, per=3.0, cap=True):
             u = ln * (k / round(ln / per) - 0.5)
             bx(0.34, h + 0.12, 0.3, u, (h + 0.12) / 2, 0, C.white, 0.01, cut=0.8)
             sheet_up(4, 4, lambda i, j: (u + (i - 0.5) * 0.36, h + 0.12 + 0.1 * math.sin(i * math.pi) ** 0.6 * math.sin(j * math.pi) ** 0.6, (j - 0.5) * 0.34))
+        if foot:
+            bx(ln, 0.05, 0.3, 0, h + 0.012, 0, coping, 0.008, cut=1.5)
         if cap:
-            sheet_up(max(4, int(ln / 0.6)), 4, lambda i, j: ((i - 0.5) * ln, h - 0.01 + 0.11 * math.sin(j * math.pi) ** 0.6 * (0.8 + 0.4 * wave(i * ln, xa)), (j - 0.5) * 0.28))
+            sheet_up(max(4, int(ln / 0.6)), 4, lambda i, j: ((i - 0.5) * ln, h + (0.035 if foot else -0.01) + (0.07 if foot else 0.11) * math.sin(j * math.pi) ** 0.6 * (0.8 + 0.4 * wave(i * ln, xa)), (j - 0.5) * (0.23 if foot else 0.28)))
         solid(ln, 0.3)
 
 
-pink = surf("fence_foot", 0x9a5f52, "BARK")
 wall_fence((13.3, ZG), (15.6, ZG), foot=pink, per=2.3)
 wall_fence((21.2, ZG), (X_END, ZG), foot=pink)
-wall_fence((X_END, ZG), (X_END, Z_END))
+wall_fence((X_END, ZG), (X_END, Z_END), foot=pink)
 wall_fence((X_END, Z_END), (GATE_X + 1.3, Z_END), 2.5, stone, per=30, cap=True)
 wall_fence((GATE_X - 1.3, Z_END), (-22.6, Z_END), 2.5, stone, per=30, cap=True)
 zone(GATE_X - 1.1, GATE_X + 1.1, 31.0, Z_END + 0.2, G, 9.0)
@@ -323,31 +411,35 @@ for x in (15.75, 21.05):
 
 
 def yard_gate(w, h):
-    """Створка вторых ворот: рёбра, квадрат с крестом посередине, кольца и пики по верху."""
-    for x in (0.03, w - 0.03):
-        bx(0.06, h - 0.05, 0.05, x, h / 2 + 0.03, 0, SP, cut=0.7)
-    for y in (0.1, 0.62, h - 0.42, h - 0.05):
-        bx(w - 0.06, 0.05, 0.045, w / 2, y, 0, SP, cut=0.9)
-    bx(w - 0.1, h - 0.55, 0.012, w / 2, (h - 0.55) / 2 + 0.12, -0.012, mat("gate_sheet", 0x3f352c), cut=0.5)
-    n = round(w / 0.24)
+    """Створка вторых ворот: тёмный лист, прутья в клетку, крест в квадрате, поверху кольцо и скобы."""
+    sheet_, back = mat("gate_sheet", 0x4a4038), -0.012
+    bx(w - 0.06, h - 0.12, 0.01, w / 2, h / 2 + 0.03, back, sheet_, cut=0.45)
+    for x in (0.035, w - 0.035):
+        bx(0.07, h - 0.02, 0.06, x, h / 2 + 0.03, 0, SP, cut=0.7)
+    for k in range(7):  # поперечины с обеих сторон
+        y = 0.1 + k * (h - 0.16) / 6
+        bx(w - 0.08, 0.034, 0.05, w / 2, y, 0, SP, cut=0.9)
+    n = round(w / 0.27)
     for k in range(1, n):
-        x = w * k / n
-        bx(0.03, h - 0.5, 0.03, x, (h - 0.5) / 2 + 0.1, 0.012, SP, cut=0.6)
-        pipe([(x, h - 0.42, 0), (x, h + 0.02, 0)], 0.01, SP, 4)
-        pipe([(x, h - 0.05, 0), (x, h + 0.16, 0)], 0.016, SP, 4)
-        bulb((x, h + 0.17, 0), 0.022, SP)
-        if k < n - 1:
-            pipe([(x + w / n / 2 + 0.085 * math.cos(a), h - 0.235 + 0.085 * math.sin(a), 0) for a in (2 * math.pi * q / 9 for q in range(9))], 0.009, SP, 3, True)
-    cx, cy, r = w / 2, (h - 0.42 + 0.62) / 2, 0.36
+        for s in (-1, 1):
+            bx(0.024, h - 0.12, 0.016, w * k / n, h / 2 + 0.03, s * 0.026, SP, cut=0.6)
+    cx, cy, r = w / 2, h * 0.68, 0.29  # крест, вписанный в квадрат
     for s in (-1, 1):
         for q in (-r, r):
-            bx(2 * r + 0.05, 0.05, 0.02, cx, cy + q, s * 0.032, SP, cut=0)
-            bx(0.05, 2 * r + 0.05, 0.02, cx + q, cy, s * 0.032, SP, cut=0)
-        bx(2 * r, 0.075, 0.022, cx, cy + 0.08, s * 0.034, SP, cut=0)
-        bx(0.075, 2 * r, 0.022, cx, cy, s * 0.034, SP, cut=0)
-    sheet_up(10, 2, lambda i, j: (0.05 + (w - 0.1) * i, h - 0.026 + 0.03 * math.sin(j * math.pi), (j - 0.5) * 0.06))
+            bx(2 * r + 0.05, 0.045, 0.022, cx, cy + q, s * 0.04, SP, cut=0)
+            bx(0.045, 2 * r + 0.05, 0.022, cx + q, cy, s * 0.04, SP, cut=0)
+        for a_, b_ in ((-1, -1), (-1, 1), (1, -1), (1, 1)):
+            bx(0.13, 0.04, 0.02, cx + a_ * r * 0.72, cy + b_ * r * 0.36, s * 0.042, SP, cut=0)
+            bx(0.04, 0.22, 0.02, cx + a_ * r * 0.36, cy + b_ * r * 0.68, s * 0.042, SP, cut=0)
+    top_ = h + 0.03
+    pipe([(0.03, top_ - 0.1, 0), (0.03, top_ + 0.36, 0)], 0.026, SP, 6)
+    pipe([(0.17 + 0.085 * math.cos(a), top_ + 0.16 + 0.085 * math.sin(a), 0) for a in (2 * math.pi * q / 14 for q in range(14))], 0.012, SP, 4, True)
+    pipe([(0.17, top_ - 0.02, 0), (0.17, top_ + 0.075, 0)], 0.012, SP, 4)
+    for x0_, w_, h_ in ((0.42, 0.16, 0.1), (w * 0.4, 0.34, 0.2), (w * 0.66, 0.16, 0.1), (w * 0.82, 0.22, 0.15)):
+        pipe([(x0_, top_ - 0.02, 0), (x0_, top_ + h_, 0), (x0_ + w_, top_ + h_, 0), (x0_ + w_, top_ - 0.02, 0)], 0.012, SP, 4)
+    sheet_up(10, 2, lambda i, j: (0.05 + (w - 0.1) * i, h + 0.012 + 0.03 * math.sin(j * math.pi), (j - 0.5) * 0.06))
     for s in (-1, 1):
-        bx(0.13, 0.022, 0.022, w - 0.15, 1.05, s * 0.06, C.steel, 0.005, cut=0)
+        bx(0.13, 0.022, 0.022, w - 0.15, 1.05, s * 0.07, C.steel, 0.005, cut=0)
 
 
 for id_, x0, x1, t in (("gate_a", 15.88, 18.4, -95), ("gate_b", 20.92, 18.4, 95)):
@@ -389,31 +481,55 @@ for k in range(3):
     bx(CX1 - CX0, 0.07, 0.05, (CX0 + CX1) / 2, CT + 0.2, z, C.dark, cut=1)
 bulb((12.6, CT + 0.12, -9.5), 0.07, lamp_lit, 2)
 light("POINT", "carport_lamp", P(12.6, CT - 0.05, -9.5), 40, 0xffd6a0, shadow_soft_size=0.1)
+with place(11.0, G, -11.75, 0.12):  # поддоны и велосипед у стены навеса
+    for k in range(3):
+        with place(0.15 * k, 0.0, 0.1 * k, 0.05 * k):
+            for q in range(6):
+                o = bx(0.1, 1.0, 0.022, -0.4 + q * 0.16, 0.52, 0.05 * k, C.oak, cut=0)
+                o.matrix_world = STACK[-1] @ Matrix.Rotation(-0.3, 4, "X") @ STACK[-1].inverted() @ o.matrix_world
+            for y in (0.12, 0.52, 0.92):
+                o = bx(0.95, 0.09, 0.08, 0, y, 0.05 * k - 0.05, C.oak, cut=0)
+                o.matrix_world = STACK[-1] @ Matrix.Rotation(-0.3, 4, "X") @ STACK[-1].inverted() @ o.matrix_world
+    solid(1.2, 0.6)
+with place(13.4, G, -12.05, 0.06):
+    bk = mat("bike_black", 0x1c1d20)
+    for x in (-0.52, 0.52):
+        pipe([(x + 0.33 * math.cos(a), 0.34 + 0.33 * math.sin(a), 0) for a in (2 * math.pi * q / 20 for q in range(20))], 0.018, rubber, 5, True)
+        for q in range(6):
+            a = math.pi * q / 6
+            pipe([(x + 0.31 * math.cos(a), 0.34 + 0.31 * math.sin(a), 0), (x - 0.31 * math.cos(a), 0.34 - 0.31 * math.sin(a), 0)], 0.003, C.steel, 3)
+    for pts in ([(-0.52, 0.34, 0), (-0.12, 0.3, 0), (0.34, 0.78, 0), (-0.22, 0.76, 0), (-0.52, 0.34, 0)], [(-0.12, 0.3, 0), (-0.26, 0.92, 0)], [(0.52, 0.34, 0), (0.33, 0.95, 0)]):
+        pipe(pts, 0.017, bk, 5)
+    pipe([(0.3, 0.98, -0.28), (0.34, 0.96, 0), (0.3, 0.98, 0.28)], 0.013, bk, 5)
+    bx(0.24, 0.05, 0.13, -0.27, 0.95, 0, bk, 0.02, cut=0)
+    solid(1.6, 0.3)
 # грядка с инжиром между пристройкой и сараем
 lawn(7.9, 10.1, -13.4, -8.45, cell=0.55)
-fig(8.75, -10.6, 2.7, 3)
+curb([(10.15, -8.4), (10.2, -10.6), (10.1, -13.4)])
+fig(8.75, -10.6, 3.6, 3, 2)
 fig(8.6, -15.2, 2.2, 5)
 
 # ---------- машины ----------
 def parked(x, z, yaw, color, kind, snow_=1.0, lights=False):
     with place(x, G, z, yaw):
         car(color, kind, snow_, lights)
-        solid(4.5 if kind != "van" else 4.9, 1.95)
-        sheet_up(10, 3, lambda i, j: (-2.2 + 4.4 * i, 0.09 * math.sin(i * math.pi) ** 0.5 * math.sin(j * math.pi) ** 0.7, 0.72 + 0.4 * j))
+        solid({"van": 4.9, "box": 5.3, "suv": 4.7, "sedan": 4.7}.get(kind, 4.3), 1.95)
 
 
-parked(12.3, -9.5, 0.0, 0xe4e5e2, "van", 0.0)
-parked(26.3, -8.45, math.pi, 0xd2571c, "van", 0.8)
-parked(26.2, 2.6, math.pi - 0.02, 0xe1e1dc, "van", 1.0)
-parked(26.0, 10.8, 0.03, 0x9aa1a6, "hatch", 1.0)
-parked(26.4, 16.3, math.pi, 0x274f8c, "hatch", 1.0)
-parked(12.5, -3.65, 0.14, 0xe9e8e4, "hatch", 0.9)
-parked(12.5, 1.9, 0.12, 0x1c1e22, "sedan", 1.0)
+parked(12.75, -9.5, 0.0, 0xe4e5e2, "box", 0.0)  # белый фургон под навесом
+parked(26.2, -8.45, math.pi, 0xd2571c, "box", 0.7)  # оранжевый
+parked(26.2, 2.6, math.pi - 0.02, 0xe1e1dc, "van", 0.8)
+parked(26.0, 10.8, 0.03, 0xa9b0b5, "hatch", 0.55)  # серебристый
+parked(26.4, 16.3, math.pi, 0x2a5a9c, "van", 0.8)  # синий
+parked(26.1, 13.55, math.pi + 0.02, 0x2f6f92, "hatch", 0.8)
+parked(12.6, -3.65, 0.14, 0xd9d8d0, "suv", 0.7)
+parked(12.5, -0.85, 0.13, 0xe8e8e4, "van", 0.8)
+parked(12.5, 1.9, 0.12, 0x23272b, "hatch", 0.8)
 parked(13.9, 7.6, math.pi + 0.1, 0x3c4a3f, "sedan", 1.0)
 
 # ---------- беседка ----------
 GX, GZ, GR = 15.2, 25.0, 2.15
-wh, plank = mat("gazebo_white", 0xeceae4), mat("gazebo_wood", 0xa8662e)
+wh, plank = mat("gazebo_white", 0xeceae4), mat("gazebo_wood", 0xc98a4a)
 wood_kinds.add("gazebo_wood")
 shingle = mat("shingle", 0x4a3228)
 corner = lambda k, r=GR: (r * math.sin(math.pi / 8 + k * math.pi / 4), -r * math.cos(math.pi / 8 + k * math.pi / 4))  # проём k = 7 смотрит на стоянку
@@ -429,20 +545,21 @@ with place(GX, G, GZ):
         with place((a[0] + b[0]) / 2, 0, (a[1] + b[1]) / 2, yaw):
             for y in (2.12 + 0.55, 2.7):
                 pipe([(-ln / 2, y, 0), (ln / 2, y, 0)], 0.02, wh, 5)
-            rib = lambda u: 1.72 + 0.5 * math.sqrt(max(0.0, 1 - (u / (ln / 2)) ** 2))  # арка под решёткой
-            pipe([(ln / 2 * math.cos(t), 1.72 + 0.5 * math.sin(t), 0) for t in (math.pi * q / 10 for q in range(11))], 0.016, wh, 4)
+            rib = lambda u: 1.45 + 0.46 * math.sqrt(max(0.0, 1 - (u / (ln / 2)) ** 2))  # арка под решёткой
+            pipe([(ln / 2 * math.cos(t), 1.45 + 0.46 * math.sin(t), 0) for t in (math.pi * q / 10 for q in range(11))], 0.016, wh, 4)
             for s in (-1, 1):  # косая решётка: куски прямых между аркой и верхом
-                for q in range(-9, 18):
-                    pts = [(u, 1.72 + (u * s + ln / 2) + (q - 5) * 0.16) for u in (ln * (t / 24 - 0.5) for t in range(25))]
+                for q in range(-9, 20):
+                    pts = [(u, 1.45 + (u * s + ln / 2) + (q - 5) * 0.16) for u in (ln * (t / 24 - 0.5) for t in range(25))]
                     on = [(u, y) for u, y in pts if rib(u) <= y <= 2.68]
                     if len(on) > 1:
                         pipe([(on[0][0], on[0][1], s * 0.008), (on[-1][0], on[-1][1], s * 0.008)], 0.007, wh, 3)
             if k == 7:
                 continue
             for q in range(11):  # дощатый бортик и лавка вдоль него
-                bx(ln / 11 * 0.84, 0.62, 0.022, ln * ((q + 0.5) / 11 - 0.5), 0.5, 0.0, plank, 0.004, cut=0)
-            bx(ln, 0.05, 0.07, 0, 0.84, 0, plank, 0.008, cut=0.6)
-            bx(ln, 0.045, 0.06, 0, 0.84 + 0.045, 0, lump, 0.018, cut=0.6)
+                hq = 0.6 + 0.12 * math.sin(math.pi * (q + 0.5) / 11)  # верх досок волной
+                bx(ln / 11 * 0.84, hq, 0.022, ln * ((q + 0.5) / 11 - 0.5), 0.19 + hq / 2, 0.0, plank, 0.004, cut=0)
+            for y in (0.3, 0.66):
+                bx(ln, 0.06, 0.035, 0, y, 0.025, plank, 0.006, cut=0.6)
             inn = 1 if (a[0] + b[0]) * math.sin(yaw) + (a[1] + b[1]) * math.cos(yaw) < 0 else -1
             for q in range(3):
                 bx(ln * (0.92 - 0.13 * q), 0.035, 0.11, 0, 0.52, inn * (0.1 + q * 0.125), plank, 0.006, cut=0.6)
@@ -453,17 +570,18 @@ with place(GX, G, GZ):
             WALK["spots"].append({"kind": "seat", "x": p.x, "y": p.z + 0.13, "z": -p.y, "yaw": STACK[-1].to_euler().z + (0 if inn > 0 else math.pi)})
     for k in range(8):  # крыша: восемь скатов, дранка рядами, снежная шапка
         a, b = corner(k, GR + 0.45), corner(k + 1, GR + 0.45)
-        at = lambda u, v: ((a[0] + (b[0] - a[0]) * u) * (1 - v), 2.68 + 0.85 * v, (a[1] + (b[1] - a[1]) * u) * (1 - v))
-        put(flat_to("DECOR", "shingle", [P(*at(0, 0)), P(*at(1, 0)), P(0, 3.53, 0)], shingle, P(a[0] * 9 + b[0] * 9, 30, a[1] * 9 + b[1] * 9)))
-        put(flat_to("DECOR", "gazebo_ceil", [P(*at(0, 0)), P(*at(1, 0)), P(0, 3.5, 0)], wh, P(0, -30, 0)))
+        at = lambda u, v: ((a[0] + (b[0] - a[0]) * u) * (1 - v), 2.7 + 0.42 * v, (a[1] + (b[1] - a[1]) * u) * (1 - v))
+        put(flat_to("DECOR", "shingle", [P(*at(0, 0)), P(*at(1, 0)), P(0, 3.12, 0)], shingle, P(a[0] * 9 + b[0] * 9, 30, a[1] * 9 + b[1] * 9)))
+        put(flat_to("DECOR", "gazebo_ceil", [P(*at(0, 0)), P(*at(1, 0)), P(0, 3.09, 0)], wh, P(0, -30, 0)))
         for q in range(3):
             pipe([(lambda s: (s[0], s[1] + 0.015, s[2]))(at(u, 0.02 + q * 0.09)) for u in (0, 0.5, 1)], 0.018, shingle, 3)
-        sheet_up(5, 4, lambda i, j: (lambda s: (s[0], s[1] + 0.09 * min(1, 4 * j) * (1 + 0.25 * wave(k + i * 3, j * 3)), s[2]))(at(i, 0.2 + 0.05 * wave(k * 3, i * 4) + (0.8 - 0.05) * j)))
+        sheet_up(5, 4, lambda i, j: (lambda s: (s[0], s[1] + 0.075 * min(1, 4 * j) * (1 + 0.25 * wave(k + i * 3, j * 3)), s[2]))(at(i, 0.12 + 0.05 * wave(k * 3, i * 4) + (0.88 - 0.05) * j)))
+        pipe([(a[0], 2.69, a[1]), (b[0], 2.69, b[1])], 0.045, shingle, 4)  # тёмный край кровли
         lights_along([(a[0], 2.64, a[1]), (b[0], 2.64, b[1])], 6, 0.05)
-    with place(0, 2.36, -GR * math.cos(math.pi / 8) - 0.05, math.pi):
+    with place(0.32, 2.02, -GR * math.cos(math.pi / 8) - 0.06, math.pi):
         words("ВЕРУЮ", 0.3, mat("sign_white", 0xf4f2ea, emit=0.35), 0, -0.02, 0.03, font=FONT)
     for x, z, yw, s_ in ((0.25, 0.1, 0.5, 1.0), (-0.45, -0.25, -0.7, 0.85)):  # два аиста на крыше
-        with place(x, 3.45, z, yw):
+        with place(x, 3.14, z, yw):
             for q in (-0.04, 0.04):
                 pipe([(0, 0, q), (0.02, 0.32 * s_, q)], 0.009, mat("stork_red", 0xb5392a), 4)
             put(tube("DECOR", "stork", [P(-0.24 * s_, 0.38 * s_, 0), P(-0.05, 0.43 * s_, 0), P(0.14 * s_, 0.44 * s_, 0), P(0.2 * s_, 0.5 * s_, 0)], lambda t: 0.02 + 0.085 * math.sin(min(1, t + 0.12) * math.pi) ** 0.8, 8, wh))
@@ -528,8 +646,10 @@ for k in range(19):  # стена можжевельника вдоль каме
         thuja(x, 30.7 + q.uniform(-0.5, 0.5), q.uniform(4.6, 7.4), q.uniform(1.15, 1.6), 200 + k, fine=False)
 for x, z, h, r, s, li in ((-19.6, 20.0, 4.6, 0.6, 61, False), (-19.4, 22.6, 5.2, 0.65, 62, True), (-19.8, 27.0, 5.4, 0.7, 63, False), (-15.5, 30.6, 4.8, 0.7, 64, False), (-10.5, 30.8, 4.2, 0.65, 65, False)):
     thuja(x, z, h, r, s, li, fine=False)
-thuja(18.7, 24.2, 1.9, 1.25, 71, fine=False)  # бурый кипарисовый куст у беседки
-for x, z, h, s, rb in ((11.4, 22.8, 3.0, 11, 0), (20.6, 23.2, 2.6, 12, 0), (-1.8, 26.4, 3.3, 13, 5), (-5.6, 27.2, 3.0, 14, 4), (3.4, 27.4, 2.8, 15, 0), (22.8, 26.2, 2.7, 16, 0)):
+thuja(18.7, 24.2, 1.9, 1.25, 71, fine=False)  # куст у беседки
+for x, z, h, r, s in ((20.4, 24.6, 0.95, 1.5, 72), (22.1, 24.2, 0.8, 1.35, 73), (21.4, 25.7, 1.0, 1.4, 74), (12.2, 26.6, 0.9, 1.2, 75)):  # стелющийся можжевельник
+    thuja(x, z, h, r, s, fine=False)
+for x, z, h, s, rb in ((11.6, 22.9, 4.4, 11, 0), (20.6, 23.2, 2.6, 12, 0), (-1.8, 26.4, 3.3, 13, 5), (-5.6, 27.2, 3.0, 14, 4), (3.4, 27.4, 2.8, 15, 0), (22.8, 26.2, 2.7, 16, 0)):
     fig(x, z, h, s, rb)
 for x, z, h, s in ((-17.0, 28.4, 6.0, 81), (24.6, 28.2, 6.5, 82), (-8.6, 29.4, 5.0, 83)):
     bare(x, z, h, s, True)
@@ -574,36 +694,95 @@ with place(-15.6, G, 24.35, math.pi):  # лавка у дорожки
 bin_(9.75, 16.6, G, mat("bin_green", 0x1f4a35))
 bin_(10.35, 16.75, G, mat("bin_green", 0x1f4a35))
 drift(20.5, 22.6, 1.0, 0.3, G, seed=5)
-drift(27.6, 20.3, 1.1, 0.36, G, seed=8)
 snowman(12.8, 26.4, G + 0.05, -2.4)
 cat(-3.0, ROOF_B + 0.6, 21.6, 1.2)
 cat(26.2, 1.45, -8.4, 1.9, 0x3b3a3d)
 
-# белая постройка с зубцами в дальнем углу
-TX0, TX1, TZ0, TZ1, TH = 26.0, 29.2, 22.2, 25.2, 2.2
+# белая постройка в дальнем углу: верх стены идёт вниз к двери, розовый цоколь, бордовая железная дверь под навесом
+TX0, TX1, TZ0, TZ1, TA, TB = 26.0, 29.2, 22.2, 25.4, 2.55, 1.95
 TW = side("E", TX0 - 3, TX0, TZ0, TZ1, (20, 1, 24))
-TN = side("S", TX0, TX1, TZ0 - 3, TZ0, (27, 1, 18))
-closet(TW, 23.7, lambda w, h, s: pvc_door(w, h, s, solid_low=True), "wc", toilet, 0.8, 2.0, (1.7, 1.6, 2.2), y=0.05, wall=inner, floor=inner_floor, ceil_=inner, turn_=100)
-banded(TW, "wc_w", ((0, TH - G, plaster),), (-60, 1, 24))
-banded(TN, "wc_n", ((0, TH - G, plaster),), (27, 1, -60))
-SURF.append(flat_to("WALLS", "wc_s", [P(TX0, G, TZ1), P(TX1, G, TZ1), P(TX1, TH, TZ1), P(TX0, TH, TZ1)], plaster, P(27, 1, 60)))
-ground(rect(TX0, TX1, TZ0, TZ1), snow, TH + 0.02)
-for k in range(8):
-    for z in (TZ0 + 0.09, TZ1 - 0.09):
-        bx(0.24, 0.3, 0.18, TX0 + 0.14 + k * (TX1 - TX0 - 0.28) / 7, TH + 0.15, z, C.white, 0.006, cut=0)
-        bx(0.24, 0.06, 0.18, TX0 + 0.14 + k * (TX1 - TX0 - 0.28) / 7, TH + 0.33, z, lump, 0.02, cut=0)
-    bx(0.18, 0.3, 0.24, TX0 + 0.09, TH + 0.15, TZ0 + 0.14 + k * (TZ1 - TZ0 - 0.28) / 7, C.white, 0.006, cut=0)
+
+
+def lumber(r, k):
+    """Внутри: старый холодильник, жёлтый шкаф, батареи у стены."""
+    s = getattr(r, k)
+    a, b = s.span
+    with s.on(a + 0.42):
+        cabinet(0.7, 1.35, 0.5, mat("cupboard_yellow", 0xc79a2e), 1)
+    with s.on(b - 0.4):
+        bx(0.6, 1.5, 0.58, 0, 0.77, 0.3, C.plastic, 0.03, cut=0.6)
+        bx(0.56, 0.02, 0.02, 0, 1.08, 0.6, C.grey, cut=0)
+        bx(0.03, 0.26, 0.04, 0.22, 1.28, 0.61, C.grey, 0.008, cut=0)
+        solid(0.6, 0.6, 0, 0.3, True)
+    lamp(r, (r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, 14, 0.09)
+
+
+tile_pink = surf("tile_pink", 0xc99a8a, "TILE33")
+closet(TW, 24.62, lambda w, h, s: steel_door(w, h, 0x4e1a1e, s, trim=False), "wc", lumber, 0.8, 1.9, (1.5, 1.7, 2.05), y=0.05, shift=-0.1, wall=tile_pink, floor=tile_pink, ceil_=inner, turn_=100)
+topw = lambda z: TA + (TB - TA) * (z - TZ0) / (TZ1 - TZ0) - G
+for lo, hi, m in ((0, 0.42, pink), (0.42, None, plaster)):
+    holes = [(a, b, max(lo, c), min(hi or 9, d)) for a, b, c, d in TW.holes if d > lo and c < (hi or 9)]
+    cut_poly(lambda u, y: TW.at(u, y), [(TZ0, lo), (TZ1, lo), (TZ1, hi or topw(TZ1)), (TZ0, hi or topw(TZ0))], holes, m, P(-60, 1, 24))
+for y0_, y1_, m in ((G, G + 0.42, pink), (G + 0.42, TA, plaster)):
+    SURF.append(flat_to("WALLS", "wc_n", [P(TX0, y0_, TZ0), P(TX1, y0_, TZ0), P(TX1, y1_, TZ0), P(TX0, y1_, TZ0)], m, P(27, 1, -60)))
+SURF.append(flat_to("WALLS", "wc_s", [P(TX0, G, TZ1), P(TX1, G, TZ1), P(TX1, TB, TZ1), P(TX0, TB, TZ1)], plaster, P(27, 1, 60)))
+SURF.append(flat_to("ROOF", "wc_roof", [P(TX0 + 0.1, TA - 0.05, TZ0), P(TX1, TA - 0.05, TZ0), P(TX1, TB - 0.05, TZ1), P(TX0 + 0.1, TB - 0.05, TZ1)], grey_sheet, P(27, 40, 24)))
+sheet_up(6, 6, lambda i, j: (TX0 + 0.24 + (TX1 - TX0 - 0.3) * i, TA - 0.05 + (TB - TA) * j + 0.1 * min(1, 5 * i, 5 * (1 - i), 5 * j, 5 * (1 - j)) * (1 + 0.3 * wave(i * 5, j * 4)) + 0.01, TZ0 + 0.05 + (TZ1 - TZ0 - 0.1) * j))
+o = bx(0.3, 0.05, math.hypot(TZ1 - TZ0, TA - TB) + 0.12, 0, 0, 0, mat("coping_old", 0x6e6152), 0.01, cut=0.6)
+o.matrix_world = Matrix.Translation(P(TX0 + 0.05, (TA + TB) / 2 + 0.02, (TZ0 + TZ1) / 2)) @ Matrix.Rotation(math.atan2(TA - TB, TZ1 - TZ0), 4, "X")
+# навес из волнистого шифера над дверью, лавка под ним
+for d_, up_ in ((0, 40), (-0.015, -40)):
+    sheet_up(24, 1, lambda i, j: (TX0 - 1.05 * j, 1.86 + d_ + 0.2 - 0.26 * j + 0.018 * math.cos(i * 24 * math.pi), 23.95 + 1.75 * i), mat("slate_old", 0x3f4245), up=(0, up_, 0))
+for z in (24.0, 25.65):
+    pipe([(TX0 - 0.02, 1.5, z), (TX0 - 0.95, 1.78, z)], 0.018, rust, 5)
+with place(25.45, G, 25.75, math.pi):
+    for k in range(2):
+        bx(0.95, 0.03, 0.13, 0, 0.44, -0.06 + k * 0.15, C.orange, 0.006, cut=0.5)
+        bx(0.95, 0.12, 0.025, 0, 0.66 + k * 0.16, -0.16, C.orange, 0.006, cut=0.5)
+    for x in (-0.38, 0.38):
+        pipe([(x, 0, 0.12), (x, 0.43, 0.12), (x, 0.43, -0.12), (x, 0.88, -0.18)], 0.014, C.dark, 5)
+        pipe([(x, 0, -0.14), (x, 0.43, -0.12)], 0.014, C.dark, 5)
+    solid(1.0, 0.45)
+
+
+def bar_gate(w, h):
+    for x in (0.02, w - 0.02):
+        bx(0.045, h, 0.04, x, h / 2, 0, rust, cut=0.6)
+    for y in (0.06, h - 0.03):
+        bx(w, 0.045, 0.04, w / 2, y, 0, rust, cut=0.6)
+    for k in range(1, 6):
+        bx(0.026, h - 0.08, 0.026, w * k / 6, h / 2, 0, rust, cut=0.6)
+
+
+door("corner", (TX0 + 0.02, TZ0 - 0.04), (TX0 + 0.02, TZ0 - 0.98), 1.55, 100, bar_gate, y=G + 0.03, opened=True)
+# то, что сложили у стены: укрытая куча, наружный блок, бочка под плёнкой на поддоне
+with place(24.9, G, 27.2, 0.15):
+    cloth, red_bag = mat("bag_white", 0xe4e2dc), mat("bag_red", 0xb8232b)
+    heap = lambda h, rx, rz, s, m: sheet_up(16, 8, lambda i, j: (lambda a, q: (rx * q * math.cos(a) * (1 + 0.1 * math.sin(a * 5 + s)), h * math.cos(j * math.pi / 2) ** 0.45 * (1 + 0.05 * math.sin(a * 4 + s + j * 6)), rz * q * math.sin(a) * (1 + 0.08 * math.cos(a * 6 + s))))(i * 2 * math.pi, math.sin(j * math.pi / 2) ** 0.6), m)
+    heap(0.8, 0.52, 0.6, 1.0, cloth)
+    with place(0.12, 0.14, -0.1, 0.4):
+        heap(0.72, 0.42, 0.46, 2.0, red_bag)
+    solid(1.1, 1.2)
+with place(24.95, G, 28.25, math.pi / 2):
+    outdoor_unit()
+    solid(0.85, 0.4)
+with place(24.9, G, 29.4, -0.1):
+    for k in range(5):
+        bx(1.1, 0.025, 0.13, 0, 0.11, -0.4 + k * 0.2, C.oak, cut=0.6)
+    film = mat("film", 0xb7bcc0)
+    sheet_up(18, 8, lambda i, j: (lambda a, q: (0.52 * q * math.cos(a) * (1 + 0.07 * math.sin(a * 7)), 0.12 + 0.75 * math.cos(j * math.pi / 2) ** 0.6, 0.42 * q * math.sin(a) * (1 + 0.07 * math.cos(a * 6))))(i * 2 * math.pi, math.sin(j * math.pi / 2) ** 0.7), film)
+    solid(1.1, 1.0)
 solid_at(TX1 - 0.6, (TZ0 + TZ1) / 2, 1.2, TZ1 - TZ0, True)
 solid_at((TX0 + TX1) / 2, TZ0 + 0.1, TX1 - TX0, 0.2, True)
 solid_at((TX0 + TX1) / 2, TZ1 - 0.1, TX1 - TX0, 0.2, True)
 
 # ---------- за забором ----------
 fields(X_END + 0.2, 45, ZG, 32.8, G)
-old = surf("old_house", 0xbdb5a6, "BRICK")
-slate = surf("roof_slate", 0x5a5d63, "PAINT")
+old = surf("old_house", 0xcfcbc2, "BARK")
+slate = surf("roof_slate", 0x3f3c3a, "PAINT")
 with place(34.5, 0, 0.5, -math.pi / 2):  # старый двухэтажный дом
     walls(-8.5, 8.5, -8, 0, G, 6.3, old, FAR)
-    hip_roof(-8.5, 8.5, -8, 0, 6.0, 2.0, slate, 0.5, 1.0, 0.12, hang=False, seed=17, far=FAR)
+    hip_roof(-8.5, 8.5, -8, 0, 6.0, 2.2, slate, 0.5, 0.6, 0.45, hang=False, seed=17, far=FAR)
     for f_ in (0.75, 3.75):
         for k in range(6):
             with place(-7.0 + k * 2.8, f_, 0):
@@ -611,7 +790,7 @@ with place(34.5, 0, 0.5, -math.pi / 2):  # старый двухэтажный �
     chimney(-4, 7.2, -4, 1.0, True)
 far_home(38, 24, 11, 8, 3.0, 2.3, surf("house_far", 0xc7b49a, "BARK"), slate, -math.pi / 2, (1, 0, 1), G, FAR, 21)
 for k in range(9):  # полосатая труба котельной
-    cyl(43.0, 13.0, G + 2.2 * k, G + 2.2 * (k + 1), 0.55 - 0.02 * k, mat("stack_yellow", 0xd0a53c) if k % 2 else mat("stack_white", 0xdedad0), 0.53 - 0.02 * k, 10)
+    cyl(43.0, 13.0, G + 2.2 * k, G + 2.2 * (k + 1), 0.55 - 0.02 * k, mat("stack_yellow", 0xd9a634) if k % 2 else mat("stack_white", 0xdedad0), 0.53 - 0.02 * k, 10)
 p = P(43.0, G + 19.9, 13.0)
 WALK["spots"].append({"kind": "smoke", "x": p.x, "y": p.z, "z": -p.y, "yaw": 0.0})
 with place(11.0, G, 37.5):  # зелёная вышка за стеной

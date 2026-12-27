@@ -17,7 +17,8 @@ export type Flag = { key: number; read(): number; write(value: number): void; /*
 const all = [...new Map(DOORS.map((d) => [d.key, d])).values()];
 /** Номера у телефонов с прошлой версией сайта должны остаться прежними, поэтому новые двери встают в конец */
 const late = (d: (typeof all)[number]) => d.key === "yard.lot" || d.part === "back";
-const doors = [...all.filter((d) => !late(d)), ...all.filter(late)];
+const last = (d: (typeof all)[number]) => d.key === "back.corner";
+const doors = [...all.filter((d) => !late(d)), ...all.filter((d) => late(d) && !last(d)), ...all.filter(last)];
 export const doorFlags: Flag[] = doors.map((door, key) => ({
   key,
   door,

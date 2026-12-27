@@ -613,6 +613,7 @@ export function createHallScene(): HallScene {
     }
   };
   const parts = new Map<Part, { root: THREE.Object3D; fit: Fittings }>();
+  let niche: THREE.Mesh | null = null;
   let models: VenueModel | null = null;
   let screen: THREE.Mesh | null = null;
   const hidden = { church: [] as THREE.Object3D[], garden: [] as THREE.Object3D[] };
@@ -657,6 +658,7 @@ export function createHallScene(): HallScene {
     for (const [part, { root }] of parts) root.visible = open.has(part);
     for (const o of hidden.church) o.visible = camera.position.z < WALL_Z;
     for (const o of hidden.garden) o.visible = camera.position.z >= WALL_Z - 6 || camera.position.y > 2.4;
+    if (niche) niche.visible = !open.has("ground");
     for (const j of joints) {
       j.o.visible = isInside && j.parts.some((p) => open.has(p)); // снаружи проёмы закрыты глухими дверями
       if (j.tunnel) j.tunnel.visible = !open.has(j.own);
@@ -751,6 +753,12 @@ export function createHallScene(): HallScene {
       if (part === "yard") {
         hidden.church.push(...small(/^(DECOR|SNOW_lumps|DETAILS|WOOD)_far_yard/));
         root.add((street = createYardLife(cars)).group);
+      }
+      if (part === "back") {
+        // пока лестничной площадки не видно или она не загружена, проём двери на стоянку закрыт тёмной нишей: иначе в щель у петель видно небо
+        const l = LINKS.find((q) => q.door === "ground.back")!;
+        niche = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.12, 0.93).translate(8.8, 1.06, l.z), new THREE.MeshBasicMaterial({ color: 0x3a2a24, side: THREE.BackSide, toneMapped: false }));
+        root.add(niche);
       }
       if (part === "back") hidden.church.push(...small(/^(DETAILS|WOOD|(DECOR|SNOW_lumps|WOOD)_far)_back/));
       if (part === "garden") hidden.garden.push(...small(/^((DECOR|SNOW_lumps|WOOD|DETAILS)_far|DETAILS|WOOD)_garden/));

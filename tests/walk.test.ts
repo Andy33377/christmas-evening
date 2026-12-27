@@ -374,6 +374,31 @@ describe("прогулка по залу", { timeout: 40_000 }, () => {
     walk({ x: 3, z: 30 }, { x: 9, z: 30 }); // и дальше по саду мимо фургона
   });
 
+  it("с площадки у кухни дверь ведёт прямо на стоянку, а пока улицы нет — не открывается", () => {
+    openPart("ground");
+    const [inside, street]: Spot[] = [{ x: 7.8, z: 8.82 }, { x: 11, z: 8.82 }];
+    expect(doorAhead(inside, -Math.PI / 2, 0)?.key).not.toBe("ground.back");
+    openAll();
+    expect(doorAhead(inside, -Math.PI / 2, 0)?.key).toBe("ground.back");
+    const walk = (from: Spot, to: Spot, y: number) => {
+      let at = from;
+      let feet = y;
+      for (let i = 0; i < 80; i++) {
+        at = move(at, (to.x - from.x) / 80, 0, feet);
+        feet = floorAt(at, feet);
+      }
+      return { ...at, feet };
+    };
+    expect(walk(inside, street, 0).x).toBeLessThan(8.8);
+    setDoor("ground.back", true);
+    const out = walk(inside, street, 0);
+    expect(out.x).toBeCloseTo(street.x, 1);
+    expect(out.feet).toBeCloseTo(-0.3);
+    const back = walk(street, inside, -0.3);
+    expect(back.x).toBeCloseTo(inside.x, 1);
+    expect(back.feet).toBeCloseTo(0);
+  });
+
   it("из туалета нельзя выйти сквозь стену под лестницу, а с чердака — провалиться в зал", () => {
     openAll();
     const wc = PLACES.filter((r) => r.part === "corridor" && r.name === "Площадка у туалета" && r.z1 > 17.2);

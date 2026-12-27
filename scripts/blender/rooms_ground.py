@@ -24,7 +24,7 @@ D = Room("Столовая", -2.95, 3.25, 7.8, 14.6, 0, H, ("ground", "corridor"
 opening(D.W, 8.10, 8.92, 2.12, -3.25, white, laminate)
 P0, P1 = -1.55, 12.9  # выступ кладовой в углу
 arch_window(D.S, -0.35, 0.95, 0.95, 2.45, white)
-L = Room("Площадка", 3.4, 8.2, 7.8, 9.9, 0, 2.9, ("ground", "hall", "corridor", "cellar"))
+L = Room("Площадка", 3.4, 8.2, 7.8, 9.9, 0, 2.9, ("ground", "hall", "corridor", "cellar", "back"))
 opening(L.W, 8.1, 9.0, 2.1, 3.25, white, laminate, D.E)
 D.finish(laminate, ceil, [(1.05, boards), (H, white)])
 # кладовая: два своих угла комнаты, дверь к столовой открыта
@@ -240,73 +240,72 @@ switch(K.N, 5.05, "Кухня")
 switch(D.E, 9.14, "Столовая", "Кладовая")
 lamp(L, 4.7, 8.85, 20, 0.14)
 lamp(L, 6.9, 8.85, 20, 0.14)
-# светлая дверь на улицу, за ней заснеженный пятачок с забором
-ash = mat("ash_door", 0xb7a68f)
-for a, b, y0, y1 in ((8.3, 8.36, 0, 2.14), (9.28, 9.34, 0, 2.14), (8.3, 9.34, 2.08, 2.14)):
-    L.E.slab(a, b, y0, y1, 0, 0.07, C.dark, cut=0)
+# дверь на стоянку: снаружи коричневая, внутри светлая; проём сквозь всю стену, сама стоянка — в rooms_back.py
+EXIT = (8.36, 9.28)
+opening(L.E, *EXIT, 2.1, 8.9, white, marble)
+ash, brown_door = mat("ash_door", 0xb7a68f), mat("door_street", 0x6a4a3c)
+for a, b, y0, y1 in ((8.3, 8.36, 0, 2.16), (9.28, 9.34, 0, 2.16), (8.3, 9.34, 2.1, 2.16)):
+    L.E.slab(a, b, y0, y1, 0, 0.03, C.dark, cut=0)
 
 
-def ash_leaf(w, h, s):
-    bx(w, h, 0.05, w / 2, h / 2 + 0.006, 0, ash, 0.004)
+def exit_leaf(w, h):
+    bx(w, h, 0.028, w / 2, h / 2 + 0.006, -0.014, brown_door, 0.004)
+    bx(w, h, 0.028, w / 2, h / 2 + 0.006, 0.0142, ash, 0.004)
+    for x0_, x1_, y0_, y1_ in ((0.1, w - 0.1, 0.12, 0.92), (0.1, w - 0.1, 1.02, h - 0.12)):  # выштамповка снаружи
+        pipe([(x0_, y0_, -0.0292), (x1_, y0_, -0.0292), (x1_, y1_, -0.0292), (x0_, y1_, -0.0292)], 0.007, brown_door, 4, True)
+    pipe([(0.1, 0.35, 0.029), (w - 0.1, 0.35, 0.029)], 0.006, C.dark, 4)
     for f_ in (-1, 1):
-        bx(0.04, 0.22, 0.012, w - 0.07, 1.0, f_ * 0.031, C.black, cut=0)
-        bx(0.12, 0.02, 0.02, w - 0.11, 1.05, f_ * 0.065, C.black, 0.004, cut=0)
-        pipe([(0.1, 0.35, f_ * 0.03), (w - 0.1, 0.35, f_ * 0.03)], 0.006, C.dark, 4)
+        bx(0.04, 0.22, 0.012, w - 0.07, 1.0, f_ * 0.034, C.black, cut=0)
+        bx(0.12, 0.02, 0.02, w - 0.11, 1.05, f_ * 0.068, C.black, 0.004, cut=0)
 
 
-def porch(r, k):
-    lump = mat("snow_lump", 0xeef3fa)
-    r.look[1]["bands_of"] = {"W": [(3.3, white)]}  # стена дома вокруг двери
-    planks_, sky_ = mat("fence_planks", 0x8a6a50), mat("night_sky", 0x1b2a44, emit=0.35)
-    for s in (r.N, r.S, r.E):
-        a, b = s.span
-        n = round((b - a) / 0.14)
-        for i in range(n):
-            u = a + (b - a) * (i + 0.5) / n
-            s.slab(u - 0.062, u + 0.062, 0.02, 1.86 + 0.03 * (i % 2), 0.02, 0.045, planks_)
-        for y in (0.45, 1.45):
-            s.slab(a, b, y, y + 0.08, 0.045, 0.08, planks_)
-        s.slab(a, b, 1.89, 1.95, 0, 0.09, lump, 0.02)
-        for i in range(9):  # лампочки на заборе
-            t = i / 8
-            u, y = a + (b - a) * (0.04 + 0.92 * t), 1.78 - 0.1 * 4 * ((t * 2) % 1) * (1 - (t * 2) % 1)
-            v = s.xyz(u, y, 0.11)
-            bulb(v, 0.022, mat("edison", 0xffd79a, emit=1.6))
-            BULBS.append(P(*v))
-        put_flat(s, [(a, 0), (b, 0), (b, r.h), (a, r.h)], 0.001, sky_)
-    flat([(r.x0, r.h, r.z0), (r.x1, r.h, r.z0), (r.x1, r.h, r.z1), (r.x0, r.h, r.z1)], sky_, (r.x0 + 1, 1, r.z0 + 1))
-    g = random.Random(9)
-    for x, z, q in ((r.x1 - 0.3, r.z0 + 0.35, 0.42), (r.x1 - 0.35, r.z1 - 0.4, 0.5), (r.x0 + 0.5, r.z1 - 0.2, 0.3)):
-        put(grid("DECOR", "drift", 14, 5, lambda i, j: P(x + q * j * math.cos(i * 6.2832), 0.004 + 0.24 * q * math.cos(j * 1.57), z + q * j * math.sin(i * 6.2832)), lump))
-    with place(r.x1 - 0.55, r.y, 9.0):  # ёлочка в снегу
-        cyl(0, 0, 0, 0.3, 0.05, C.brown, sides=8)
-        for q, (y0, r_) in enumerate(((0.22, 0.46), (0.55, 0.37), (0.86, 0.27), (1.13, 0.17))):
-            put(grid("DECOR", "fir_tier", 22, 3, lambda i, j, y0=y0, r_=r_: P(r_ * (1 - j) * math.cos(i * 6.2832) * (1 + 0.16 * math.cos(i * 6.2832 * 11)), y0 + 0.46 * j - 0.03 * (1 - j) * math.cos(i * 6.2832 * 11), r_ * (1 - j) * math.sin(i * 6.2832) * (1 + 0.16 * math.cos(i * 6.2832 * 11))), mat("fir_porch", 0x3d6b48)))
-            for i in range(5 - q):
-                w_ = i * 2 * math.pi / (5 - q) + q * 0.7
-                p_ = (r_ * 0.86 * math.cos(w_), y0 + 0.08, r_ * 0.86 * math.sin(w_))
-                bulb(p_, 0.03, (C.red, mat("edison", 0xffd79a, emit=1.6), C.yellow)[(i + q) % 3], 2)
-        solid(0.6, 0.6)
-    with r.S.on(r.x0 + 0.5, 0, 0.1):  # лопата для снега
-        pipe([(0, 0.3, 0.12), (0.04, 1.45, 0.02)], 0.014, C.oak, 5)
-        bx(0.36, 0.34, 0.02, 0, 0.17, 0.14, C.blue, 0.01, cut=0)
-    with r.W.on(9.55, 2.3):
-        bx(0.12, 0.16, 0.1, 0, 0, 0.05, C.dark, 0.01, cut=0)
-        bulb((0, -0.1, 0.08), 0.045, lamp_on)
-    light("POINT", "porch_lamp", P(r.x0 + 0.25, 2.1, 9.55), 48, 0xffd9a8, shadow_soft_size=0.06)
-    light("AREA", "porch_moon", P((r.x0 + r.x1) / 2, r.h - 0.1, (r.z0 + r.z1) / 2), 22, 0xa9c4ff, P((r.x0 + r.x1) / 2, 0, (r.z0 + r.z1) / 2), size=1.8)
-
-
-snow = surf("snow_porch", 0xe8eef6, "SNOW")
-closet(L.E, 8.82, ash_leaf, "back", porch, 0.92, 2.06, (2.2, 2.3, 3.3), wall=white, floor=snow, bands=[(3.3, None)], gap=0.24, turn_=100, flip=False, sky=True)
+door("back", (8.79, EXIT[0] + 0.01), (8.79, EXIT[1] - 0.01), 2.08, 100, exit_leaf, y=0.005, opened=False)
 with place(7.55, 0, 8.8):
     bx(0.62, 0.014, 1.0, 0, 0.008, 0, mat("doormat", 0x2c211c), 0.004)
-# полка с блоками питания, урна, олеандр
-with L.N.on(6.55):
-    shelves(0.5, 1.3, 0.34, 3, mat("rack_blue", 0x8296a6), back=False)
-    for k, y in enumerate((0.9, 1.31, 1.31)):
-        bx(0.2, 0.26, 0.28, -0.12 + 0.24 * (k % 2), y + 0.13, 0.17, C.black, 0.01, cut=0)
-        bx(0.03, 0.03, 0.004, -0.12 + 0.24 * (k % 2), y + 0.16, 0.313, mat("led_red", 0xff3a2a, emit=2.0), cut=0)
+# электрощит за решёткой: белый шкаф, на полке три стабилизатора, внутри швабра и совок
+cage, wire, amber_d, blue_d = mat("cage_grey", 0x858d98), mat("cage_wire", 0xb4b8bb), mat("digits", 0xff8a1c, emit=2.2), mat("dial_blue", 0x2f6fd8, emit=0.9)
+with L.N.on(6.78):
+    bx(0.92, 1.32, 0.3, 0.02, 0.84, 0.15, C.white, 0.008, cut=0.5)
+    bx(0.84, 1.0, 0.008, 0.02, 0.86, 0.303, C.plastic, 0.004, cut=0.5)
+    bx(1.24, 0.025, 0.36, 0.04, 1.515, 0.18, mat("shelf_grey", 0xc9ccce), 0.004, cut=0.4)
+    flat([(-0.085, 1.27, 0.309), (0.085, 1.27, 0.309), (0, 1.42, 0.309)], C.black, (0, 1.3, 4))
+    flat([(-0.068, 1.28, 0.311), (0.068, 1.28, 0.311), (0, 1.402, 0.311)], C.yellow, (0, 1.3, 4))
+    flat([(0.012, 1.375, 0.313), (-0.022, 1.33, 0.313), (0.0, 1.33, 0.313), (-0.01, 1.292, 0.313), (0.024, 1.343, 0.313), (0.002, 1.343, 0.313)], C.black, (0, 1.3, 4))
+    for k in range(3):  # стабилизаторы напряжения: круглый экран с цифрами
+        with place(-0.4 + k * 0.42, 1.53, 0.18, (0.05, -0.03, 0.12)[k]):
+            bx(0.32, 0.41, 0.3, 0, 0.205, 0, C.black, 0.02, cut=0.3)
+            bx(0.27, 0.34, 0.006, 0, 0.2, 0.152, mat("psu_face", 0x222327), 0.01, cut=0)
+            disc(0, 0.29, 0.155, 0.055, 0.004, C.dark, 18)
+            disc(0, 0.29, 0.159, 0.048, 0.002, blue_d, 18)
+            disc(0, 0.29, 0.161, 0.041, 0.002, C.black, 18)
+            for q in (-1, 0, 1):
+                words(("220", "220", "230")[q + 1], 0.024, amber_d, 0, 0.29 + q * 0.022 - 0.008, 0.164)
+            for q in range(5):
+                bx(0.1, 0.004, 0.002, 0, 0.09 + q * 0.012, 0.156, C.dark, cut=0)
+    bx(0.24, 0.3, 0.08, -0.72, 1.5, 0.04, mat("meter_ivory", 0xd8cfae), 0.01, cut=0)  # щиток с автоматами
+    bx(0.2, 0.2, 0.01, -0.72, 1.5, 0.082, C.dark, cut=0)
+    for q in range(8):
+        for r_ in (0, 1):
+            bx(0.014, 0.03, 0.01, -0.8 + q * 0.022, 1.46 + r_ * 0.08, 0.09, C.plastic, cut=0)
+    XA, XB, DD, TT = -0.78, 0.78, 0.62, 1.3
+    bars = lambda a, b, n: [(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n) for k in range(1, n)]
+    for a, b, n in (((XA, DD), (XB, DD), 12), ((XA, 0.03), (XA, DD), 5)):
+        for x, z in (a, b):
+            pipe([(x, 0, z), (x, TT + 0.04, z)], 0.024, cage, 6)
+            bulb((x, TT + 0.07, z), 0.034, cage, 2)
+        for y in (0.14, 1.02, TT - 0.02):
+            pipe([(a[0], y, a[1]), (b[0], y, b[1])], 0.016, cage, 5)
+        for x, z in bars(a, b, n):
+            pipe([(x, 0.14, z), (x, 1.02, z)], 0.0085, cage, 4)
+        for x, z in bars((a[0] * 0.999, a[1] - 0.012), (b[0] * 0.999, b[1] - 0.012), n * 3):  # сварная сетка
+            pipe([(x, 0.14, z), (x, 1.02, z)], 0.0022, wire, 3)
+        for k in range(1, 22):
+            pipe([(a[0], 0.14 + 0.04 * k, a[1] - 0.012), (b[0], 0.14 + 0.04 * k, b[1] - 0.012)], 0.0022, wire, 3)
+    pipe([(-0.42, 0.06, 0.46), (-0.47, 1.36, 0.36)], 0.011, mat("mop_yellow", 0xd8b52e), 5)
+    pipe([(-0.55, 0.1, 0.46), (-0.56, 1.3, 0.36)], 0.01, C.black, 5)
+    bx(0.36, 0.05, 0.12, -0.42, 0.04, 0.46, mat("mop", 0x8d97b0), 0.02, cut=0)
+    bx(0.24, 0.2, 0.03, -0.56, 0.12, 0.44, C.red, 0.02, cut=0)
+    solid(1.64, 0.68, 0, 0.34)
 with place(5.85, 0, 8.05):
     cyl(0, 0, 0, 0.5, 0.13, mat("bin_grey", 0x6d7074), 0.16, 14)
     cyl(0, 0, 0.5, 0.56, 0.165, mat("bin_lid2", 0x8b8f93), 0.12, 14)

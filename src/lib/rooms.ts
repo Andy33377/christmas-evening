@@ -60,6 +60,7 @@ export const LINKS: Link[] = [
   { parts: ["entry", "yard"], x: -8.8, y: 1.1, z: 10, r: 1.5, door: "entry.entry" },
   { parts: ["ground", "cellar"], x: 7, y: -1.6, z: 9.9, r: 2.4 },
   { parts: ["cellar", "classes"], x: 0.8, y: -1.7, z: 7.9, r: 1.3 },
+  { parts: ["ground", "back"], x: 8.6, y: 1.1, z: 8.82, r: 1.3, door: "ground.back" },
   { parts: ["attic", "back"], x: 0.95, y: 4.7, z: 16.75, r: 1.4, door: "attic.hatch" },
 ];
 

@@ -80,9 +80,10 @@ function addLods(doc: Document) {
 }
 
 /** Створку запекали на своём месте: сторона к чужой комнате или к стене осталась чёрной. Она берёт свет у лицевой стороны */
+const TWO_TONE = ["DOOR_back"]; // снаружи и внутри разного цвета
 function lightDoors(doc: Document) {
   for (const node of doc.getRoot().listNodes()) {
-    if (!node.getName().startsWith("DOOR_")) continue;
+    if (!node.getName().startsWith("DOOR_") || TWO_TONE.includes(node.getName())) continue;
     const m = node.getMatrix();
     for (const p of node.getMesh()?.listPrimitives() ?? []) {
       const [pos, color] = [p.getAttribute("POSITION")!, p.getAttribute("COLOR_0")];

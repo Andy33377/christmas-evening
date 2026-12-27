@@ -426,6 +426,9 @@ for (xa, _), (xb, _) in zip([(-64, 0)] + PX, PX + [(52, 0)]):
     for y, dz in ((8.02, -0.57), (8.02, 0), (8.02, 0.57), (7.4, -0.42), (7.4, 0.42)):
         cable((xa + 0.05, G + y, ZK + 0.45 + dz), (xb + 0.05, G + y, ZK + 0.45 + dz), 0.55 + 0.1 * dz)
 cable((6.4, G + 7.3, ZK + 0.45), (1.0, 5.6, Z_FRONT - 0.1), 0.5)  # ввод к церкви
+for x in (-41.0, 6.4):  # бетонные подпорки у столбов
+    pipe([(x + 2.1, G - 0.05, ZK + 0.75), (x + 0.12, G + 6.4, ZK + 0.47)], 0.085, mat("concrete", 0x85837d), 6)
+    solid_at(x + 2.0, ZK + 0.75, 0.24, 0.24)
 light("POINT", "gate_lamp", P(-12.9, 3.4, -18.6), 95, 0xffcf96, shadow_soft_size=0.25)
 # машины у обочины
 for x, z, c_, kind, yaw in ((-26.5, ZK + 2.05, 0x7d1f22, "sedan", 0.02), (10.6, ZK + 2.1, 0x2d4a66, "hatch", math.pi - 0.03), (-24.4, ZR - 1.95, 0xb9bdc0, "van", math.pi + 0.02), (4.6, ZR - 1.9, 0x3a5540, "sedan", 0.0)):
@@ -438,7 +441,7 @@ passing_car("CAR_b", 0x6d2326, "hatch", 24.0, G - 0.1, -27.4)
 
 # дома напротив: у каждого свой забор, окна, дым из трубы
 planks_a, planks_b, planks_c, metal = mat("planks_a", 0x8a5f3c), mat("planks_b", 0x6f4a30), mat("planks_c", 0x9a7350), mat("metal_fence", 0x5a2f2b)
-wall_a, wall_b, wall_c, wall_d, old_roof, slate = surf("house_a", 0xd9cdb4, "BARK"), surf("house_b", 0x9fb0a6, "BARK"), surf("house_c", 0xc7b49a, "BARK"), surf("house_d", 0xb8b2a8, "BRICK"), surf("roof_old", 0x6b2f2a, "PAINT"), surf("roof_slate", 0x5a5d63, "PAINT")
+wall_a, wall_b, wall_c, wall_d, old_roof, slate = surf("house_a", 0xd9cdb4, "BARK"), surf("house_b", 0x9fb0a6, "BARK"), surf("house_c", 0xc7b49a, "BARK"), surf("house_d", 0xb06a45, "BRICK"), surf("roof_old", 0x6b2f2a, "PAINT"), surf("roof_slate", 0x5a5d63, "PAINT")
 
 
 def home(x, w, d, h, rise, wall_m, roof_m, wins, door_u=None, frame_m=None, set_back=3.4, smoke=True, shutters=None, seed=1, porch_lamp=True, garland_=False):
@@ -494,13 +497,13 @@ home(28.0, 9.0, 7.5, 2.8, 2.2, wall_a, slate, ((-2.4, True, 1.2), (1.6, True, 1.
 home(-52.0, 9.0, 7.5, 2.8, 2.3, wall_b, old_roof, ((-2.4, True, 1.2), (1.6, False, 1.2)), None, seed=7)
 picket_fence(-46.0, -34.2, ZF, G, planks_b, 1.35, m2=planks_a)
 picket_fence(-31.2, -27.0, ZF, G, planks_b, 1.35, m2=planks_a)
-picket_fence(-26.6, -19.5, ZF, G, planks_a, 1.4, wavy=0.09, m2=planks_c)
-picket_fence(-16.2, -11.9, ZF, G, planks_a, 1.4, wavy=0.09, m2=planks_c)
+block_fence(-26.6, -19.5, ZF, G, 1.5, 3)
+block_fence(-16.2, -11.9, ZF, G, 1.5, 4)
 picket_fence(-11.4, -3.8, ZF, G, mat("planks_white", 0xd8d5cc), 1.15, 0.17)
 picket_fence(-0.8, 3.4, ZF, G, mat("planks_white", 0xd8d5cc), 1.15, 0.17)
 sheet_fence(4.0, 12.0, ZF, G, metal)
 sheet_fence(15.4, 23.0, ZF, G, metal)
-for x0, x1, m in ((-34.1, -31.3, planks_b), (-19.4, -16.3, planks_a), (-3.7, -0.9, mat("planks_white", 0xd8d5cc)), (12.2, 15.2, metal)):  # их ворота закрыты
+for x0, x1, m in ((-34.1, -31.3, planks_b), (-19.4, -16.3, mat("gate_grey", 0x7f8c98)), (-3.7, -0.9, mat("planks_white", 0xd8d5cc)), (12.2, 15.2, metal)):  # их ворота закрыты
     for k in range(2):
         w_ = (x1 - x0) / 2
         cx = x0 + w_ * (k + 0.5)
@@ -549,10 +552,16 @@ woodpile(-23.2, ZF - 3.0, G, 1.5, 1.0)
 woodpile(-8.0, ZF - 4.1, G, 1.3, 0.9, seed=5)
 
 # соседние участки по обе стороны церкви: забор, дом лицом к улице
-sheet_fence(-34.0, -26.3, Z_GATE, G, metal)
-picket_fence(-60.0, -34.4, Z_GATE, G, planks_c, 1.45, 0.17, face=-1, wavy=0.07, m2=planks_b)
+sheet_fence(-34.0, -26.3, Z_GATE, G, mat("fence_green", 0x1c5238), 1.95, post=mat("post_green", 0x1a3f2d))
+ochre = surf("house_ochre", 0xd3a044, "BARK")
+walls(-60.0, -34.6, Z_GATE - 0.12, Z_GATE + 0.12, G, 1.45, ochre, FAR, mat("ochre_base", 0x9b5a45), 0.35)
+for k in range(8):  # охряный забор соседей: столбики и красный кирпичный кант
+    bx(0.42, 1.7, 0.42, -60.0 + k * 3.62, G + 0.85, Z_GATE, mat("ochre_post", 0xc9953c), 0.012, cut=0.7)
+    bx(0.52, 0.1, 0.52, -60.0 + k * 3.62, G + 1.77, Z_GATE, lump, 0.03, cut=0)
+bx(25.4, 0.07, 0.36, -47.3, G + 1.48, Z_GATE, mat("ochre_brick", 0x8d4a35), cut=0.9)
+bx(25.4, 0.06, 0.34, -47.3, G + 1.54, Z_GATE, lump, 0.02, cut=0.9)
 picket_fence(29.8, 42.0, Z_GATE, G, planks_a, 1.4, 0.17, face=-1, m2=planks_c)
-far_home(-42.5, -12.6, 10, 7.5, 2.9, 2.3, wall_c, old_roof, math.pi, (1, 1, 0), G, FAR, 11)
+far_home(-42.5, -12.6, 10, 7.5, 2.9, 2.3, ochre, old_roof, math.pi, (1, 1, 0), G, FAR, 11)
 far_home(36.5, -12.4, 9.5, 7.5, 2.9, 2.3, wall_b, slate, math.pi, (1, 0, 1), G, FAR, 12)
 # второй ряд домов; дальше город, его рисует приложение (venue-city.ts)
 for x, z, w_, lit, m, r_, sd in ((-46, -47, 9, (1, 0), wall_a, slate, 13), (-27, -49, 10, (0, 1, 1), wall_b, old_roof, 14), (-12.5, -50, 9, (1, 1), wall_c, slate, 15), (2.5, -51, 9.5, (1, 0, 1), wall_a, old_roof, 16), (20, -52, 10, (0, 1), wall_b, slate, 17), (35, -47, 9, (1, 1), wall_c, old_roof, 18)):

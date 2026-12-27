@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { glowTexture, twinkle } from "./venue-model";
 
 /**
- * Город вокруг церкви: многоэтажки, частные дома, деревья, улицы с фонарями и машинами вдали.
+ * Город вокруг церкви: частные дома с заборами и садами, как на фото, а за ними, вдали, многоэтажки; улицы с фонарями и машинами.
  * Это фон, а не настоящая карта района. Всё считают шейдеры, качать ничего не нужно: девять вызовов отрисовки на весь город.
  * Модель двора занимает x −62…42 и z −58…56, город начинается за ней.
  */
@@ -18,19 +18,30 @@ const HASH = `float hash(vec2 p) { p = fract(p * vec2(.1031, .1130)); p += dot(p
 /** Середина x, z, размеры вдоль x и z, этажей */
 type Block = [x: number, z: number, w: number, d: number, floors: number];
 const BLOCKS: Block[] = [
-  // за проспектом, на севере
-  [-114, -92, 52, 12, 5], [-60, -86, 48, 12, 9], [-14, -90, 15, 15, 12], [22, -86, 48, 12, 9], [76, -92, 46, 12, 5], [-92, -120, 60, 12, 9], [-4, -122, 60, 12, 9], [60, -122, 50, 12, 9],
-  // запад: их видно вдоль улицы
-  [-92, -38, 12, 46, 9], [-90, 12, 12, 40, 5], [-94, 58, 12, 40, 9], [-122, -34, 12, 60, 12], [-120, 40, 12, 56, 9],
-  // восток
-  [72, -39, 12, 44, 9], [74, 12, 12, 42, 5], [72, 60, 12, 38, 9], [102, -22, 12, 60, 12], [104, 48, 12, 52, 9],
-  // юг, за садом
-  [-60, 92, 50, 12, 9], [-9, 90, 40, 12, 5], [40, 94, 44, 12, 9], [-34, 116, 60, 12, 9], [32, 118, 50, 12, 12],
+  [-150, -128, 56, 12, 5], [-82, -132, 60, 12, 9], [-6, -130, 15, 15, 12], [52, -134, 60, 12, 9], // север
+  [-142, -44, 12, 60, 9], [-146, 36, 12, 56, 9], // запад
+  [124, -30, 12, 60, 9], [128, 52, 12, 52, 12], // восток
+  [-52, 128, 60, 12, 5], [30, 134, 50, 12, 9], // юг, за садом
 ];
-const HOUSES: [x: number, z: number, w: number, d: number][] = [
-  ...[-49, -35, -10, 5, 20, 36].map((z): [number, number, number, number] => [-69, z, 8, 9]),
-  ...[-47, -34, -8, 7, 22, 38].map((z): [number, number, number, number] => [49, z, 8, 9.5]),
-  ...[-52, -40, 42].map((x): [number, number, number, number] => [x, 58.5, 9.5, 8]),
+type House = [x: number, z: number, w: number, d: number];
+/** Ряд домов вдоль улицы: шаг, размеры и отступ у каждого свои */
+function row(along: "x" | "z", at: number, from: number, to: number, seed: number): House[] {
+  const q = random(seed);
+  const list: House[] = [];
+  for (let v = from + q() * 5; v < to; v += 13.5 + q() * 6) {
+    const [front, deep, off] = [7.5 + q() * 3.5, 7 + q() * 3, at + (q() - 0.5) * 3];
+    list.push(along === "x" ? [v, off, front, deep] : [off, v, deep, front]);
+  }
+  return list;
+}
+const HOUSES: House[] = [
+  ...[-49, -35, -10, 5, 20, 36].map((z): House => [-69, z, 8, 9]),
+  ...[-47, -34, -8, 7, 22, 38].map((z): House => [49, z, 8, 9.5]),
+  ...[-52, -40, 42].map((x): House => [x, 58.5, 9.5, 8]),
+  ...row("x", -82, -125, 110, 3), ...row("x", -97, -125, 110, 4), ...row("x", -111, -120, 100, 5),
+  ...row("z", -90, -62, 70, 6), ...row("z", -105, -62, 70, 7), ...row("z", -120, -60, 70, 8),
+  ...row("z", 69.5, -62, 70, 9), ...row("z", 84, -62, 70, 10), ...row("z", 99, -60, 70, 11),
+  ...row("x", 90, -125, 110, 12), ...row("x", 104, -120, 100, 13),
 ];
 /** Улицы: вдоль x на глубине at или вдоль z */
 const STREETS: { along: "x" | "z"; at: number; from: number; to: number }[] = [
@@ -101,7 +112,14 @@ function createBlocks(posts: number[][]): THREE.Mesh {
       if (floors > 5) add(x + (w > d ? off : 0), GROUND + h, z + (w > d ? 0 : off), 3.6, 2.4, 3.6, 0, i + 40, 0.4);
     }
   });
-  HOUSES.forEach(([x, z, w, d], i) => add(x, GROUND, z, w, 3.1, d, 1, i + 60, q()));
+  HOUSES.forEach(([x, z, w, d], i) => {
+    add(x, GROUND, z, w, 3.1, d, 1, i + 60, q());
+    add(x + w * 0.2, GROUND + 3.6, z + d * 0.12, 0.5, 2.1, 0.5, 0, i, 0.4); // печная труба
+    // забор перед домом и по границе с соседями
+    const side = Math.abs(x) * 0.9 > Math.abs(z);
+    const front = side ? x - Math.sign(x) * (w / 2 + 2.2) : z - Math.sign(z) * (d / 2 + 2.2);
+    add(side ? front : x, GROUND, side ? z : front, side ? 0.14 : w + 4.5, 1.5 + q() * 0.4, side ? d + 4.5 : 0.14, 0, i, 0.3 + q() * 0.6);
+  });
   for (const [x, z] of posts) add(x, GROUND, z, 0.16, 7.2, 0.16, 0, 1, 0);
   add(-104, GROUND, -66, 0.9, 46, 0.9, 0, 1, 0); // вышка связи
   const g = instanced(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), { at: [at, 3], size: [size, 3], look: [look, 3] });
@@ -185,17 +203,20 @@ void main() {
 function createRoofs(): THREE.Mesh {
   const base = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4, 1, true).rotateY(Math.PI / 4).translate(0, 0.5, 0).toNonIndexed();
   base.computeVertexNormals();
-  const g = instanced(base, { at: [HOUSES.flatMap(([x, z]) => [x, GROUND + 3.05, z]), 3], size: [HOUSES.flatMap(([, , w, d]) => [w + 1.1, 2.5, d + 1.1]), 3] });
+  const g = instanced(base, { at: [HOUSES.flatMap(([x, z]) => [x, GROUND + 3.05, z]), 3], size: [HOUSES.flatMap(([, , w, d], i) => [w + 1.1, 2.1 + ((i * 7) % 5) * 0.32, d + 1.1]), 3] });
   const m = new THREE.ShaderMaterial({
     toneMapped: false,
     side: THREE.DoubleSide,
-    vertexShader: `attribute vec3 at, size; varying vec3 wp, n; varying float h;
-void main() { h = position.y; n = normalize(normal / size); wp = position * size + at; gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.); }`,
-    fragmentShader: `varying vec3 wp, n; varying float h;
+    vertexShader: `attribute vec3 at, size; varying vec3 wp, n; varying float h; flat varying float kind;
+void main() { kind = fract(at.x * .37 + at.z * .713); h = position.y; n = normalize(normal / size); wp = position * size + at; gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.); }`,
+    fragmentShader: `varying vec3 wp, n; varying float h; flat varying float kind;
 ${HAZE}
 void main() {
   vec3 c = mix(vec3(.28, .33, .46), vec3(.50, .42, .44), max(-n.x, 0.)) * (.86 + .2 * n.y);
-  c = mix(vec3(.09, .05, .05), c, smoothstep(.05, .08, h + .012 * sin(wp.x * 3. + wp.z * 2.)));
+  // шифер, красный или зелёный профлист: снег местами сполз
+  vec3 tile = kind < .4 ? vec3(.11, .115, .13) : kind < .75 ? vec3(.16, .055, .05) : vec3(.05, .09, .075);
+  float slid = .06 + .3 * fract(kind * 7.) + .07 * sin(wp.x * 1.1 + wp.z * 1.7) + .03 * sin(wp.x * 3. + wp.z * 2.);
+  c = mix(tile * (.8 + .5 * max(-n.x, 0.)), c, smoothstep(slid, slid + .05, h));
   gl_FragColor = vec4(hazed(c, wp), 1.);
   #include <colorspace_fragment>
 }`,
@@ -287,10 +308,10 @@ function createTrees(): THREE.Mesh {
   strew(22, -60, 40, -46, -42, 6);
   strew(22, -66, -44, -14, 26);
   strew(18, 24, 44, 0, 28);
-  strew(40, -130, -84, -80, 90, 7);
-  strew(40, 64, 100, -80, 90, 7);
-  strew(40, -120, 100, -112, -78, 7);
-  strew(40, -100, 80, 72, 104, 7);
+  strew(70, -130, -84, -66, 74);
+  strew(70, 63, 108, -66, 74);
+  strew(80, -125, 110, -118, -76);
+  strew(60, -120, 105, 84, 112);
   const g = instanced(new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), { at: [at, 3], look: [look, 3] });
   const m = new THREE.ShaderMaterial({
     uniforms: { map: { value: treeTexture() } },
@@ -351,7 +372,7 @@ void main() {
   );
   const mast = shown(
     new THREE.Points(
-      new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([-104, 45.8, -66, -104, 30, -66, -122, 36, -34, 102, 36, -22, 32, 36, 112], 3)),
+      new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([-104, 45.8, -66, -104, 30, -66, -6, 35.4, -130, 128, 35.4, 52], 3)),
       new THREE.PointsMaterial({ map: glowTexture(), size: 2.4, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xff3a2a, toneMapped: false }),
     ),
     2,

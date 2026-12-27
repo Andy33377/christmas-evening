@@ -45,6 +45,7 @@ def bank(x0, x1, z, w, h, y, gaps=(), side=0):
     def f(i, j):
         x = x0 + (x1 - x0) * i
         open_ = min([1.0] + [max(0.0, min(1.0, (abs(x - (a + b) / 2) - (b - a) / 2) / 0.9)) for a, b in gaps])
+        open_ = min(open_, 1.0, min(abs(x - x0), abs(x1 - x)) / 1.6 + 0.02)  # концы сходят на нет
         q = math.sin(j * math.pi) ** 0.8
         t = h * (0.72 + 0.38 * wave(x, z, 1.4)) * open_
         return x, y - 0.02 - 0.05 * (1 - open_) + t * q * (1 + 0.16 * wave(x * 3, j * 6)), z + (j - 0.5) * w * (0.85 + 0.2 * wave(x, 3, 2.0)) + side * 0.2 * q
@@ -197,6 +198,27 @@ def sheet_fence(x0, x1, z, y, m, h=1.7, post=None):
         sheet_up(4, 4, lambda i, j: (x + (i - 0.5) * 0.46, y + h + 0.24 + 0.13 * math.sin(i * math.pi) ** 0.7 * math.sin(j * math.pi) ** 0.7, z + (j - 0.5) * 0.46))
 
 
+def block_fence(x0, x1, z, y, h=1.5, seed=1):
+    """Забор из серых бетонных блоков: ряды вразбежку, столбики потолще, сверху снег. С фотографий улицы."""
+    q = random.Random(seed)
+    grey_ = [mat(f"block_grey{k}", c) for k, c in enumerate((0x9a968c, 0x8b877e, 0xa6a195, 0x807c74))]
+    bx(x1 - x0, h, 0.13, (x0 + x1) / 2, y + h / 2, z, mat("block_seam", 0x6c6962), cut=0.9)
+    n = round(h / 0.25)
+    for r in range(n):
+        x = x0 - (0.26 if r % 2 else 0)
+        while x < x1:
+            a, b = max(x, x0), min(x + 0.52, x1)
+            if b - a > 0.05:
+                bx(b - a - 0.02, 0.232, 0.17, (a + b) / 2, y + 0.125 + r * 0.25, z, grey_[q.randrange(4)], cut=0)
+            x += 0.52
+    k = max(1, round((x1 - x0) / 3.6))
+    for i in range(k + 1):
+        x = x0 + (x1 - x0) * i / k
+        bx(0.3, h + 0.16, 0.3, x, y + (h + 0.16) / 2, z, grey_[i % 4], 0.012, cut=0.6)
+        bx(0.36, 0.09, 0.36, x, y + h + 0.2, z, lump, 0.03, cut=0)
+    bx(x1 - x0, 0.06, 0.2, (x0 + x1) / 2, y + h + 0.03, z, lump, 0.02, cut=0.9)
+
+
 def arc_fence(x0, x1, z, y, base=0.55, top_=1.5, white=None, red=None, far=None):
     """Ограда церкви: белый низ с красным кантом, прутья — дуга на два, затем три с навершиями, средний выше."""
     ln = x1 - x0
@@ -317,82 +339,139 @@ def extruded(pts, w, m, inset=0.05, soft=0.09, name=None):
     return put(recalc(add("DECOR", name or m.name, v, f, m)))
 
 
-def car(color, kind="sedan", snow=1.0, lights=False):
-    """Легковая машина вдоль оси x, передом к +x. snow — толщина снега на крыше и капоте."""
-    m, glass_m, trim = mat(f"car_{color:x}", color, 0.4), mat("car_glass", 0x18222e), mat("car_trim", 0x24262a)
-    L, W_ = (4.2, 1.64) if kind != "van" else (4.7, 1.8)
-    if kind == "van":
-        body = [(-2.32, 0.34), (-2.36, 0.7), (-2.34, 1.04), (1.35, 1.04), (2.1, 0.92), (2.3, 0.78), (2.34, 0.5), (2.28, 0.32)]
-        base, roof_ = (-2.28, 1.5), (-2.12, 0.62, 1.92)
-    elif kind == "hatch":
-        body = [(-1.9, 0.32), (-1.98, 0.6), (-1.92, 0.9), (0.95, 0.92), (1.75, 0.82), (1.95, 0.68), (1.98, 0.46), (1.9, 0.3)]
-        base, roof_ = (-1.86, 1.0), (-1.45, 0.25, 1.44)
-    else:
-        body = [(-2.02, 0.32), (-2.1, 0.55), (-2.06, 0.84), (-1.35, 0.92), (1.0, 0.9), (1.85, 0.83), (2.05, 0.7), (2.1, 0.46), (2.02, 0.3)]
-        base, roof_ = (-1.5, 1.05), (-0.95, 0.35, 1.4)
-    belt = body[3][1] - 0.03
-    extruded(body, W_, m)
-    # кабина: сужается кверху; стёкла чуть утоплены между стойками
-    (b0, b1), (r0, r1, ry) = base, roof_
-    wb, wt = W_ / 2 - 0.05, W_ / 2 - 0.2
-    c = [(b0, belt, -wb), (b1, belt, -wb), (b1, belt, wb), (b0, belt, wb), (r0, ry, -wt), (r1, ry, -wt), (r1, ry, wt), (r0, ry, wt)]
-    put(recalc(add("DECOR", m.name, [P(*q) for q in c], [(4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (0, 3, 2, 1)], m)))
-    mid = Vector(P((b0 + b1) / 2, belt + 0.2, 0))
+# сечения кузова от кормы к носу: x, низ, плечо, верх, полуширина, полуширина крыши; дальше — где начинается и кончается салон
+BODIES = {
+    "sedan": ([(-2.28, .42, .74, .79, .74, .60), (-2.22, .30, .86, .94, .83, .68), (-1.92, .23, .92, 1.0, .88, .72), (-1.5, .21, .94, 1.03, .89, .74), (-.8, .2, .95, 1.4, .9, .60), (-.15, .2, .94, 1.44, .9, .62),
+               (.35, .2, .92, 1.41, .9, .60), (1.12, .21, .88, .96, .89, .72), (1.72, .23, .80, .87, .87, .66), (2.08, .27, .70, .76, .80, .58), (2.26, .38, .58, .62, .66, .48)], 3, 7),
+    "hatch": ([(-2.08, .44, .78, .85, .76, .62), (-2.02, .30, .96, 1.04, .85, .70), (-1.72, .22, .99, 1.43, .88, .60), (-1.1, .2, .98, 1.53, .88, .63), (-.2, .2, .96, 1.55, .88, .64),
+               (.3, .2, .94, 1.5, .88, .61), (1.12, .21, .92, 1.0, .88, .72), (1.62, .23, .85, .92, .86, .66), (1.94, .27, .74, .8, .79, .58), (2.1, .38, .6, .64, .64, .46)], 1, 6),
+    "suv": ([(-2.28, .5, .9, .98, .8, .66), (-2.22, .36, 1.08, 1.16, .9, .74), (-1.9, .27, 1.11, 1.58, .93, .64), (-1.2, .26, 1.1, 1.68, .93, .67), (-.2, .26, 1.08, 1.7, .93, .68),
+             (.4, .26, 1.06, 1.64, .93, .65), (1.18, .27, 1.03, 1.12, .93, .77), (1.75, .29, .97, 1.05, .91, .72), (2.12, .33, .85, .92, .84, .64), (2.3, .44, .7, .75, .7, .52)], 1, 6),
+    "van": ([(-2.4, .42, 1.0, 1.08, .84, .7), (-2.34, .3, 1.1, 1.18, .93, .79), (-2.2, .24, 1.12, 1.82, .95, .74), (-1.2, .22, 1.12, 1.92, .95, .76), (0, .22, 1.1, 1.92, .95, .76),
+             (.75, .22, 1.07, 1.84, .95, .73), (1.6, .23, 1.03, 1.12, .95, .77), (2.05, .26, .94, 1.0, .91, .7), (2.3, .3, .8, .85, .82, .6), (2.4, .42, .62, .66, .68, .5)], 1, 6),
+    "box": ([(-2.62, .46, 1.1, 2.16, .92, .78), (-2.56, .34, 1.2, 2.26, .98, .84), (-1.3, .3, 1.22, 2.31, .99, .85), (.25, .3, 1.2, 2.31, .99, .85),
+             (1.0, .3, 1.17, 2.2, .99, .81), (1.72, .3, 1.1, 1.22, .98, .8), (2.2, .32, .98, 1.06, .94, .74), (2.5, .36, .8, .86, .86, .64), (2.62, .48, .6, .64, .74, .54)], 3, 5),
+}
 
-    def pane_(ia, ib, ic, id_, u0, u1, v0=0.1, v1=0.88):
-        q = [Vector(P(*c[i])) for i in (ia, ib, ic, id_)]
-        at = lambda u, v: q[0].lerp(q[1], u).lerp(q[3].lerp(q[2], u), v)
-        pts = [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)]
-        n_ = (pts[1] - pts[0]).cross(pts[3] - pts[0]).normalized()
-        if n_.dot(sum(pts, Vector()) / 4 - mid) < 0:
-            n_ = -n_
-        put(flat_to("DECOR", "car_glass", [p + n_ * 0.008 for p in pts], glass_m, sum(pts, Vector()) / 4 + n_ * 5))
-    split = 0.5 if kind != "van" else 0.36
-    for ia, ib, ic, id_ in ((0, 1, 5, 4), (3, 2, 6, 7)):
-        pane_(ia, ib, ic, id_, 0.07, split - 0.025)
-        pane_(ia, ib, ic, id_, split + 0.025, 0.93)
-    pane_(1, 2, 6, 5, 0.06, 0.94)
-    pane_(0, 3, 7, 4, 0.08, 0.92)
-    xs = (-1.28, 1.28) if kind != "van" else (-1.5, 1.45)
-    for x in xs:
-        for s in (-1, 1):
-            z = s * (W_ / 2 - 0.075)
-            fan = lambda r, d, y0=0.0: [P(x + r * math.cos(a), y0 + r * math.sin(a), s * (W_ / 2 + d)) for a in (2 * math.pi * k / 18 for k in range(18))]
-            arch_ = [P(x + 0.385 * math.cos(a), 0.31 + 0.385 * math.sin(a), s * (W_ / 2 + 0.004)) for a in (math.pi * k / 10 for k in range(11))]
-            put(flat_to("DECOR", "arch_dark", arch_, mat("arch_dark", 0x0c0d0f), P(x, 0.4, s * 9)))  # ниша колеса
-            put(tube("DECOR", "rubber", [P(x, 0.31, z - s * 0.1), P(x, 0.31, z + s * 0.06), P(x, 0.31, z + s * 0.095)], lambda t: 0.31 if t < 0.9 else 0.285, 18, rubber))
-            for r, d, m_ in ((0.283, 0.022, rubber), (0.2, 0.026, tin), (0.07, 0.034, trim)):
-                put(flat_to("DECOR", m_.name, fan(r, d, 0.31), m_, P(x, 0.31, s * 9)))
-            for k in range(6):  # прорези в диске
-                a = 2 * math.pi * k / 6
-                put(flat_to("DECOR", "car_trim", [P(x + r * math.cos(a + e), 0.31 + r * math.sin(a + e), s * (W_ / 2 + 0.03)) for r, e in ((0.1, -0.16), (0.175, -0.2), (0.175, 0.2), (0.1, 0.16))], trim, P(x, 0.31, s * 9)))
-    f0, f1 = body[0][0], body[-1][0]
-    nose, tail = max(p[0] for p in body), min(p[0] for p in body)
-    for x, s in ((nose - 0.01, 1), (tail + 0.01, -1)):
-        bx(0.12, 0.16, W_ - 0.1, x, 0.42, 0, trim, 0.03, cut=0)
-        bx(0.012, 0.11, 0.5, x + s * 0.062, 0.45, 0, C.white, cut=0)
-        for q in (-1, 1):
-            z = q * (W_ / 2 - 0.27)
-            bx(0.05, 0.13, 0.3, x - s * 0.02, 0.655, z, (lamp_lit if lights else C.glass) if s > 0 else mat("tail_lit", 0xff3322, emit=1.2) if lights else mat("tail", 0x8a1d18), 0.012, cut=0)
-    bx(0.03, 0.12, W_ - 1.0, nose - 0.03, 0.655, 0, C.black, cut=0)
+
+def car(color, kind="sedan", snow=1.0, lights=False):
+    """Машина вдоль оси x, передом к +x: кузов — плавная оболочка по сечениям, стёкла и фары — её же грани. snow — толщина снега на крыше и капоте."""
+    m, glass_m, trim = mat(f"car_{color:x}", color, 0.4), mat("car_glass", 0x1b2733), mat("car_trim", 0x24262a)
+    S, c0, c1 = BODIES[kind]
+    tail, nose = S[0][0], S[-1][0]
+    W_ = 2 * max(q[4] for q in S)
+    cabin = lambda k: S[k][3] - S[k][2] > 0.25
+
+    def ring(k):
+        x, y0, b, t, w, tw = S[k]
+        half = [(w * 0.8, y0), (w * 0.97, y0 + 0.1), (w, y0 + (b - y0) * 0.55), (w * 0.975, b), (w * 0.93, b + 0.025), (tw, max(b + 0.04, t - 0.07) if cabin(k) else t - 0.02), (tw * 0.8, t - 0.012), (0, t)]
+        return [(x, y, z) for z, y in half] + [(x, y, -z) for z, y in half[-2::-1]]
+    R_ = [ring(k) for k in range(len(S))]
+    n = len(R_[0])
+    lens = (lamp_lit if lights else mat("car_lens", 0x929da5), mat("tail_lit", 0xff3322, emit=1.2) if lights else mat("tail", 0x8a1d18))
+    parts = {}
+    for k in range(len(S) - 1):
+        for i in range(n - 1):
+            side_, top_ = i in (4, n - 6), 5 <= i <= n - 7
+            what = m
+            if side_ and c0 <= k < c1:
+                what = glass_m
+            elif top_ and k in (c0, c1 - 1) and kind != "box" or top_ and k == c1 - 1:
+                what = glass_m
+            elif i in (2, n - 4) and k in (len(S) - 3, len(S) - 2):
+                what = lens[0]
+            elif i in (2, n - 4) and k == 1 and kind != "box" or i in (2, 3, n - 4, n - 5) and k == 0 and kind == "box":
+                what = lens[1]
+            elif i in (0, n - 2):
+                what = trim
+            parts.setdefault(what.name, (what, []))[1].append((R_[k][i], R_[k][i + 1], R_[k + 1][i + 1], R_[k + 1][i]))
+    at, verts, faces, kinds = {}, [], [], []  # общая сетка: сгладить её целиком, потом разнести по материалам
+    mats = [what for what, _ in parts.values()]
+
+    def pid(p):
+        if p not in at:
+            at[p] = len(verts)
+            verts.append(P(*p))
+        return at[p]
+    for q_, (what, quads) in enumerate(parts.values()):
+        for q in quads:
+            faces.append(tuple(pid(p) for p in q))
+            kinds.append(q_)
+    for k in (0, len(S) - 1):
+        faces.append(tuple(pid(p) for p in R_[k]))
+        kinds.append(mats.index(m))
+    shell = recalc(add("DECOR", "car_shell", verts, faces, m))
+    mod = shell.modifiers.new("soft", "SUBSURF")
+    mod.levels = mod.render_levels = 1
+    bpy.context.view_layer.update()
+    soft = bpy.data.meshes.new_from_object(shell.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    owner = []
+    for f_, kind_ in zip(faces, kinds):  # каждая грань делится на столько четырёхугольников, сколько у неё углов
+        owner += [kind_] * len(f_)
+    pts = [tuple(v.co) for v in soft.vertices]
+    for q_, what in enumerate(mats):
+        own = [tuple(p.vertices) for p, o_ in zip(soft.polygons, owner) if o_ == q_]
+        used = {v: i for i, v in enumerate(sorted({v for p in own for v in p}))}
+        put(add("DECOR", what.name, [pts[v] for v in used], [tuple(used[v] for v in p) for p in own], what, True))
+    bpy.data.objects.remove(shell)
+    # стойки: по углам салона и посередине
+    sill = lambda k, s: (S[k][0], R_[k][4][1], s * R_[k][4][2])
+    roof_ = lambda k, s: (S[k][0], R_[k][5][1], s * R_[k][5][2])
     for s in (-1, 1):
-        bx(0.1, 0.1, 0.16, b1 - 0.28, belt + 0.12, s * (W_ / 2 + 0.05), m, 0.025, cut=0)
+        for k in range(c0, c1 + 1):
+            if k not in (c0, c1):
+                pipe([sill(k, s), roof_(k, s)], 0.032 if kind != "box" else 0.045, m, 4)
+        for a_, b_ in ((c1, c1 - 1), (c0, c0 + 1)):
+            if cabin(a_) != cabin(b_):
+                pipe([roof_(a_, s), roof_(b_, s)], 0.034, m, 4)
+        pipe([roof_(k, s) for k in range(c0 if cabin(c0) else c0 + 1, c1)], 0.022, m, 4)
         seam = mat("car_seam", 0x101114)
-        for x in (b0 + 0.18, b0 + (b1 - b0) * 0.5, b1 - 0.12):  # щели дверей и молдинг
-            bx(0.012, belt - 0.42, 0.006, x, (belt + 0.36) / 2 + 0.02, s * (W_ / 2 + 0.001), seam, cut=0)
-        bx(b1 - b0 + 0.9, 0.028, 0.012, (b0 + b1) / 2, belt - 0.24, s * (W_ / 2 + 0.002), trim, cut=0)
-        for x in (b0 + (b1 - b0) * 0.28, b0 + (b1 - b0) * 0.72):
-            bx(0.14, 0.022, 0.02, x, belt - 0.1, s * (W_ / 2 + 0.003), C.chrome, cut=0)
-        bx(xs[1] - xs[0] - 0.75, 0.05, 0.03, 0, 0.36, s * (W_ / 2 - 0.01), trim, cut=0)
+        for k in range(c0 + (kind not in ("box", "sedan")), c1 + (kind == "box")):  # щели дверей идут по выпуклости борта
+            if 0 < k < len(S) - 3:
+                pipe([(R_[k][i][0], R_[k][i][1], s * (R_[k][i][2] + 0.001)) for i in (1, 2, 3)], 0.005, seam, 3)
+        for k in range(max(1, c0 + 1), c1 - 1):
+            y_ = S[k][2] - 0.1
+            bx(0.16, 0.022, 0.03, S[k][0] + 0.16, y_, s * (S[k][4] * 0.985 + 0.006), C.chrome, cut=0)
+        x_ = S[c1][0] - 0.22
+        bx(0.09, 0.13 if kind != "box" else 0.26, 0.17, x_, S[c1][2] + 0.13, s * (W_ / 2 + 0.06), C.black if kind == "box" else m, 0.03, cut=0)
+        pipe([(tail + 0.75, S[2][1] + 0.12, s * W_ * 0.496), (nose - 0.8, S[2][1] + 0.12, s * W_ * 0.496)], 0.03, trim, 4)
+    wheel = {"box": 0.345, "suv": 0.36, "van": 0.33}.get(kind, 0.315)
+    for x in (tail + (0.95 if kind == "box" else 0.8), nose - (0.98 if kind == "box" else 0.86)):
+        w_ = next(p[4] + (q[4] - p[4]) * (x - p[0]) / (q[0] - p[0]) for p, q in zip(S, S[1:]) if p[0] <= x <= q[0])
+        for s in (-1, 1):
+            fan = lambda r, d, a1=2 * math.pi, y=wheel, c=18: [P(x + r * math.cos(a), y + r * math.sin(a), s * (w_ + d)) for a in (a1 * k / c for k in range(c + (a1 < 6)))]
+            put(flat_to("DECOR", "arch_dark", fan(wheel + 0.075, 0.004, math.pi, wheel, 12), mat("arch_dark", 0x0c0d0f), P(x, 0.4, s * 9)))
+            rim_ = [P(x + (wheel + 0.078) * math.cos(a), wheel + (wheel + 0.078) * math.sin(a), s * (w_ + 0.004)) for a in (math.pi * k / 10 for k in range(11))]
+            put(tube("DECOR", m.name, rim_, 0.013, 4, m))
+            put(tube("DECOR", "rubber", [P(x, wheel, s * (w_ - 0.18)), P(x, wheel, s * (w_ - 0.01)), P(x, wheel, s * (w_ + 0.018))], lambda t: wheel if t < 0.9 else wheel * 0.93, 20, rubber))
+            put(flat_to("DECOR", "alloy", fan(wheel * 0.68, 0.021), mat("alloy", 0x9ea3a8), P(x, 0.3, s * 9)))
+            for k in range(5):  # прорези между спицами
+                a = 2 * math.pi * k / 5 + 0.3
+                put(flat_to("DECOR", "car_trim", [P(x + wheel * r * math.cos(a + e), wheel + wheel * r * math.sin(a + e), s * (w_ + 0.024)) for r, e in ((0.22, -0.3), (0.58, -0.42), (0.62, 0.0), (0.58, 0.42), (0.22, 0.3))], trim, P(x, 0.3, s * 9)))
+            put(flat_to("DECOR", "chrome", fan(wheel * 0.13, 0.026, c=8), C.chrome, P(x, 0.3, s * 9)))
+    for k, s in ((len(S) - 1, 1), (0, -1)):  # решётка, бампер, пустая рамка номера
+        x, y0, b, t, w, tw = S[k]
+        bx(0.05, 0.1, w * 1.5, x - s * 0.005, y0 + 0.02, 0, trim, 0.015, cut=0)
+        if s > 0:
+            bx(0.03, (t - y0) * 0.42, w * 0.95, x + 0.002, y0 + (t - y0) * 0.72, 0, C.black, 0.008, cut=0)
+            pipe([(x + 0.02, y0 + (t - y0) * 0.72, -w * 0.45), (x + 0.02, y0 + (t - y0) * 0.72, w * 0.45)], 0.009, C.chrome, 4)
+        bx(0.012, 0.11, 0.5, x + s * 0.026, y0 + (0.06 if s > 0 else 0.2), 0, C.white, cut=0)
     if snow:
-        t = 0.13 * snow
-        sheet_up(8, 6, lambda i, j: (r0 - 0.06 + (r1 - r0 + 0.16) * i, ry + t * (math.sin(i * math.pi) ** 0.35 * math.sin(j * math.pi) ** 0.35) * (1 + 0.15 * wave(i * 4, j * 4)) - 0.01, (j - 0.5) * 2 * (wt + 0.02)))
-        h0, h1 = b1 + 0.02, nose - 0.12
-        ht = lambda x: belt + 0.03 - (x - h0) / (h1 - h0) * 0.13
-        sheet_up(6, 6, lambda i, j: (h0 + (h1 - h0) * i, ht(h0 + (h1 - h0) * i) - 0.03 + t * 0.9 * (math.sin(i * math.pi) ** 0.35 * math.sin(j * math.pi) ** 0.35) * (1 + 0.15 * wave(i * 3, j * 5)), (j - 0.5) * (W_ - 0.12)))
-        sheet_up(3, 6, lambda i, j: (b1 - 0.02 - (b1 - r1) * 0.45 * i, belt + (ry - belt) * 0.45 * i + 0.05 * math.sin(j * math.pi) ** 0.4 * (1 - i) + 0.012, (j - 0.5) * 2 * (wb - 0.06)))
-        if kind == "sedan":
-            sheet_up(4, 6, lambda i, j: (tail + 0.08 + (b0 - tail - 0.1) * i, belt - 0.04 + t * 0.9 * (math.sin(i * math.pi) ** 0.35 * math.sin(j * math.pi) ** 0.35), (j - 0.5) * (W_ - 0.12)))
+        t_ = 0.085 * snow
+        rim = lambda i, j: (math.sin(i * math.pi) ** 0.35) * (math.sin(j * math.pi) ** 0.35)
+        def skin(x, z):  # высота кузова над точкой
+            k = max(i for i in range(len(S) - 1) if S[i][0] <= x or i == 0)
+            u = (x - S[k][0]) / (S[k + 1][0] - S[k][0])
+            top, tw = S[k][3] + (S[k + 1][3] - S[k][3]) * u, S[k][5] + (S[k + 1][5] - S[k][5]) * u
+            return top - 0.012 * min(1, abs(z) / (tw * 0.8)) - 0.05 * max(0.0, abs(z) / tw - 0.8) / 0.2, tw
+        ra, rb = S[c0 if cabin(c0) else c0 + 1][0], S[c1 - 1][0]
+        for xa, xb, thick in ((ra + 0.02, rb - 0.04, 1.0), (S[c1][0] + 0.03, S[-2][0] - 0.08, 0.7), *(((S[1][0] + 0.05, S[c0][0] - 0.05, 0.8),) if kind == "sedan" else ())):
+            def f(i, j):
+                x = xa + (xb - xa) * i
+                tw = skin(x, 0)[1] * 0.93
+                z = (j - 0.5) * 2 * tw * (0.97 + 0.03 * wave(x * 5, j * 5))
+                return x, skin(x, z)[0] - 0.012 + t_ * thick * rim(i, j) * (1 + 0.2 * wave(x * 3, z * 4)) + 0.012 * rim(i, j), z
+            sheet_up(9, 7, f)
 
 
 def spray(base, d, side, ln, width, droop, tint, parts=2):
@@ -886,3 +965,34 @@ def low_rail(pts, y=G, h=0.62, kerb=True, block=True, per=0.15, posts=1.9):
                 bx(0.03, h, 0.03, u, h / 2 + 0.03, 0, iron, cut=0)
             if block:
                 solid(ln + 0.1, 0.16)
+
+
+def smooth_line(pts, per=0.45):
+    """Плавная кривая через точки (x, z), равномерно нарезанная."""
+    q = [pts[0], *pts, pts[-1]]
+    out = []
+    for a, b, c, d in zip(q, q[1:], q[2:], q[3:]):
+        n = max(1, round(math.dist(b, c) / per))
+        for k in range(n):
+            t = k / n
+            out.append(tuple(0.5 * (2 * b[i] + (c[i] - a[i]) * t + (2 * a[i] - 5 * b[i] + 4 * c[i] - d[i]) * t * t + (3 * b[i] - a[i] - 3 * c[i] + d[i]) * t ** 3) for i in (0, 1)))
+    return out + [pts[-1]]
+
+
+def curb(pts, y=G, h=0.13, w=0.17, raw=False):
+    """Белёный бордюр плавной кривой. Он низкий: через него перешагивают, препятствия и оградки здесь нет."""
+    line = pts if raw else smooth_line(pts)
+    m, n = mat("kerb_white", 0xdedcd4), len(line)
+
+    def off(i, q):
+        a, b = line[max(0, i - 1)], line[min(n - 1, i + 1)]
+        d = math.dist(a, b) or 1
+        return line[i][0] - (b[1] - a[1]) / d * q, line[i][1] + (b[0] - a[0]) / d * q
+    prof = [(-w / 2, -0.02), (-w / 2 + 0.005, h - 0.025), (-w / 2 + 0.03, h), (w / 2 - 0.03, h), (w / 2 - 0.005, h - 0.025), (w / 2, -0.02)]
+    sheet_up(n - 1, 5, lambda i, j: (lambda p, q: (p[0], y + q[1], p[1]))(off(round(i * (n - 1)), prof[round(j * 5)][0]), prof[round(j * 5)]), m)
+    k = 3
+    while k < n - 1:  # стыки камней
+        a, b = off(k, -w / 2 - 0.001), off(k, w / 2 + 0.001)
+        pipe([(a[0], y, a[1]), (a[0], y + h + 0.001, a[1]), (b[0], y + h + 0.001, b[1]), (b[0], y, b[1])], 0.004, mat("kerb_seam", 0x77746c), 3)
+        k += 3
+    return line
