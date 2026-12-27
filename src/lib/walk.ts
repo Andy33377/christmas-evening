@@ -588,10 +588,12 @@ function ahead<T>(at: Spot, yaw: number, things: Iterable<T>, where: (t: T) => S
 }
 /** Дверь перед человеком: видна створка или сам проём. handle — где у неё ручка */
 export type DoorAhead = { key: string; open: boolean; handle: Spot & { y: number } };
+/** За дверью ещё не всё загружено: открывать её рано, там пустота */
+export const doorWaits = (key: string) => (LINKS.find((l) => l.door === key)?.parts ?? []).some((p) => !opened.has(p));
+/** Человек стоит перед такой дверью и смотрит на неё */
+export const waitsAhead = (at: Spot, yaw: number, feet: number): string | null => ahead(at, yaw, DOORS.filter((d) => doorWaits(d.key) && Math.abs(feet - d.y) < 1), (d) => d.at, 1.35, 0.5)?.key ?? null;
 export function doorAhead(at: Spot, yaw: number, feet: number): DoorAhead | null {
-  // дверь в другую часть церкви не трогаем, пока та не загружена: за ней была бы пустота
-  const ready = (d: Door) => opened.has(d.part) && (LINKS.find((l) => l.door === d.key)?.parts ?? []).every((p) => opened.has(p));
-  const level = DOORS.filter((d) => ready(d) && Math.abs(feet - d.y) < 1);
+  const level = DOORS.filter((d) => opened.has(d.part) && !doorWaits(d.key) && Math.abs(feet - d.y) < 1);
   const handle = (d: Door) => {
     const a = d.open ? d.ajar : d.shut;
     return { x: d.hinge.x + Math.cos(a) * (d.w - 0.08), z: d.hinge.z - Math.sin(a) * (d.w - 0.08) };
