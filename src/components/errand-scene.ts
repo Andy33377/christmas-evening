@@ -4,7 +4,7 @@ import { advance, asksFor, begin, follower, goals, inBay, passenger, priceOf, RE
 import { FILM, inShot } from "@/lib/game/camera";
 import { BAYS, CARS, isNpc, PASSERS, STUDIO, type Npc, type Place, type PropId, type Studio } from "@/lib/game/errands";
 import type { Deed } from "@/lib/game/rules";
-import { NPCS } from "@/lib/game/npc";
+import { isLocal, LOCALS, NPCS, type LocalId } from "@/lib/game/npc";
 import { createPasser, stepPasser, type Passer } from "@/lib/passer";
 import { REGISTER } from "@/lib/venue";
 import { doorOpen, floorAt, free, parkCars, setDoor, sight, toCar, type Car, type Spot } from "@/lib/walk";
@@ -33,7 +33,7 @@ type Host = {
   hall: HallScene;
   prepare: (o: THREE.Object3D) => Promise<unknown>;
   /** дядя Коля и брат Анатолий, когда придут */
-  local: (id: "k" | "j") => Janitor | undefined;
+  local: (id: LocalId) => Janitor | undefined;
   note: (text: string) => void;
   done: () => ReadonlySet<string>;
   points: () => number;
@@ -202,7 +202,7 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
   const tell = (id: Npc, text?: string) => {
     if (!text) return;
     if (cast.at.has(id) && !(personOf(id) && !personOf(id)!.real)) return note(`${NPCS[id].name}: ${text}`);
-    if (id === "k" || id === "j") return local(id)?.tell(text);
+    if (isLocal(id)) return local(id)?.tell(text);
     const p = personOf(id)!;
     hush(p);
     p.speech = caption(text, true);
@@ -211,7 +211,7 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
     else note(`${PASSERS[id as Who].name}: ${text}`);
   };
   const whereIs = (id: Npc): (Spot & { feet: number }) | null => {
-    if (id === "k" || id === "j") return cast.at.get(id) ?? local(id)?.place() ?? null;
+    if (isLocal(id)) return cast.at.get(id) ?? local(id)?.place() ?? null;
     const { me } = personOf(id)!;
     return { ...me.at, feet: me.feet };
   };
@@ -384,7 +384,7 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
         }
       }
       if (!run) {
-        for (const id of [...WHO, "j", "k"] as const) {
+        for (const id of [...WHO, ...LOCALS]) {
           if (id === cast.self) continue;
           const at = whereIs(id);
           const errand = at && reach(at, NEAR_NPC) < Infinity ? asksFor(id, done()) : null;

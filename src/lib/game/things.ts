@@ -17,7 +17,7 @@ export const SCREENS = { w: 1.46, h: 0.8, y: 2.36, z: back + 0.105, left: stage.
 export const STAR_AT = { x: stage.x - 1.12, y: 2.62, z: back + 1.35 };
 
 const PARTS: Record<(typeof STAR_PARTS)[number], [number, number, number]> = {
-  star1: [-2.42, 1.1, 3.08], // за колонной
+  star1: [-2.42, 1.15, 2.93], // за колонной
   star2: [-5, S + 0.45, -5.4], // между роялем и стеной
   star3: [7.75, 0.98, 6.3], // стол в братской
   star4: [CORRIDOR.x1 - 0.3, 0.75, 9.7], // скамья в коридоре

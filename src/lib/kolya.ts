@@ -4,7 +4,7 @@ import { PLACES } from "./rooms";
 /**
  * Жители церкви. Дядя Коля ходит с метлой, подметает, поднимает и расставляет сдвинутые стулья. Брат Анатолий в кожаной куртке
  * гуляет, встречает людей во дворе и здоровается за руку. Дорогу ищут сами, по всем этажам, двери открывают и закрывают
- * за собой. На общей прогулке их ведёт телефон одного из гостей, а остальные видят то же самое (createPuppet).
+ * за собой. Брат Александр встречает людей в зале и ходит по церкви. На общей прогулке Колю и Анатолия ведёт телефон одного из гостей, а остальные видят то же самое (createPuppet).
  */
 export type Kolya = {
   at: Spot; feet: number; yaw: number; way: number; pace: number;
@@ -48,6 +48,20 @@ export const ANATOLY: Who = {
     gift: ["Это мне? Спасибо, от души!", "Вот это уважение! Спасибо."],
     propose: ["Э-э, ты чего? Вставай, пол холодный!", "Кольцо огонь! Но мы же просто друзья."],
     salam: ["Салам, братан!", "Вот это по-братски!", "Салам! Обнял, приподнял."],
+  },
+};
+
+export const ALEXANDER: Who = {
+  broom: false,
+  outside: false,
+  words: {
+    ...WORDS,
+    hello: ["Мир вам! С Рождеством Христовым!", "Здравствуйте! Проходите, садитесь поближе.", "Рад вас видеть! С праздником!"],
+    sweep: ["Хорошо, когда все вместе.", "Христос родился! Радость какая.", "Места много, садитесь.", "Споём сегодня?"],
+    excuse: ["Позвольте пройти.", "Извините, я на минутку."],
+    gift: ["Спасибо большое! Очень приятно.", "Вот это подарок! Спасибо."],
+    propose: ["Встаньте, дорогой человек! Мы же друзья.", "Красивое кольцо! Но оно для кого-то другого."],
+    salam: ["Мир тебе!", "Приветствую! Как дела?", "Рад видеть, проходи!"],
   },
 };
 
@@ -465,7 +479,7 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
 }
 type Kolya0 = ReturnType<typeof createKolya>;
 /** Всё, что они говорят, по номерам: на чужие телефоны уходит номер, а не текст */
-const LINES = [KOLYA, ANATOLY].map((w) => Object.values(w.words).flat());
+const LINES = [KOLYA, ANATOLY, ALEXANDER].map((w) => Object.values(w.words).flat());
 export const lineNumber = (npc: number, text: string) => LINES[npc].indexOf(text);
 
 /**
@@ -473,7 +487,7 @@ export const lineNumber = (npc: number, text: string) => LINES[npc].indexOf(text
  * отвечает сразу. call — попросить того, кто ведёт, чтобы он постоял столько секунд.
  */
 export function createPuppet(npc: number, call: (secs: number) => void) {
-  const who = [KOLYA, ANATOLY][npc];
+  const who = [KOLYA, ANATOLY, ALEXANDER][npc];
   const me: Kolya = { at: { x: 0, z: 0 }, feet: 0, yaw: 0, way: 0, pace: 0, sweep: 0, bend: 0, carry: 0, says: null, shake: -1 };
   let clock = 0;
   let placed = false;
@@ -527,5 +541,7 @@ export type Mind = Pick<Kolya0, "me" | "load" | "drop" | "salam" | "listen">;
 
 /** Брат Анатолий ждёт людей во дворе у входа; пока двора нет — в зале у двери */
 export const anatolyStart = (): Place => (isOpen("yard") ? { x: -11.6, z: 6.4, feet: floorAt({ x: -11.6, z: 6.4 }, -0.3) } : { x: 5.2, z: 6.2, feet: 0 });
+/** Брат Александр — у задней стены зала, недалеко от двери в коридор */
+export const alexanderStart = (): Place => ({ x: -3.4, z: 6.5, feet: 0 });
 /** Где он появляется: у своей метлы внизу, а пока нижний этаж не загружен — в дальнем углу зала */
 export const kolyaStart = (): Place => (isOpen("cellar") && BROOM ? { x: BROOM.x, z: BROOM.z, feet: BROOM.y } : { x: 6.6, z: 5.6, feet: 0 });

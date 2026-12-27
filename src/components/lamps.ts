@@ -40,13 +40,13 @@ function candleMap(): THREE.DataTexture {
 }
 
 /** lamps — яркость рядов от 0 до 1 */
-export const lampUniforms = { lamps: { value: new THREE.Vector3(1, 1, 1) }, candles: { value: candleMap() }, /** свет в комнате матери и ребёнка */ nurseryLit: { value: 1 } };
+export const lampUniforms = { lamps: { value: new THREE.Vector3(1, 1, 1) }, candles: { value: candleMap() }, /** стоят ли столы: на прогулке вместо них ряды стульев */ tables: { value: 1 }, /** свет в комнате матери и ребёнка */ nurseryLit: { value: 1 } };
 
 /** lampLight — во сколько раз изменился свет в точке p на поверхности с нормалью n */
 export const LAMP_GLSL = `
 #ifndef LAMP_LIGHT
 #define LAMP_LIGHT
-uniform vec3 lamps; uniform sampler2D candles; uniform float nurseryLit;
+uniform vec3 lamps; uniform sampler2D candles; uniform float nurseryLit, tables;
 void lampRow(vec3 p, vec3 n, float x, float on, inout float all, inout float lit) {
   vec3 l = vec3(x - p.x, ${f(H + 0.1)} - p.y, clamp(p.z, ${f(first)}, ${f(first + step * (count - 1))}) - p.z);
   float q = length(l);
@@ -79,7 +79,7 @@ ${COLUMNS.map((c) => `  lampRow(p, n, ${f(c.x)}, ${c.on}, all, lit);`).join("\n"
   float q = max(length(s), .4);
   float show = 1.1 * max(dot(n, s) / q * .8 + .2, 0.) / (1. + q * q * .1) + .07 * exp(-q / 9.);
   show += 2. * (1. - smoothstep(${f(SW - 1.6)}, ${f(SW)}, abs(p.x - ${f(stage.x)}))) * (1. - smoothstep(${f(stage.z)}, ${f(stage.z + SD + 0.3)}, p.z));
-  show += .55 * texture2D(candles, p.xz / vec2(${f(HALL.width / 100)}, ${f(2 * D2)}) + .5).r * exp(-abs(p.y - .9) / .5);
+  show += .55 * tables * texture2D(candles, p.xz / vec2(${f(HALL.width / 100)}, ${f(2 * D2)}) + .5).r * exp(-abs(p.y - .9) / .5);
   // глаз привыкает к темноте, а свет прожекторов теплее ламп
   float dark = 1. - dot(lamps, vec3(1. / 3.));
   vec3 rest = show * mix(vec3(1.), vec3(1.7, 1.42, 1.08), dark);

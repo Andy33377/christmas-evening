@@ -1,4 +1,4 @@
-import { SEATS } from "@/lib/hall-layout";
+import { ROW_SEATS } from "@/lib/hall-layout";
 import type { Deed } from "./rules";
 
 /** Задания, которые не сделать одному. Кто где стоит и сидит, телефон и так знает из общей прогулки, сервер для этого не нужен */
@@ -7,7 +7,7 @@ export const TOGETHER = { prayers: 3, near: 5, table: 4, holdMs: 3000 } as const
 /** Бубенцы вместе: те же восемь, но времени вдвое меньше, чем одному. Номера общих вещей: начало игры и сами бубенцы */
 export const RUSH = { seconds: 30, start: 910, bell: 911 } as const;
 
-const tableOf = (seat: number) => SEATS[seat]?.tableNumber;
+const tableOf = (seat: number) => ROW_SEATS[seat]?.row;
 
 /** Что человек делает вместе с другими прямо сейчас */
 export function togetherNow(me: Guest, others: readonly Guest[]): Deed[] {

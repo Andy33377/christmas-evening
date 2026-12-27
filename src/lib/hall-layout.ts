@@ -133,6 +133,25 @@ export const SEATS: readonly SeatGeometry[] = TABLES.flatMap((table) =>
   }),
 );
 
+/**
+ * Как те же стулья стоят на прогулке: рядами лицом к сцене, как на обычном собрании (фото 27.12.2026).
+ * Ряд — две половины по 12 мест по сторонам от прохода: шесть стульев у прохода и шесть у окон. Каждому столу досталась своя
+ * половина ряда, поэтому те, кто бронировал места за одним столом, и здесь сидят рядом. На брони это не влияет.
+ */
+const ROW_Y = [665, 760, 855, 950, 1065, 1160, 1255] as const;
+const ROW_SIDES = [
+  { side: -1, tables: [1, 3, 5, 8, 10, 11, 13] },
+  { side: 1, tables: [2, 4, 6, 7, 9, 12] },
+] as const;
+const ROW_X = [75, 125, 175, 225, 275, 325, 475, 525, 575, 625, 675, 725] as const;
+/** Середина стула в ряду, в порядке SEATS; row — номер половины ряда, спереди назад: слева чётные, справа нечётные */
+export const ROW_SEATS: readonly { x: number; y: number; row: number }[] = SEATS.map((s) => {
+  const half = ROW_SIDES.findIndex((h) => (h.tables as readonly number[]).includes(s.tableNumber));
+  const { side, tables } = ROW_SIDES[half];
+  const i = (tables as readonly number[]).indexOf(s.tableNumber);
+  return { x: HALL.width / 2 + side * ROW_X[s.seatNumber - 1], y: ROW_Y[i], row: i * 2 + half };
+});
+
 export const TOTAL_SEATS = SEATS.length;
 
 const SEAT_IDS = new Set(SEATS.map((s) => s.id));

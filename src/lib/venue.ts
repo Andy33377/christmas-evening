@@ -1,4 +1,4 @@
-import { HALL, PILLARS, ROOMS, SEATS, SIZES, STAGE, TABLES, rotatePoint, type SeatGeometry } from "./hall-layout";
+import { HALL, PILLARS, ROOMS, ROW_SEATS, SEATS, SIZES, STAGE, TABLES, rotatePoint, type SeatGeometry } from "./hall-layout";
 
 /**
  * Параметры 3D-зала, которых нет на плане. Оценены по фотографии зала (масштаб — расстояние 4,49 м между колоннами),
@@ -106,6 +106,7 @@ export function venueLayout() {
     tables: TABLES.map((t) => ({ number: t.number, ...toWorld(t.x, t.y), yaw: (-t.rotation * Math.PI) / 180 })),
     seats: SEATS.map((s) => ({ id: s.id, ...toWorld(s.x, s.y), yaw: chairYaw(s) })),
     settings: SEATS.map(settingPose),
+    rows: ROW_SEATS.map((s) => toWorld(s.x, s.y)),
   };
 }
 

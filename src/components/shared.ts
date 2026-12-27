@@ -6,6 +6,7 @@ import { CAMERA_FLAG } from "@/lib/game/camera";
 import { astray, away, heldChair, letGo, LIFT, LOOSE, movedHere, putChair, type Loose } from "@/lib/walk";
 import { hallMusic, leaveHallMusic } from "./app/music";
 import type { HallThings } from "./hall-things";
+import { SHARED } from "@/lib/game/npc";
 import type { Janitor } from "./janitor";
 import type { Others } from "./others";
 import { roomLights } from "./room-light";
@@ -168,12 +169,12 @@ export function createShared({ things, others, locals, onDoor, onMoved, onTaken,
       }
       const link = online;
       let sent = false;
-      if (!able && locals.length === 2) {
+      if (!able && locals.length >= SHARED) {
         able = true;
         link.able();
       }
       const leads = host === link.me;
-      locals.forEach((who, i) => who.follow(host && !leads ? { pose: (t) => tracks[i].at(t), call: (secs) => link.call(i, secs), load: () => (i ? null : (others.loads.get(0) ?? null)) } : null));
+      locals.slice(0, SHARED).forEach((who, i) => who.follow(host && !leads ? { pose: (t) => tracks[i].at(t), call: (secs) => link.call(i, secs), load: () => (i ? null : (others.loads.get(0) ?? null)) } : null));
 
       for (const [key, f] of flags) {
         const v = f.read();
@@ -205,8 +206,8 @@ export function createShared({ things, others, locals, onDoor, onMoved, onTaken,
         link.chairs(rows.filter((c) => c !== held && c !== load).map(packChair));
       }
       if (leads && link.others.size && now - npcAt >= NPC_MS) {
-        const poses = locals.map((who) => who.pose());
-        if (poses.length === 2 && poses.every((p) => p !== null)) {
+        const poses = locals.slice(0, SHARED).map((who) => who.pose());
+        if (poses.length === SHARED && poses.every((p) => p !== null)) {
           const rows = poses.map((p) => pack(now, p!));
           const key = rows.map((r) => r.slice(1).join()).join("|");
           if (key !== npcKey || now - npcAt >= NPC_IDLE_MS) {

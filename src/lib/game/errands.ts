@@ -1,4 +1,4 @@
-import { TABLES } from "../hall-layout";
+import { HALL, ROW_SEATS } from "../hall-layout";
 import { REGISTER, toWorld, VENUE } from "../venue";
 import type { Spot } from "../walk";
 import { CAMERAS } from "./camera";
@@ -39,12 +39,13 @@ const attic = (x: number, z: number, y?: number): Place => ({ x, z, feet: 3.72, 
 const hall = (x: number, z: number, y?: number): Place => ({ x, z, feet: 0, y });
 
 const desk = hall(REGISTER.x, REGISTER.z, 0.95);
-/** Столы зала по номерам */
-const tables = (...numbers: number[]): Place[] =>
-  numbers.map((n) => {
-    const t = TABLES.find((q) => q.number === n)!;
-    const { x, z } = toWorld(t.x, t.y);
-    return hall(x + 0.3, z + 0.3, VENUE.tableHeight + 0.04);
+/** Подоконники зала со стороны двора, спереди назад */
+const sills: Place[] = [-4.4, -2.05, 0.3, 2.65, 5].map((z) => hall(-HALL.width / 200 + 0.06, z + 0.15, 0.905));
+/** Крайние к проходу стулья: половины рядов по номерам (hall-layout.ts) */
+const aisle = (...rows: number[]): Place[] =>
+  rows.map((row) => {
+    const { x, z } = ROW_SEATS.filter((s) => s.row === row).map((s) => toWorld(s.x, s.y)).reduce((a, b) => (Math.abs(b.x) < Math.abs(a.x) ? b : a));
+    return hall(x, z, 0.5);
   });
 
 /** Место для машины: середина и вдоль чего она стоит; капотом или багажником вперёд — всё равно */
@@ -58,7 +59,7 @@ export const BAYS: Record<"ded" | "church", Bay> = { ded: { x: -14.4, z: -3.2, y
 const bayAt = (b: Bay): Place => ({ x: b.x, z: b.z, feet: G });
 
 /** Где стоят прохожие и куда прогуливаются */
-export const PASSERS: Record<Exclude<Npc, "k" | "j">, { name: string; home: Place; stroll: Place | null }> = {
+export const PASSERS: Record<Exclude<Npc, "k" | "j" | "s">, { name: string; home: Place; stroll: Place | null }> = {
   edik: { name: NPCS.edik.name, home: { x: -2.75, z: 12.2, feet: -2.7 }, stroll: null },
   passer: { name: NPCS.passer.name, home: yard(-29.2, -18.7), stroll: yard(-25.4, -18.7) },
   ded: { name: NPCS.ded.name, home: yard(-7.9, -19.3), stroll: null },
@@ -230,8 +231,8 @@ export const CHURCH: readonly Errand[] = [
     ],
   },
   { id: "thanks", title: "Поблагодарите дядю Колю", steps: [{ kind: "talk", at: "k", label: "Сказать спасибо", text: "Найдите дядю Колю: он где-то прибирает", says: "Да что вы, мне в радость! С Рождеством вас." }] },
-  { id: "candles", title: "Зажгите свечи", steps: [{ kind: "use", leaves: "candle", at: tables(5, 6, 7, 10, 13), label: "Зажечь свечу", text: "Зажгите свечи на пяти столах в зале" }] },
-  { id: "songs", title: "Разложите песенники", steps: [{ kind: "use", leaves: "songbook", at: tables(3, 4, 8, 9, 12), label: "Положить песенник", text: "Положите песенники на пять столов в зале" }] },
+  { id: "candles", title: "Зажгите свечи", steps: [{ kind: "use", leaves: "candle", at: sills, label: "Зажечь свечу", text: "Зажгите свечи на пяти подоконниках в зале, со стороны двора" }] },
+  { id: "songs", title: "Разложите песенники", steps: [{ kind: "use", leaves: "songbook", at: aisle(1, 2, 5, 8, 11), label: "Положить песенник", text: "Положите песенники на пять стульев у прохода в зале" }] },
   { id: "toys", title: "Соберите игрушки", steps: [{ kind: "use", prop: "toy", at: [{ x: 2.8, z: 10.6, feet: -2.7, y: 0.1 }, { x: 4.6, z: 11.2, feet: -2.7, y: 0.1 }, { x: 3.4, z: 12.4, feet: -2.7, y: 0.1 }, { x: 4.7, z: 13.4, feet: -2.7, y: 0.1 }], label: "Поднять игрушку", text: "В комнате младшей группы на нижнем этаже разбросаны четыре игрушки" }] },
   {
     id: "jar", title: "Принесите варенье снизу",

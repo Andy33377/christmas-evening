@@ -16,6 +16,9 @@ import { layoutHash, toWorld, VENUE } from "@/lib/venue";
  * маленькие повторяющиеся картинки из scripts/blender/textures.py: вблизи они остаются чёткими.
  */
 export type VenueModel = {
+  /** что стоит в зале, когда накрыты столы, и что вместо этого на прогулке: у каждой расстановки свой пол с тенями */
+  banquet: THREE.Object3D[];
+  rows: THREE.Object3D[];
   root: THREE.Object3D;
   /** колонны и комнаты: сверху показываются в разрезе */
   inner: THREE.Material[];
@@ -310,5 +313,6 @@ export async function loadVenue(): Promise<VenueModel | null> {
   for (const n of ["INNER", "TRIM_INNER"]) root.getObjectByName(n)?.traverse((o) => o instanceof THREE.Mesh && inner.push(o.material));
   const garlands: THREE.Material[] = [];
   root.getObjectByName("FOLIAGE_TOP")?.traverse((o) => o instanceof THREE.Mesh && garlands.push(o.material));
-  return { root, tiles, fit, chair, chairFar: chairFar ?? chair, setting, settingFar, glass, views: { west, east }, weave: tiles.weave, inner, top: root.children.filter((o) => ["TOP", "LIGHTS_TOP"].includes(o.name)), garlands };
+  const named = (...names: string[]) => names.flatMap((n) => root.getObjectByName(n) ?? []);
+  return { banquet: named("FLOOR", "TABLES", "FOLIAGE_TABLES", "LIGHTS_TABLES"), rows: named("FLOOR_ROWS"), root, tiles, fit, chair, chairFar: chairFar ?? chair, setting, settingFar, glass, views: { west, east }, weave: tiles.weave, inner, top: root.children.filter((o) => ["TOP", "LIGHTS_TOP"].includes(o.name)), garlands };
 }

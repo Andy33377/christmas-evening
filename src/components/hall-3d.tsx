@@ -6,7 +6,7 @@ import { Car, Hand, MessageCircleHeart } from "lucide-react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HALL, SEATS, TABLES } from "@/lib/hall-layout";
-import { isNpcId, type Look, type Npc } from "@/lib/game/npc";
+import { isNpcId, LOCALS, type Look, type Npc } from "@/lib/game/npc";
 import { CHAINS, outdoors, type Part } from "@/lib/rooms";
 import { astray, atSwitches, atTithe, ceilingAt, chairAhead, clearance, deskChair, doorAhead, doorOpen, doorWaits, dropChair, escape, eyeRoom, floorAt, free, heldChair, holdChair, isOpen, knocks, leash, LIFT, move, openPart, partAt, pinChairs, pinned, placeNumber, pushing, resetWalk, setDoor, SIT_SECONDS, sitting, switchAhead, takeChair, turn, waitsAhead, WALK, WALK_START, type Chair, type Spot } from "@/lib/walk";
 import { CORRIDOR, LAMPS, seatById, STAGE_FOCUS, toWorld, VENUE } from "@/lib/venue";
@@ -448,7 +448,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       const { at, feet, yaw } = walker!;
       const company = online ? others.people() : [];
       const cast = casting(now).at;
-      (["k", "j"] as const).forEach((id, i) => locals[i]?.replace(cast.get(id) ?? null));
+      LOCALS.forEach((id, i) => locals[i]?.replace(cast.get(id) ?? null));
       let seen = false;
       for (const who of locals) if (who.step(since, reduced ? 0 : now / 1000, { ...at, feet, yaw }, view, company)) seen = true;
       return seen;
@@ -475,7 +475,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       if (localsAsked) return;
       localsAsked = true;
       const { createJanitor } = await import("./janitor");
-      for (const id of ["k", "j"] as const) {
+      for (const id of LOCALS) {
         const who = await createJanitor(hall, prepare, id);
         if (disposed) return who.dispose();
         locals.push(who);
@@ -623,7 +623,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
     const errands: ErrandScene = createErrands({
       hall,
       prepare,
-      local: (id) => locals[id === "k" ? 0 : 1],
+      local: (id) => locals[LOCALS.indexOf(id)],
       note: setToast,
       done: () => cb.current.game.done,
       points: () => cb.current.game.points,
@@ -1582,6 +1582,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       if (off()) return;
       await summon();
       if (off()) return;
+      hall.arrange(true);
       hall.setInside(true);
       await Promise.race([renderer.compileAsync(hall.scene, camera), wait(5000)]);
       for (const yaw of [Math.PI / 2, Math.PI, -Math.PI / 2, 0]) {
@@ -1702,6 +1703,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
         void summon();
         watch ??= createWatch(hall);
         ready.forEach(openPart);
+        hall.arrange(true);
         errands.enter();
         errandsAt = 0;
         pinChairs((id) => !vacant(id) || walker?.chair?.seat.id === id);
@@ -1765,6 +1767,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
         setDriving(false);
         resetWalk(); // стулья и двери снова на местах
         hall.stepRooms(1e6);
+        hall.arrange(false); // места выбирают за столами
         online?.leave();
         online = null;
         others.clear();

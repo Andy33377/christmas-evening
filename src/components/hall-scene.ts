@@ -12,7 +12,7 @@ import { createLevel, Field, type Level } from "./field";
 import type { Avatar, Guest } from "./people";
 import type { SeatVisual } from "./seat-map";
 import { glassMaterial, glowTexture, twinkle, type VenueModel } from "./venue-model";
-import { createSwitches, dimmable, type Switches } from "./lamps";
+import { createSwitches, dimmable, lampUniforms, type Switches } from "./lamps";
 import { createHaze } from "./shaders";
 import { createGlazing, type Glazing } from "./venue-windows";
 import type { Corridor } from "./venue-corridor";
@@ -366,9 +366,11 @@ function buildSimpleHall(): THREE.Group {
     place(shadows, i, p.x, 0.012 + i * 0.0004, p.z, yaw);
     for (const [dz, y] of [[-0.42, th + 0.24], [0.42, th + 0.2]]) flames.push(p.x + Math.sin(yaw) * dz, y, p.z + Math.cos(yaw) * dz);
   });
-  scene.add(shadows, tables);
+  const banquet = new THREE.Group();
+  banquet.name = "tables";
+  scene.add(banquet.add(shadows, tables));
   const flameGeo = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(flames, 3));
-  scene.add(new THREE.Points(flameGeo, pointMat));
+  banquet.add(new THREE.Points(flameGeo, pointMat));
   return scene;
 }
 
@@ -409,6 +411,8 @@ export type HallScene = {
   useSimple: () => void;
   /** камера под потолком: показать потолок, фермы, балдахин и полную высоту колонн — сверху они мешают */
   setInside: (inside: boolean) => void;
+  /** true — прогулка: стулья рядами лицом к сцене, столов нет; false — столы, как их бронируют */
+  arrange: (rows: boolean) => void;
   /** рядом с камерой всё подробное, дальше — проще, вне кадра не рисуется; вызывать перед каждым кадром */
   follow: (camera: THREE.PerspectiveCamera, look: THREE.Vector3, body?: { x: number; y: number; z: number } | null) => void;
   /** попадает ли шар в последний кадр */
@@ -513,12 +517,15 @@ export function createHallScene(): HallScene {
   const kind = [...usual];
   /** фигуры a, c, e — парни, b, d, f — девушки */
   const kindFor = (i: number, who: Figure | undefined) => (who === "man" || who === "woman" ? Math.floor(usual[i] / 2) * 2 + (who === "woman" ? 1 : 0) : usual[i]);
+  const guestSize = (i: number) => 0.975 + ((i * 37) % 11) * 0.0045;
   const seated = new Field(spots, 0.75, 0.8, (i) => crowd[kind[i]]);
-  spots.forEach((s, i) => poseAt(seated.matrices, i, s.x, 0, s.z, s.yaw, new THREE.Vector3().setScalar(0.975 + ((i * 37) % 11) * 0.0045)));
+  spots.forEach((s, i) => poseAt(seated.matrices, i, s.x, 0, s.z, s.yaw, new THREE.Vector3().setScalar(guestSize(i))));
   const present = new Set<number>();
   // --- приборы и бокалы ---
   const settings = SEATS.map(settingPose);
   let laid: Level[] | null = null;
+  /** стулья стоят рядами: идёт прогулка */
+  let rows = false;
   const plates = new Field(settings, th, 0.35, () => laid!);
   settings.forEach((p, i) => poseAt(plates.matrices, i, p.x, th + 0.026, p.z, p.yaw));
 
@@ -536,7 +543,7 @@ export function createHallScene(): HallScene {
   const drawAll = (frustum: THREE.Frustum | null) => {
     chairs.draw(frustum, chairLevels);
     if (crowd.length) seated.draw(frustum, crowd.flat());
-    if (laid) plates.draw(frustum, laid);
+    if (laid && !rows) plates.draw(frustum, laid);
   };
   const frustum = new THREE.Frustum();
   const seen = new THREE.Matrix4();
@@ -572,11 +579,13 @@ export function createHallScene(): HallScene {
   const zero = new THREE.Vector3(0, 0, 0);
   const color = new THREE.Color();
   let shownStatuses = "";
+  let lastStatuses: Parameters<HallScene["setStatuses"]> = [{}];
   const setStatuses: HallScene["setStatuses"] = (statuses, hidden, figures = {}) => {
     // места опрашиваются каждые несколько секунд, но меняются редко
     const key = JSON.stringify([statuses, hidden, figures]);
     if (key === shownStatuses) return;
     shownStatuses = key;
+    lastStatuses = [statuses, hidden, figures];
     let target: (typeof spots)[number] | undefined;
     present.clear();
     spots.forEach((s, i) => {
@@ -616,6 +625,8 @@ export function createHallScene(): HallScene {
   let niche: THREE.Mesh | null = null;
   let models: VenueModel | null = null;
   let screen: THREE.Mesh | null = null;
+  /** столы упрощённого зала */
+  let simpleTables: THREE.Object3D | null = null;
   const hidden = { church: [] as THREE.Object3D[], garden: [] as THREE.Object3D[] };
   let street: ReturnType<typeof createYardLife> | null = null;
   /** где сейчас человек: машины на улице его пропускают */
@@ -719,6 +730,8 @@ export function createHallScene(): HallScene {
           createLevel([{ geometry: m.settingFar, material: china }], SEATS.length),
         ];
       for (const l of laid ?? []) nave.add(...l.meshes);
+      for (const o of [...m.banquet, ...(laid ?? []).flatMap((l) => l.meshes)]) o.visible = !rows;
+      for (const o of m.rows) o.visible = rows;
       sortAll();
       drawAll(null);
       nave.add(haze.group);
@@ -796,7 +809,7 @@ export function createHallScene(): HallScene {
       // стулья зала рисуются все вместе с остальными, поэтому двигаются отдельно
       const fresh = [...shifted].filter((c) => c.kind === "hall");
       shifted.clear();
-      for (const c of fresh) {
+      for (const c of rows ? fresh : []) {
         const i = HALL_CHAIRS.get(c)!;
         chairMatrix(chairAt, c).toArray(chairs.matrices, i * 16);
         chairs.move(i, c.x, c.z, c.y);
@@ -810,9 +823,12 @@ export function createHallScene(): HallScene {
       const pinned = pin.visible;
       pin.visible = false;
       this.setInside(true);
+      const was = rows;
+      this.arrange(true); // отражения видны на прогулке
       drawAll(null); // снимок делается во все стороны
       haze.group.visible = false; // лучи в отражении легли бы пятнами
       glazing.capture(renderer, scene);
+      this.arrange(was);
       pin.visible = pinned;
     },
     tick(seconds) {
@@ -829,6 +845,8 @@ export function createHallScene(): HallScene {
       dimmed.add(chairMat);
       dimmed.forEach(dimmable);
       nave.add(simple);
+      simpleTables = simple.getObjectByName("tables") ?? null;
+      if (simpleTables) simpleTables.visible = !rows;
     },
     follow(camera, look, body) {
       const eye = camera.position;
@@ -859,9 +877,31 @@ export function createHallScene(): HallScene {
       switches.group.visible = tithe.group.visible = exits.visible = things.group.visible = inside;
       labels.visible = !inside; // с места номер на столе только мешает
     },
+    arrange(next) {
+      if (rows === next) return;
+      rows = next;
+      lampUniforms.tables.value = rows ? 0 : 1;
+      for (const o of models?.banquet ?? []) o.visible = !rows;
+      for (const o of models?.rows ?? []) o.visible = rows;
+      if (simpleTables) simpleTables.visible = !rows;
+      for (const o of (laid ?? []).flatMap((l) => l.meshes)) o.visible = !rows;
+      SEATS.forEach((s, i) => {
+        const c = looseChair(s.id)!;
+        const to = rows ? { x: c.home.x, z: c.home.z, yaw: c.home.yaw } : { ...toWorld(s.x, s.y), yaw: chairYaw(s) };
+        Object.assign(spots[i], to);
+        if (rows) chairMatrix(chairAt, c).toArray(chairs.matrices, i * 16);
+        else poseAt(chairs.matrices, i, to.x, 0, to.z, to.yaw);
+        const [cx, cz] = rows ? [c.x, c.z] : [to.x, to.z];
+        chairs.move(i, cx, cz, rows ? c.y : 0);
+        poseAt(seated.matrices, i, to.x, 0, to.z, to.yaw, new THREE.Vector3().setScalar(guestSize(i)));
+        seated.move(i, to.x, to.z, 0);
+      });
+      shownStatuses = "";
+      setStatuses(...lastStatuses);
+    },
     pullChair(id, out) {
       const c = looseChair(id);
-      if (c?.kind !== "hall") return;
+      if (c?.kind !== "hall" || !rows) return;
       chairMatrix(chairAt, c, out).toArray(chairs.matrices, HALL_CHAIRS.get(c)! * 16);
       chairs.touch();
     },

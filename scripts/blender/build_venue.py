@@ -221,6 +221,7 @@ for i, p in enumerate(L["pillars"]):
         for q in (-1, 1):
             inner.append(box("WALLS", "band_key", 0.1, 0.2, 0.05, p["x"] + q * 0.12, 0.99, p["z"] + k * (p["d"] / 2 + 0.02), white, 0.005))
             inner.append(box("WALLS", "band_key", 0.05, 0.2, 0.1, p["x"] + k * (p["w"] / 2 + 0.02), 0.99, p["z"] + q * 0.12, white, 0.005))
+    inner.append(box("WALLS", "pillar_skirting", p["w"] + 0.03, 0.1, p["d"] + 0.03, p["x"], 0.05 + (L["stage"]["h"] if p["z"] < 0 else 0), p["z"], mat("pillar_skirting", 0x6c6d6f), 0.004))
     for dy, grow, h_ in ((0.02, 0.14, 0.04), (0.055, 0.09, 0.03), (0.085, 0.05, 0.03)):  # капитель под балкой
         inner.append(box("WALLS", "capital", p["w"] + grow, h_, p["d"] + grow, p["x"], H - beam_h - dy, p["z"], white, 0.004))
 for x in sorted({round(p["x"], 3) for p in L["pillars"]}):
@@ -554,10 +555,10 @@ for x_ in (-3.6, 3.6):  # лючки с розетками в переднем �
         props.append(tube("STAGE", "stage_jack", [P(sx + x_ + k_ * 0.06, low * 0.5, sz + sd / 2 + 0.01), P(sx + x_ + k_ * 0.06, low * 0.5, sz + sd / 2 + 0.02)], 0.018, 10, steel))
 
 
-def cable(a, b, sway, y):
+def cable(a, b, sway, y, m=None):
     """Провод лежит на полу сцены мягкой волной."""
     pts = [P(a[0] + (b[0] - a[0]) * t + sway * math.sin(t * math.pi * 2) * 0.5, y + 0.007, a[1] + (b[1] - a[1]) * t + sway * math.sin(t * math.pi)) for t in (k / 14 for k in range(15))]
-    props.append(tube("STAGE", "cable", pts, 0.007, 4, black))
+    props.append(tube("STAGE", "cable", pts, 0.007, 4, m or black))
 
 
 # белый рояль слева
@@ -708,8 +709,48 @@ def music_stand(x, z, yaw):
     props.append(o)
 
 
-music_stand(sx - 2.75, sz + 0.75, 0.5)
-music_stand(sx - 3.0, sz + 2.05, -0.35)
+# синтезатор на стойке «крестом» рядом с роялем (фото 27.12.2026), без марки
+kx, kz, silver = sx - 2.35, sz + 0.8, mat("synth", 0xa9b4bd)
+props.append(box("STAGE", "synth", 1.24, 0.09, 0.36, kx, low + 0.86, kz, mat("synth_dark", 0x24272b), 0.01))
+props.append(box("STAGE", "synth_top", 1.2, 0.012, 0.2, kx, low + 0.909, kz + 0.07, silver, 0.003))
+props.append(box("STAGE", "synth_face", 1.22, 0.07, 0.006, kx, low + 0.862, kz + 0.182, silver, 0.002))
+props.append(box("STAGE", "synth_screen", 0.16, 0.004, 0.07, kx, low + 0.917, kz + 0.09, mat("synth_screen", 0x3f6d8c, emit=0.5)))
+props.append(box("STAGE", "synth_keys", 1.12, 0.012, 0.14, kx, low + 0.909, kz - 0.1, mat("keys", 0xdedad0)))
+for k in range(36):
+    if k % 7 not in (2, 6):
+        props.append(box("STAGE", "keys_black", 0.014, 0.014, 0.085, kx - 0.54 + k * 0.031, low + 0.92, kz - 0.072, black, 0.002))
+for k in range(7):
+    ball("synth_knob", P(kx - 0.5 + k * 0.055, low + 0.918, kz + 0.1), 0.011, black, 1, props)
+for x_ in (-0.36, 0.36):
+    for q in (-1, 1):
+        props.append(tube("STAGE", "synth_leg", [P(kx + x_, low + 0.03, kz - q * 0.21), P(kx + x_, low + 0.81, kz + q * 0.17)], 0.015, 6, black))
+    for z_ in (-0.21, 0.21):
+        props.append(tube("STAGE", "synth_foot", [P(kx + x_ - 0.12, low + 0.02, kz + z_), P(kx + x_ + 0.12, low + 0.02, kz + z_)], 0.015, 6, black))
+props.append(tube("STAGE", "synth_bar", [P(kx - 0.36, low + 0.42, kz), P(kx + 0.36, low + 0.42, kz)], 0.013, 6, black))
+# круглая деревянная подставка с микрофонами: они торчат вниз сквозь столешницу
+mx_, mz_ = sx - 3.0, sz + 2.02
+props.append(tube("STAGE", "mic_table", [P(mx_, low + 0.86, mz_), P(mx_, low + 0.885, mz_)], 0.19, 28, mat("mic_wood", 0x4a2c20)))
+props.append(tube("STAGE", "mic_pole", [P(mx_, low + 0.12, mz_), P(mx_, low + 0.86, mz_)], 0.013, 6, black))
+for k in range(3):
+    a = 2 * math.pi * k / 3 + 0.9
+    props.append(tube("STAGE", "mic_foot", [P(mx_, low + 0.26, mz_), P(mx_ + 0.2 * math.cos(a), low + 0.01, mz_ + 0.2 * math.sin(a))], 0.01, 5, black))
+WIRES = [mat(f"wire_{n_}", c) for n_, c in (("red", 0xb4303a), ("yellow", 0xc9a83a), ("green", 0x2f7a4a), ("white", 0xd8d6d0))]
+for k in range(5):
+    a = 2 * math.pi * k / 5 + 0.3
+    x_, z_ = mx_ + 0.12 * math.cos(a), mz_ + 0.12 * math.sin(a)
+    ball("mic_head", P(x_, low + 0.915, z_), 0.028, mat("mic_mesh", 0x8a8e91), 2, props)
+    props.append(tube("STAGE", "mic", [P(x_, low + 0.74, z_), P(x_, low + 0.9, z_)], lambda t: 0.012 + 0.01 * t, 8, black))
+    props.append(tube("STAGE", "mic_lead", [P(x_, low + 0.74, z_), P(x_ + 0.03 * math.cos(a), low + 0.4, z_ + 0.03 * math.sin(a)), P(x_ + 0.08 * math.cos(a), low + 0.012, z_ + 0.08 * math.sin(a))], 0.0045, 4, WIRES[k % 4]))
+for i in range(9):  # цветные провода по ковру между пультом, синтезатором и мониторами
+    ends = ((-2.9, 2.05), (-2.35, 1.1), (-2.45, 2.4))[i % 3]
+    cable((sx + ends[0] + 0.05 * (i % 4), sz + ends[1]), (sx + (-3.75, -1.35, -3.3, -1.0)[i % 4], sz + (2.3, 1.7, 1.15, 2.45)[(i * 3) % 4]), 0.16 + 0.05 * (i % 5) * (-1) ** i, low + 0.002 * (i % 3), WIRES[i % 4])
+for s_ in (-1, 1):  # розетки на передних колоннах со стороны сцены, провода уходят к мониторам
+    q_ = L["pillars"][0 if s_ < 0 else 1]
+    zf = q_["z"] - q_["d"] / 2
+    props.append(box("STAGE", "socket", 0.16, 0.085, 0.012, q_["x"], low + 0.28, zf - 0.006, white, 0.004))
+    for k in (-1, 1):
+        props.append(tube("STAGE", "plug", [P(q_["x"] + k * 0.037, low + 0.28, zf - 0.012), P(q_["x"] + k * 0.037, low + 0.28, zf - 0.05)], 0.019, 10, black))
+        props.append(tube("STAGE", "cable", [P(q_["x"] + k * 0.037, low + 0.28, zf - 0.05), P(q_["x"] + k * 0.06, low + 0.12, zf - 0.08), P(q_["x"] + k * 0.1, low + 0.008, zf - 0.13), P(q_["x"] - s_ * 0.3, low + 0.008, zf - 0.2 - 0.08 * k)], 0.006, 4, black))
 # напольная колонка справа
 spx, spz = sx + 2.9, sz + 1.25
 props.append(box("STAGE", "floor_speaker", 0.36, 0.62, 0.34, spx, low + 0.31, spz, black, 0.025, -0.25))
@@ -736,7 +777,7 @@ def par(x, y, z, aim=0.35):
     d = (b - a).normalized()
     top.append(tube("LIGHTING", "par", [a, a + d * 0.04, a + d * 0.24], lambda t: 0.055 + 0.055 * min(1, t * 2), 18, black))
     top.append(tube("LIGHTING", "par_ring", [b - d * 0.1, b - d * 0.02], 0.122, 18, mat("speaker", 0x2b2d30)))
-    top.append(tube("LIGHTING", "par_lens", [b - d * 0.025, b - d * 0.015], 0.102, 18, mat("lens", 0x9a8f78)))
+    top.append(tube("LIGHTING", "par_lens", [b - d * 0.025, b - d * 0.015], 0.102, 18, mat("lens", 0xdde5ff, emit=5)))
     mid = a.lerp(b, 0.5)
     for s_ in (-1, 1):
         top.append(tube("LIGHTING", "yoke", [mid + Vector((s_ * 0.13, 0, 0)), P(x + s_ * 0.13, y + 0.02, z), P(x, y + 0.03, z)], 0.01, 5, black))
@@ -819,7 +860,22 @@ for i in range(3):
     for k in range(34):
         u, v = rng.uniform(0.08, 0.92), rng.uniform(0.05, 0.8)
         glow_points.append(canopy(u, v) + Vector((0, 0, 0.05)))
-CANOPY_POINTS = 102
+# такая же ткань между балками до передней фермы (фото 27.12.2026): посередине её держит чёрная труба
+bar_z, hang = -2.62, (L["pillars"][1]["x"] - L["pillars"][0]["x"]) / 2 - beam_w / 2 - 0.02
+for i, (za, zb, ya, yb) in enumerate(((z0 + 0.12, bar_z, H - 0.2, H - 0.17), (bar_z, sz + sd / 2 + 2.6, H - 0.17, H - 0.3))):
+    def drape(u, v, za=za, zb=zb, ya=ya, yb=yb, i=i):
+        fold = 0.036 * math.sin(u * 61 + 2.1 * math.sin(u * 13 + i)) + 0.018 * math.sin(u * 143 + i)
+        belly = math.sin(math.pi * v) ** 0.8
+        return P(-hang + 2 * hang * u, ya + (yb - ya) * v - (0.05 + 0.24 * math.sin(math.pi * u)) * belly + fold * (0.35 + 0.65 * belly), za + (zb - za) * v)
+
+    top.append(grid("DECOR", "drape", 150, 22, drape, tulle))
+    for k in range(48 if i == 0 else 30):
+        glow_points.append(drape(rng.uniform(0.05, 0.95), rng.uniform(0.05, 0.95 if i == 0 else 0.6)) - Vector((0, 0, 0.02)))
+top.append(tube("LIGHTING", "drape_bar", [P(-hang - 0.05, H - 0.15, bar_z), P(hang + 0.05, H - 0.15, bar_z)], 0.024, 8, black))
+for s_ in (-1, 1):
+    top.append(box("LIGHTING", "drape_clamp", 0.09, 0.07, 0.07, s_ * (hang - 0.02), H - 0.15, bar_z, black, 0.01))
+    top.append(tube("LIGHTING", "drape_wire", [P(s_ * hang, H - 0.12, bar_z), P(s_ * (hang + 0.01), H - 0.1, z0)], 0.004, 4, steel))
+CANOPY_POINTS = 180
 glow_canopy, glow_points = glow_points[-CANOPY_POINTS:], glow_points[:-CANOPY_POINTS]
 
 arm = sh + 2.02
@@ -967,21 +1023,19 @@ wreath = lambda *a, **k: garland(wall_sprigs, wall_lights, rng, *a, **k)
 
 
 
-for p in L["pillars"]:  # спираль вокруг колонны
-    hw = p["w"] / 2 + 0.02
-    turn = [P(p["x"] + hw * cx_, 1.42 + (k + j / 4) * 0.4, p["z"] + hw * cz_) for k in range(4) for j, (cx_, cz_) in enumerate(((-1, 1), (1, 1), (1, -1), (-1, -1)))]
-    wreath(turn, lambda t: P(math.cos(math.radians(135 - 1350 * t)), 0.1, math.sin(math.radians(135 - 1350 * t))).normalized(), 95, 0.035, 0.2)
-
 for side_, zc in [(-1, z_) for z_ in YARD_Z] + [(1, z_) for z_ in L["windowsRight"]]:  # гирлянда по арке каждого окна и подоконник
-    ring = [(zc - 0.93, 1.45)] + [(zc - 0.93 * math.cos(math.pi * k / 12), 2.0 + 0.93 * math.sin(math.pi * k / 12)) for k in range(13)] + [(zc + 0.93, 1.45)]
-    wreath([P(side_ * (w2 - 0.03), y, z) for z, y in ring], lambda t: P(-side_, 0, 0), 75, 0.035, 0.2)
+    # по арке — только нить огоньков, лапник с шишками лежит на подоконнике (фото 27.12.2026)
+    arch_ = [P(side_ * (w2 + 0.13), 2.0 + 0.79 * math.sin(math.pi * k / 40), zc - 0.79 * math.cos(math.pi * k / 40)) for k in range(41)]
+    arch_ = [P(side_ * (w2 + 0.13), 1.0 + k * 0.1, zc - 0.79) for k in range(10)] + arch_ + [P(side_ * (w2 + 0.13), 1.9 - k * 0.1, zc + 0.79) for k in range(10)]
+    wall_lights += arch_
+    wreath([P(side_ * (w2 + 0.02), 0.95, zc - 0.78), P(side_ * (w2 + 0.02), 0.95, zc + 0.78)], lambda t: P(-side_ * 0.4, 1, 0).normalized(), 120, 0.05, 0.21)
     room.append(box("WALLS", "sill_in", 0.17, 0.035, 1.84, side_ * (w2 - 0.035), 0.885, zc, white, 0.008))
 
 # ---------- столы ----------
 runner_m = mat("runner", 0xd9cdb4)
 cloth_m, candle_m = mat("cloth", CONFIG["cloth"]), mat("candle", 0xfbf5e4)
 TW, TD, TH = L["table"]["w"], L["table"]["d"], L["table"]["h"]
-tables, flames = [], []
+tables, flames, table_glow, table_fir = [], [], [], []
 
 
 def outline(n, grow, corner=0.07):
@@ -1004,7 +1058,7 @@ def outline(n, grow, corner=0.07):
     return res
 
 
-def cone(p, r_, h_, turn):
+def cone(p, r_, h_, turn, into=None):
     """Еловая шишка лежит на боку: чешуйки по спирали."""
     axis, up = Vector((math.cos(turn), math.sin(turn), 0.12)).normalized(), Vector((0, 0, 1))
     u = axis.cross(up).normalized()
@@ -1019,9 +1073,12 @@ def cone(p, r_, h_, turn):
         i0 = len(vs)
         vs += [c + d * rr * 0.35 - side * rr * 0.3, c + d * rr * 0.35 + side * rr * 0.3, c + d * rr * 1.05 + side * rr * 0.26 + axis * h_ * 0.11, c + d * rr * 1.12 + axis * h_ * 0.15, c + d * rr * 1.05 - side * rr * 0.26 + axis * h_ * 0.11]
         fs.append((i0, i0 + 1, i0 + 2, i0 + 3, i0 + 4))
-    decor.append(add("TABLES", "pine_cone", vs, fs, mat("pine_cone", 0x7a5236)))
+    (decor if into is None else into).append(add("TABLES", "pine_cone", vs, fs, mat("pine_cone", 0x7a5236)))
 
 
+for side_, zc in [(-1, z_) for z_ in YARD_Z] + [(1, z_) for z_ in L["windowsRight"]]:  # шишки в лапнике
+    for k in range(5):
+        cone(P(side_ * (w2 + 0.01), 0.97, zc - 0.62 + k * 0.31 + rng.uniform(-0.05, 0.05)), 0.03, 0.07, rng.uniform(0, 6.28))
 for zc in YARD_Z:  # свечи на подоконниках
     for dz_, ch in ((-0.6, 0.17), (-0.47, 0.1), (0.55, 0.13)):
         c = P(-w2 - 0.05, 0.903, zc + dz_)
@@ -1030,6 +1087,7 @@ for zc in YARD_Z:  # свечи на подоконниках
         flames.append(c + Vector((0, 0, ch + 0.03)))
         glow_points.append(flames[-1])
 
+WINDOW_FLAMES = len(flames)
 for t in L["tables"]:
     M = Matrix.Translation(P(t["x"], 0, t["z"])) @ Matrix.Rotation(t["yaw"], 4, "Z")
     n, drop = 160, 0.42
@@ -1055,7 +1113,7 @@ for t in L["tables"]:
         tables.append(tube("TABLES", "wick", [c + Vector((0, 0, ch)), c + Vector((0.002, 0, ch + 0.016))], 0.0022, 4, black))
         fl = c + Vector((0, 0, ch + 0.03))
         flames.append(fl)
-        glow_points.append(fl)
+        table_glow.append(fl)
     # еловая гирлянда с огоньками вдоль стола — в духе второго фото организатора
     sp = Sprigs()
     axis_, across = (M.to_3x3() @ Vector((1, 0, 0))), (M.to_3x3() @ Vector((0, 1, 0)))
@@ -1069,15 +1127,16 @@ for t in L["tables"]:
         ln = rng.uniform(0.11, 0.19) * (1 if abs(along) < 0.42 else 0.8)
         sp.add(o - d * ln * 0.25, d, side, ln, ln * 0.6, ln * 0.18, 2)
         if i % 4 == 0:
-            glow_points.append(o + d * ln * 0.5 + Vector((0, 0, 0.02)))
-    sp.build("TABLES", "garland")
+            table_glow.append(o + d * ln * 0.5 + Vector((0, 0, 0.02)))
+    table_fir.append(sp.build("TABLES", "garland"))
+    foliage.remove(table_fir[-1])
     for i in range(9):  # шарики и ягоды в хвое
         along = -0.46 + 0.92 * (i + 0.5) / 9
         big = i % 3 == 1
-        ball("bauble", M @ Vector((along, (-1) ** i * rng.uniform(0.035, 0.07), TH + (0.05 if big else 0.042))), 0.021 if big else 0.0095, (gold if i % 2 else mat("bauble_ivory", 0xf2e7cf)) if big else mat("bauble_red", 0x9c3234), 2 if big else 1)
+        ball("bauble", M @ Vector((along, (-1) ** i * rng.uniform(0.035, 0.07), TH + (0.05 if big else 0.042))), 0.021 if big else 0.0095, (gold if i % 2 else mat("bauble_ivory", 0xf2e7cf)) if big else mat("bauble_red", 0x9c3234), 2 if big else 1, tables)
 
     for i in range(4):
-        cone(M @ Vector((-0.42 + 0.28 * i, (-1) ** i * 0.075, TH + 0.045)), 0.022, 0.05, rng.uniform(0, 6.28))
+        cone(M @ Vector((-0.42 + 0.28 * i, (-1) ** i * 0.075, TH + 0.045)), 0.022, 0.05, rng.uniform(0, 6.28), tables)
 
 # ---------- стул (образец + расстановка для теней) ----------
 # в приложении мягкая часть красится по статусу места, каркас остаётся тёмным
@@ -1230,6 +1289,20 @@ for s in L["seats"]:
     c.empty_display_type, c.empty_display_size = "CUBE", 0.3
     c.matrix_world = Matrix.Translation(P(s["x"], 0.6, s["z"])) @ Matrix.Rotation(s["yaw"], 4, "Z")
     COL["COLLIDERS"].objects.link(c)
+row_chairs = []
+for q in L["rows"]:  # те же стулья рядами: так они стоят на прогулке
+    o = bpy.data.objects.new("row_chair", chair.data)
+    o.matrix_world = Matrix.Translation(P(q["x"], 0, q["z"]))
+    COL["SEATS"].objects.link(o)
+    row_chairs.append(o)
+for x_, count_ in ((0.35, 5), (-0.35, 3)):  # лишние стулья стопками у задней стены
+    for k in range(count_):
+        o = chair.copy()
+        o.data = chair.data.copy()
+        o.matrix_world = Matrix.Translation(P(x_, 0.002 + k * 0.115, d2 - 0.42 - k * 0.012)) @ Matrix.Rotation(0.03 * (k % 2), 4, "Z")
+        COL["STAGE"].objects.link(o)
+        o.data.color_attributes.remove(o.data.color_attributes["bake"])
+        props.append(o)
 chair.hide_render = True
 
 # ---------- свет ----------
@@ -1247,7 +1320,15 @@ for i in range(3):
 light("AREA", "ceiling_fill", P(0, 1.7, 0), 235, 0xf1f5ff, P(0, H, 0), size=13)
 for x, z in room_lights:  # тёплый свет внутри комнаты
     light("AREA", "room_light", P(x, H - 0.05, z), 40, 0xffd9a8, P(x, 0, z), size=0.7)
-for i, f in enumerate(flames):
+def lights_now():
+    return {o for o in bpy.data.objects if o.type == "LIGHT"}
+
+
+steady = lights_now()
+for i, f in enumerate(flames[WINDOW_FLAMES:]):
+    light("POINT", f"table_candle_{i}", f + Vector((0, 0, 0.05)), 1.1, 0xffb35c, shadow_soft_size=0.1)
+banquet_lights = list(lights_now() - steady)
+for i, f in enumerate(flames[:WINDOW_FLAMES]):
     light("POINT", f"candle_{i}", f + Vector((0, 0, 0.05)), 1.1, 0xffb35c, shadow_soft_size=0.1)
 for tx, tz, k in CONFIG["trees"]:
     light("POINT", "tree_glow", P(cx + tx, sh + 0.5 * k, back + tz + 0.42 * k), 7, 0xffc478, shadow_soft_size=0.35)
@@ -1264,8 +1345,23 @@ def light_cloud(name, points):
     return o
 
 
-lights_obj, canopy_lights = light_cloud("LIGHTS", glow_points), light_cloud("LIGHTS_TOP", glow_canopy + wall_lights)
+light("POINT", "par_glow", P(cx, H - 0.75, front + 2.2), 26, 0xcdd8ff, shadow_soft_size=0.3)
+lights_obj, table_lights, canopy_lights = light_cloud("LIGHTS", glow_points), light_cloud("LIGHTS_TABLES", table_glow), light_cloud("LIGHTS_TOP", glow_canopy + wall_lights)
 
+
+TBL_NOW = []
+FOLT = join(table_fir, "FOLIAGE_TABLES")
+
+
+def arrange(rows):
+    """Столы, как их бронируют, или ряды стульев, как на прогулке"""
+    for o in [*(TBL_NOW or tables), FOLT, *laid, *seats, *banquet_lights]:
+        o.hide_render = rows
+    for o in row_chairs:
+        o.hide_render = not rows
+
+
+arrange(True)
 
 # ---------- запекание ----------
 room_props += R.SMALL + R.WOODS
@@ -1321,7 +1417,13 @@ ROOM, STG, INNER, TBL, DEC, TOP = join(room, "ROOM"), join(stage, "STAGE"), join
 WALLFOL = wall_sprigs.build("LIGHTING", "FOLIAGE_TOP")
 foliage.remove(WALLFOL)
 FOL, ACR = join(foliage, "FOLIAGE"), join(acrylic, "GLASS_LECTERN")
+TBL_NOW.append(TBL)
 FLOOR = join([floor], "FLOOR")
+FLOOR_ROWS = FLOOR.copy()  # тот же пол, но с тенями от рядов
+FLOOR_ROWS.data = FLOOR.data.copy()
+FLOOR_ROWS.name = FLOOR_ROWS.data.name = "FLOOR_ROWS"
+COL["FLOOR"].objects.link(FLOOR_ROWS)
+FLOOR_ROWS.hide_render = True
 log(f"геометрия: комната {len(ROOM.data.polygons)}, столы {len(TBL.data.polygons)}, декор {len(DEC.data.polygons)}, потолок {len(TOP.data.polygons)}, стул {len(chair.data.polygons)}")
 
 
@@ -1329,14 +1431,21 @@ unwrap(ROOM, 0.002)
 unwrap(TBL, 0.002)
 unwrap(INNER, 0.003)
 unwrap(STG, 0.003)
-bake_texture(FLOOR, BIG, True, 0.6)
+# зал со столами: пол и сами столы; всё остальное видно в основном на прогулке и запекается с рядами
+arrange(False)
+bake_texture(FLOOR, BIG * 3 // 4, True, 0.6)
+bake_texture(TBL, BIG)
+FOLT.data.color_attributes.active_color = FOLT.data.color_attributes.new("bake", "FLOAT_COLOR", "POINT")
+bake_vertices(FOLT, True, 0)
+arrange(True)
+FLOOR.hide_render, FLOOR_ROWS.hide_render = True, False
+bake_texture(FLOOR_ROWS, BIG, True, 0.6)
 bake_texture(STG, BIG, rays=0.75)
 bake_texture(ROOM, BIG * 3 // 4)
 bake_texture(INNER, BIG * 3 // 4)
 for o in (TRIM, TRIM_IN):
     unwrap(o, 0.003)
     bake_texture(o, BIG // 2)
-bake_texture(TBL, BIG)
 unwrap(TOP, 0.002)
 bake_texture(TOP, BIG * 3 // 4, rays=0.75)
 for o in (BOOTH_FLOOR, NURSERY_FLOOR):
@@ -1352,6 +1461,9 @@ ART = R.art_mesh("ART_HALL")
 LEAVES = R.split_loose()
 
 # ---------- картинки ----------
+if not NO_PICTURES:
+    arrange(False)  # на картинках накрытые столы
+    FLOOR.hide_render, FLOOR_ROWS.hide_render = False, True
 
 
 def camera(name, p, target, lens):
@@ -1711,4 +1823,4 @@ use_baked()
 FLOOR["layout"], FLOOR["plan"] = L["hash"], PLAN["hash"]
 
 
-export("venue.glb", (FLOOR, ROOM, TRIM, TRIM_IN, *SHUTS, *LEAVES, ART, BOOTH_FLOOR, NURSERY_FLOOR, STG, INNER, TBL, DEC, *SPECIAL, FOL, WALLFOL, TOP, ACR, chair, setting, setting_far, goblet, lights_obj, canopy_lights))
+export("venue.glb", (FLOOR, FLOOR_ROWS, ROOM, TRIM, TRIM_IN, *SHUTS, *LEAVES, ART, BOOTH_FLOOR, NURSERY_FLOOR, STG, INNER, TBL, FOLT, DEC, *SPECIAL, FOL, WALLFOL, TOP, ACR, chair, setting, setting_far, goblet, lights_obj, table_lights, canopy_lights))

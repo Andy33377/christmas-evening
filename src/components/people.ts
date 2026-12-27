@@ -31,7 +31,11 @@ const file = async (name: string) => {
   return gltf;
 };
 /** фигура для прогулки: у первых двух она в одном файле с сидящими гостями, у остальных — в своём */
-const walkFile = (name: ReturnType<typeof heroModel> | "k" | "j" | "m") => file(name === "a" || name === "b" ? `person_${name}` : `walk_${name}`);
+/** Фигуры жителей церкви: у каждого свой файл walk_<имя>.glb */
+const OWN = ["k", "j", "m", "s"] as const;
+type Own = (typeof OWN)[number];
+const isOwn = (v: string): v is Own => (OWN as readonly string[]).includes(v);
+const walkFile = (name: ReturnType<typeof heroModel> | Own) => file(name === "a" || name === "b" ? `person_${name}` : `walk_${name}`);
 
 /**
  * Жёлтый свитер: на свитере парня «a» красная основа становится жёлтой, узор и остальная одежда не меняются.
@@ -395,8 +399,8 @@ function animate(bone: Record<string, THREE.Object3D>, body: THREE.Mesh[], root:
   return { pose, wear: (mask) => gear.wear(mask), gear };
 }
 
-export async function loadAvatar(hero: Hero | "k" | "j" | "m"): Promise<Avatar> {
-  const name = hero === "k" || hero === "j" || hero === "m" ? hero : heroModel(hero);
+export async function loadAvatar(hero: Hero | Own): Promise<Avatar> {
+  const name = isOwn(hero) ? hero : heroModel(hero);
   const { scene } = await walkFile(name);
   const root = new THREE.Group();
   seatedOut(scene);
@@ -437,7 +441,7 @@ export type FigureKit = { sample: THREE.Object3D; make(): Figure; dispose(): voi
 
 export const loadFigures = (hero: Hero) => loadKit(heroModel(hero), hero === GOLD);
 /** k — дядя Коля, j — брат Анатолий (janitor.ts), m — Эдик (errand-scene.ts), остальные — персонажи прогулки */
-export async function loadKit(name: ReturnType<typeof heroModel> | "k" | "j" | "m", gold = false): Promise<FigureKit> {
+export async function loadKit(name: ReturnType<typeof heroModel> | Own, gold = false): Promise<FigureKit> {
   const { scene } = await walkFile(name);
   seatedOut(scene);
   const made = new Map<THREE.Material, THREE.Material>();

@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { ANATOLY, anatolyStart, createKolya, createPuppet, KOLYA, kolyaStart, lineNumber, type Mind } from "@/lib/kolya";
-import { NPCS } from "@/lib/game/npc";
+import { ALEXANDER, alexanderStart, ANATOLY, anatolyStart, createKolya, createPuppet, KOLYA, kolyaStart, lineNumber, type Mind, type Who } from "@/lib/kolya";
+import { LOCALS, NPCS, type LocalId } from "@/lib/game/npc";
 import type { Pose } from "@/lib/online/protocol";
 import { floorAt, putChair, type Loose } from "@/lib/walk";
 import { createHeading, under } from "./gait";
@@ -14,7 +14,7 @@ import { caption, discard, shakePoints } from "./others";
 import { loadKit, type Figure } from "./people";
 import { roomTinted } from "./room-light";
 
-/** Дядя Коля с метлой и брат Анатолий в кожанке: фигура, имя и слова над головой. Куда идти и что делать, решает lib/kolya.ts */
+/** Дядя Коля в жилетке с метлой, брат Анатолий в кожанке, брат Александр в суконной рубашке: фигура, имя и слова над головой. Куда идти и что делать, решает lib/kolya.ts */
 export type Janitor = {
   /** dt — с; you — человек, который гуляет. true — он на виду и движется, нужен следующий кадр */
   step(dt: number, now: number, you: { x: number; z: number; feet: number; yaw: number } | null, camera: THREE.PerspectiveCamera, /** остальные, кто гуляет */ rest?: { x: number; z: number; feet: number; yaw: number }[]): boolean;
@@ -71,10 +71,10 @@ const REST = [new THREE.Vector3(0.3, 0.72, 0.5), new THREE.Vector3(0.24, 0.86, -
 const BACK = [new THREE.Vector3(-0.24, 0.42, 0.2), new THREE.Vector3(0.26, 1.62, 0.21)]; // за спиной, пока руки заняты стулом
 const UP = new THREE.Vector3(0, 1, 0);
 
-const WHO = { k: { name: NPCS.k.name, who: KOLYA, start: kolyaStart }, j: { name: NPCS.j.name, who: ANATOLY, start: anatolyStart } };
+const WHO: Record<LocalId, { name: string; who: Who; start: () => { x: number; z: number; feet: number } }> = { k: { name: NPCS.k.name, who: KOLYA, start: kolyaStart }, j: { name: NPCS.j.name, who: ANATOLY, start: anatolyStart }, s: { name: NPCS.s.name, who: ALEXANDER, start: alexanderStart } };
 const LEFT = [new THREE.Vector3(-0.36, 0.01, -0.16), new THREE.Vector3(-0.31, 1.33, -0.12)]; // опёрся на метлу левой, правую подал
 
-export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D) => Promise<unknown>, id: keyof typeof WHO): Promise<Janitor> {
+export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D) => Promise<unknown>, id: LocalId): Promise<Janitor> {
   const self = WHO[id];
   const kit = await loadKit(id);
   const tool = broom();
@@ -90,7 +90,7 @@ export async function createJanitor(hall: HallScene, prepare: (o: THREE.Object3D
   group.visible = false;
   hall.scene.add(group);
 
-  const npc = id === "k" ? 0 : 1;
+  const npc = LOCALS.indexOf(id);
   /** думает сам или повторяет за тем, кого ведёт другой телефон */
   let own: ReturnType<typeof createKolya> | null = null;
   let puppet: ReturnType<typeof createPuppet> | null = null;

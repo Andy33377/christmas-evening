@@ -1,7 +1,7 @@
-import { HALL, PILLARS, SEATS, SIZES, STAGE, TABLES } from "./hall-layout";
+import { HALL, PILLARS, ROW_SEATS, SEATS, STAGE } from "./hall-layout";
 import { LINKS, PARTS, PLACES, PLANS, type Box, type Link, type Part, type Room } from "./rooms";
 import { solidAt } from "./solid";
-import { chairYaw, CORRIDOR, REGISTER, SWITCHES, TITHE, toWorld, VENUE } from "./venue";
+import { CORRIDOR, REGISTER, SWITCHES, TITHE, toWorld, VENUE } from "./venue";
 
 /**
  * Прогулка по церкви от первого лица: где можно пройти, на какой высоте пол, где двери, выключатели и стулья.
@@ -75,12 +75,15 @@ const within = (p: Spot, gap: number, feet: number) => zonesAt(p).some((q) => he
 
 // --- препятствия, которые не двигаются ---
 const BLOCKS: Block[] = [
-  ...TABLES.map((t) => ({ t, p: toWorld(t.x, t.y) })).map(({ t, p }) => block(p.x, p.z, SIZES.table.w / 100, SIZES.table.h / 100, t.rotation)),
   ...PILLARS.map((p) => toWorld(p.x + p.size / 2, p.y + p.size / 2)).map((p) => block(p.x, p.z, 0.44, 0.44, 0, 0, "hall", true)),
   block(TITHE.x, TITHE.z, TITHE.w, TITHE.d),
   // на сцене: верхняя ступень со снегом и ёлками, рояль с банкеткой, стол с книгами, кафедра, мониторы (как в build_venue.py)
   block(stage.x, back + upperD / 2 + 0.15, upperW + 0.5, upperD + 0.3, 0, 0, "hall", true),
   block(stage.x - 3.85, stage.z + 0.65, 1.5, 2.3, 0, 0, "hall", true),
+  block(stage.x - 2.35, stage.z + 0.8, 1.26, 0.5), // синтезатор
+  block(stage.x - 3, stage.z + 2.02, 0.42, 0.42), // подставка с микрофонами
+  block(0.35, D - 0.4, 0.5, 0.62), // стопки стульев у задней стены
+  block(-0.35, D - 0.4, 0.5, 0.62),
   block(stage.x + 2.9, stage.z + 1.25, 0.42, 0.42),
   block(stage.x + 4.35, stage.z + 0.3, 1.1, 1.3),
   block(stage.x, front - 0.42, 0.66, 0.42),
@@ -209,9 +212,9 @@ export function toCar(at: Spot, car: Car): number {
 // --- стулья, которые можно двигать ---
 /** pull — на сколько стул отодвигается, чтобы сесть */
 export type Loose = Spot & { id: string; part: Part; kind: string; y: number; yaw: number; w: number; d: number; pull: number; home: Spot & { yaw: number; y: number } };
-const PULL = 0.48;
 export const LOOSE: Loose[] = [
-  ...SEATS.map((s) => ({ s, p: toWorld(s.x, s.y), yaw: chairYaw(s) })).map(({ s, p, yaw }) => ({ id: s.id, part: "hall" as Part, kind: "hall", ...p, y: 0, yaw, w: s.width / 100, d: s.height / 100, pull: PULL, home: { ...p, yaw, y: 0 } })),
+  // в зале стулья рядами, столов на прогулке нет: сиденьем к сцене, отодвигать их не нужно
+  ...SEATS.map((s, i) => ({ id: s.id, p: toWorld(ROW_SEATS[i].x, ROW_SEATS[i].y) })).map(({ id, p }) => ({ id, part: "hall" as Part, kind: "hall", ...p, y: 0, yaw: 0, w: 0.42, d: 0.46, pull: 0, home: { ...p, yaw: 0, y: 0 } })),
   // в планах yaw 0 — сиденьем к +z, у людей и стульев зала — к −z
   ...PARTS.flatMap((part) => PLANS[part].chairs.map((c, i) => ({ id: `${part}:${i}`, part, kind: c.kind, x: c.x, z: c.z, y: c.y, yaw: c.yaw + Math.PI, w: c.w, d: c.d, pull: 0, home: { x: c.x, z: c.z, yaw: c.yaw + Math.PI, y: c.y } }))),
 ];
@@ -738,4 +741,4 @@ export function eyeRoom(eye: Point): Point | null {
 }
 
 /** Откуда начинается прогулка: проход между столами, лицом к сцене; за спиной хватает места для камеры */
-export const WALK_START = { x: 1.6, z: 1.8, feet: 0 };
+export const WALK_START = { x: 0, z: 5.3, feet: 0 };

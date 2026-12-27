@@ -5,9 +5,9 @@ import { solid } from "./gear";
 import { loadAvatar, loadFigures, loadKit, type Avatar, type FigureKit } from "./people";
 import { roomTinted } from "./room-light";
 
-/** Как выглядят персонажи: у дяди Коли, брата Анатолия и Эдика свои фигуры, люди с улицы — обычные фигуры в шапках */
+/** Как выглядят персонажи: у дяди Коли, братьев Анатолия и Александра, Эдика свои фигуры, люди с улицы — обычные фигуры в шапках */
 type Hat = { hat: number; brim: number; beard?: number };
-const OWN = { k: "k", j: "j", edik: "m" } as const;
+const OWN = { k: "k", j: "j", s: "s", edik: "m" } as const;
 const STREET: Record<Exclude<Npc, keyof typeof OWN>, Hat & { hero: Hero }> = {
   passer: { hero: "e", hat: 0x2f4a63, brim: 0x24394d },
   ded: { hero: "c", hat: 0x4a3a2c, brim: 0x6b5642, beard: 0xc9c6bf },

@@ -14,6 +14,7 @@ async function solid(): Promise<{ head: Omit<Grid, "hash">; cells: string }> {
   const venue = await loadVenue();
   if (!venue) throw new Error("venue");
   hall.useModel(venue);
+  hall.arrange(true); // на прогулке столов нет
   const roots: [Part, THREE.Object3D][] = [["hall", hall.scene.children[0]]];
   const doors = new Set<THREE.Object3D>(hall.leaves().map((h) => h.mesh));
   const corridor = await loadCorridor(venue.tiles);
