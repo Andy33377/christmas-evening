@@ -1215,6 +1215,7 @@ def fur(atlas, v, tv, p):
     colour = np.array(p["color"], float)
     pic = np.zeros((h, w, 4), np.float32)
     pic[..., :3] = colour
+    pic[..., 3] = 30  # не ноль: телефон уменьшает лист через холст, и там цвет совсем прозрачных точек становится чёрным
     pic[split:, :, :3] = (152, 146, 139) if p["fur"] == "crop" else colour * 1.35  # край волоска светлый, иначе борода в чёрную точку
     for y0, y1, grey, thick, many in ((0, split, 0.3 if p["fur"] == "crop" else 0.24, 1.0, 15), (split, h, 0.8 if p["fur"] == "crop" else 0.45, 1.1, 10)):
         tall_, wide = y1 - y0 - 8, w / cols
