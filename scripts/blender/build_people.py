@@ -748,7 +748,7 @@ def layered(atlas, part, tv, flat, index, v, p):
         elbow, wrist = np.exp(-(((along - long * 0.5) / 0.62) ** 2)), np.exp(-(((along - long + 0.62) / 0.5) ** 2))
         wave = along * 6.2 + 1.1 * np.sin(ang + side * 2) + 0.55 * np.sin(ang * 2 + along * 2.1)
         part_ = lambda q: 0.35 + 0.65 * smooth_(0.5 + 0.8 * np.sin(q))  # складка огибает руку не целиком
-        h = 0.08 * elbow * ridge(wave) * part_(ang + along * 2.7 + side) + 0.06 * wrist * ridge(along * 7.1 + 1.4 * np.sin(ang + 1 + side)) * part_(ang * 1.0 - along * 3.1 + 2)
+        h = 0.055 * elbow * ridge(wave) * part_(ang + along * 2.7 + side) + 0.042 * wrist * ridge(along * 7.1 + 1.4 * np.sin(ang + 1 + side)) * part_(ang * 1.0 - along * 3.1 + 2)
         h += 0.045 * np.exp(-(((along - 0.5) / 0.7) ** 2)) * ridge(ang * 1.6 + along * 2.4 + side, 3)
         return along, ang, long, h * soft
 
@@ -788,7 +788,7 @@ def layered(atlas, part, tv, flat, index, v, p):
         low = np.clip((edge - Y) / 0.012, 0, 1)
         base_ = np.array(vest, float)
         h = body_folds(c, 1.7)
-        h += 0.022 * ridge(Y * 9 + 1.3 * np.sin(X * 3) + 0.7 * np.sin(X * 7.3), 3) * np.exp(-(((Y - hem - 1.1) / 1.1) ** 2))  # тонкая ткань мнётся мелко
+        h += 0.016 * ridge(Y * 9 + 1.3 * np.sin(X * 3) + 0.7 * np.sin(X * 7.3), 3) * np.exp(-(((Y - hem - 1.1) / 1.1) ** 2))  # тонкая ткань мнётся мелко
         rgb = base_ * shade_of(h, 3.8) * (0.97 + 0.08 * crease_at(c))[:, None]
         rgb = felt(rgb, c, 0.07, 3)
         thread = 0.003 * np.sin(X * 210) * np.sin(Y * 210)
@@ -994,11 +994,11 @@ def around_neck(v, cloth, p, atlas):
         strips.append(([leaf(t, 0) for t in (0, 0.2, 0.4, 0.6, 0.8, 0.95, 1)], 0.4, p["lining"], "twill"))
         strips.append(([leaf(t, 1) for t in (1, 0.97, 0.8, 0.6, 0.4, 0.2)] + [lambda a: (0.0, 0.5, 0.02)], 0.4, vest, "twill"))
     else:
-        roll = [(-0.42, 0.16), (-0.1, 0.07), (0.2, 0.06), (0.62, 0.07), (0.72, 0.085), (0.765, 0.115), (0.755, 0.15), (0.69, 0.175), (0.55, 0.18), (0.4, 0.178), (0.33, 0.16), (0.32, 0.12)]
+        roll = [(-0.42, 0.02), (-0.12, 0.045), (0.2, 0.055), (0.62, 0.07), (0.72, 0.085), (0.765, 0.115), (0.755, 0.15), (0.69, 0.175), (0.55, 0.18), (0.4, 0.178), (0.33, 0.16), (0.32, 0.12)]
         sag = lambda a: 0.018 * math.sin(a * 3 + 0.6) + 0.012 * math.sin(a * 7)
         strips.append(([lambda a, q=q: (q[0] + sag(a), q[1], -0.09 if q[0] == -0.42 else None, 0.42) for q in roll], 0, tuple(min(255, c * 1.06) for c in p["shirt"]), "rib"))
         point = lambda a: math.exp(-(((a - 0.6) / 0.4) ** 2))  # спереди воротник сходится в острые концы
-        strips.append(([lambda a: (0.05, 0.24, 0.0), lambda a: (0.34, 0.24, None), lambda a: (0.47 - 0.12 * point(a), 0.28, None), lambda a: (0.5 - 0.12 * point(a), 0.34, None), lambda a: (0.44 - 0.12 * point(a), 0.42, None),
+        strips.append(([lambda a: (0.47 - 0.12 * point(a), 0.28, None), lambda a: (0.5 - 0.12 * point(a), 0.34, None), lambda a: (0.44 - 0.12 * point(a), 0.42, None),
                         lambda a: (0.24, 0.54 + 0.08 * point(a), 0.12), lambda a: (0.02, 0.68 + 0.18 * point(a), 0.11), lambda a: (-0.2, 0.82 + 0.32 * point(a), 0.1), lambda a: (-0.34, 0.92 + 0.46 * point(a), 0.09), lambda a: (-0.4, 0.95 + 0.5 * point(a), 0.05), lambda a: (-0.4, 0.94 + 0.49 * point(a), 0.01)], 0.6, p["overshirt"], "felt"))
     out = []
     img = np.asarray(atlas).copy()
@@ -1014,7 +1014,7 @@ def around_neck(v, cloth, p, atlas):
         if not gap:
             pos[:, 0] = pos[:, -1] = (pos[:, 1] + pos[:, -2]) / 2
         if kind == "felt":  # после сглаживания лист снова кладётся на ткань
-            for q in pos[5:].reshape(-1, 3):
+            for q in pos[3:].reshape(-1, 3):
                 hit = over.ray_cast(Vector((q[0], base[1] + 3, q[2])), Vector((0, -1, 0)), 6)[0]
                 if hit:
                     q[1] = max(q[1], hit[1] + 0.055)
@@ -1028,7 +1028,7 @@ def around_neck(v, cloth, p, atlas):
         quads = [(r * (n + 1) + k, r * (n + 1) + k + 1, (r + 1) * (n + 1) + k + 1, (r + 1) * (n + 1) + k) for r in range(len(rows) - 1) for k in range(n)]
         tv = np.array([t for q in quads for t in ((q[0], q[1], q[2]), (q[0], q[2], q[3]))])
         # лицевая сторона — наружу, у подкладки — к шее: от этого зависят и свет, и мягкие тени
-        show = dict(rib=5, jersey=7, felt=6).get(kind, 3 if i == 1 else 2)
+        show = dict(rib=5, jersey=7, felt=4).get(kind, 3 if i == 1 else 2)
         ring_ = tv[show * n * 2 : (show + 1) * n * 2]
         a_, b_, c_ = (pos.reshape(-1, 3)[ring_[:, j]] for j in range(3))
         outward = (np.cross(b_ - a_, c_ - a_)[:, [0, 2]] * (a_[:, [0, 2]] - (0, base[2]))).sum()
@@ -1189,7 +1189,7 @@ def hairline(p, v):
         brow_ = eye[1] + peak - 0.9 * np.clip(X - 0.62, 0, 1)
         nape = tip[1] + 0.02 - 0.55 * np.clip((eye[2] - 1.0 - Z) / 0.7, 0, 1)
         back_ = smooth_((eye[2] - 0.2 - Z) / 0.85)  # от лба через висок к уху и шее
-        hair = smooth_((Y - brow_ * (1 - back_) - nape * back_) / 0.2)
+        hair = smooth_((Y - brow_ * (1 - back_) - nape * back_) / 0.32 + 0.12)
         burn = smooth_((0.16 - np.abs(Z - eye[2] + 0.92)) / 0.08) * smooth_((Y - mouth[1] - 0.1) / 0.1) * (X > 0.55)  # виски спускаются к бороде
         ear = np.exp(-(((Y - tip[1] - 0.15) / 0.36) ** 2) - ((Z - skull[2] - 0.05) / 0.27) ** 2) * (X > 0.74)
         hair = np.maximum(hair, burn * 0.8) * (1 - np.clip(ear * 1.8, 0, 1))
@@ -1275,6 +1275,8 @@ def fur(atlas, v, tv, p):
             d = d / max(np.linalg.norm(d), 1e-6) + rng.normal(0, 0.24 if not beard else 0.32, 3)
             d = d - m * (d @ m)
             d /= max(np.linalg.norm(d), 1e-6)
+            edge = 0.45 + 0.55 * min(1.0, here[i] * 1.2)  # у края волоски короче и тоньше
+            long, wide_ = long * edge, wide_ * edge
             side = np.cross(m, d) * wide_ * rng.uniform(0.75, 1.2) / 2
             col, i0 = rng.integers(cols), len(P)
             lo, hi = (split + 4, h - 4) if beard else (4, split - 4)
