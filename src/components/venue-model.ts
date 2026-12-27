@@ -164,6 +164,15 @@ if (wn.y < .6) {
   diffuseColor.rgb *= lift * mix(1., s.b, ${f(cavity)}) + gloss;
 }`;
 
+/** Меланж ковра на сцене: светлые и тёмные нити штрихами вдоль сцены */
+const CARPET_STREAKS = `
+if (wn.y > .6) {
+  vec2 q = wp.xz * vec2(9., 62.), c = floor(q), k = smoothstep(0., 1., fract(q));
+  vec4 r = fract(sin(vec4(dot(c, vec2(12.99, 78.23)), dot(c + vec2(1., 0.), vec2(12.99, 78.23)), dot(c + vec2(0., 1.), vec2(12.99, 78.23)), dot(c + 1., vec2(12.99, 78.23)))) * 43758.5);
+  float streak = mix(mix(r.x, r.y, k.x), mix(r.z, r.w, k.x), k.y) - .5;
+  diffuseColor.rgb *= 1. + .42 * streak * clamp(1.4 - distance(cameraPosition, wp) * .11, .15, 1.);
+}`;
+
 /** Стволы ёлок на сцене: огоньки не дальше метра от них — на ёлке (места — CONFIG["trees"] в build_venue.py) */
 const PARTY = `
 vec3 lamp = (modelMatrix * vec4(position, 1.)).xyz;
@@ -202,8 +211,9 @@ export function flatten(root: THREE.Object3D, tiles: Tiles, special?: (m: THREE.
         // фактура уже назначена
       } else if (/FLOOR/.test(name)) detail(m, "floor", tiles.wood, FLOOR_BODY);
       else if (/TABLES/.test(name)) detail(m, "cloth", tiles.weave, `if (wp.y < ${f(VENUE.tableHeight + 0.032)}) { ${weaveBody("r", 0.54, 0.5)} }`); // свечи и шарики выше скатерти, плетения на них нет
-      else if (/STAGE/.test(name)) detail(m, "carpet", tiles.weave, weaveBody("b", 0.7, 0.9));
-      else if (/ROOM|INNER/.test(name) && !/TRIM/.test(name)) detail(m, "plaster", tiles.plaster, reliefBody([0.8, 2], 0.45, 0.2, 0.06));
+      else if (/STAGE/.test(name)) detail(m, "carpet", tiles.weave, weaveBody("b", 0.7, 0.9) + CARPET_STREAKS);
+      else if (/INNER/.test(name) && !/TRIM/.test(name)) detail(m, "column", tiles.plaster, reliefBody([0.55, 1.5], 0.24, 0.12, 0.05)); // колонны почти гладкие
+      else if (/ROOM/.test(name) && !/TRIM/.test(name)) detail(m, "plaster", tiles.plaster, reliefBody([0.8, 2], 0.45, 0.2, 0.06));
       else if (/CLOTH/.test(name)) detail(m, "linen", tiles.weave, weaveBody("r", 0.3, 0.42));
       else if (/SNOW/.test(name)) detail(m, "snow", tiles.weave, SNOW_BODY);
       else if (/GOLD/.test(name)) detail(m, "gold", tiles.weave, GOLD_BODY);

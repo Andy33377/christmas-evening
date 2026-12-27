@@ -32,7 +32,7 @@ describe("камера не смотрит сквозь стены и вещи",
   it("в проходе зала свободно, а стена и пол заняты", () => {
     expect(leash(behind(WALK_START, 0, 0), 2.5)).toBe(2.5);
     expect(solidAt(-HALL.width / 200, 1.6, 6.9)).toBe(true);
-    expect(solidAt(1.6, 0.05, 1.8)).toBe(true); // пол
+    expect(solidAt(0, 0.05, 1.8)).toBe(true); // пол
   });
 
   it("камера не бывает внутри вещей и за ними, где бы человек ни стоял", () => {

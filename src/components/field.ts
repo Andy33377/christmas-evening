@@ -58,7 +58,7 @@ export class Field {
 
   /** Место или цвет предметов изменились: записать заново */
   touch() {
-    for (let i = 0; i < this.spots.length; i++) for (const l of this.levels(i)) l.ids.fill(-1);
+    for (let i = 0; i < this.spots.length; i++) for (const l of this.levels(i) ?? []) l.ids.fill(-1); // людей в зале ещё могут не загрузить
   }
 
   /** frustum null — показать всё */

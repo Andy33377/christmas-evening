@@ -174,6 +174,8 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
   let clock = 0;
   let job: Job | null = null;
   let search: ReturnType<typeof findWay> | null = null;
+  /** ищет дорогу не к самому стулу, а хотя бы на вытянутую руку от него */
+  let wide = false;
   let path: Place[] = [];
   /** когда снова посмотреть, нельзя ли срезать угол */
   let glance = 0;
@@ -211,11 +213,12 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
       }
     return null;
   };
-  const goTo = (next: Job | null) => {
+  const goTo = (next: Job | null, close?: number) => {
     job = next;
     path = [];
     glance = 0;
-    search = next && findWay(here(), next.to);
+    search = next && findWay(here(), next.to, close);
+    wide = !!close;
   };
   const chairJob = (): Job | null => {
     if (!who.broom) return null;
@@ -311,6 +314,8 @@ export function createKolya(start: Place, random: () => number = Math.random, wh
       if (found === undefined) return;
       search = null;
       if (!found) {
+        // между рядами к стулу не протиснуться — дотянется через ряд
+        if (job.kind === "lift" && !wide) return goTo({ ...job, to: { x: job.chair.x, z: job.chair.z, feet: job.chair.y } }, 1.1);
         if (job.kind !== "sweep") {
           lost.set(job.chair, clock);
           if (job.kind === "bring") {

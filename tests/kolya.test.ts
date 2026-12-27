@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { ANATOLY, anatolyStart, createKolya, findWay } from "@/lib/kolya";
+import { ALEXANDER, alexanderStart, ANATOLY, anatolyStart, createKolya, findWay, kolyaStart } from "@/lib/kolya";
 import { PARTS } from "@/lib/rooms";
 import { astray, floorAt, free, LOOSE, openPart, partAt, pinChairs, putChair, resetWalk } from "@/lib/walk";
 
@@ -11,7 +11,7 @@ describe("дядя Коля", { timeout: 40_000 }, () => {
   afterEach(resetWalk);
 
   it("находит дорогу из зала на нижний этаж и обратно, а в закрытую часть не идёт", () => {
-    const from = spot(1.6, 1.8);
+    const from = spot(0, 1.8);
     const youth = LOOSE.find((c) => c.part === "cellar")!;
     const to = { x: youth.x, z: youth.z, feet: youth.y };
     expect(findWay(from, to, 1)(1e6)).toBeNull();
@@ -29,7 +29,7 @@ describe("дядя Коля", { timeout: 40_000 }, () => {
     // стулья отодвинуты назад, где есть место
     for (const q of [a, b, c]) putChair(q, { x: q.x + Math.sin(q.yaw) * 0.3, z: q.z + Math.cos(q.yaw) * 0.3 });
     pinChairs((id) => id === c.id);
-    const k = createKolya(spot(1.6, 1.8), seeded());
+    const k = createKolya(spot(0, 1.8), seeded());
     let steps = 0;
     while ((astray(a) || astray(b)) && steps++ < 60 * 180) k.step(1 / 30, null);
     expect(astray(a) || astray(b)).toBe(false);
@@ -38,7 +38,7 @@ describe("дядя Коля", { timeout: 40_000 }, () => {
 
   it("за десять минут обходит разные помещения, не проваливается и не застревает", () => {
     PARTS.forEach(openPart);
-    const k = createKolya(spot(1.6, 1.8), seeded(11));
+    const k = createKolya(spot(0, 1.8), seeded(11));
     const been = new Set<string>();
     let [still, worst] = [0, 0];
     for (let i = 0; i < 10 * 60 * 20; i++) {
@@ -61,8 +61,8 @@ describe("дядя Коля", { timeout: 40_000 }, () => {
   });
 
   it("на «Салам» останавливается, поворачивается к человеку и отвечает", () => {
-    const k = createKolya(spot(1.6, 1.8), seeded());
-    const you = { x: 1.6, z: 2.6, feet: 0, yaw: 0 };
+    const k = createKolya(spot(0, 1.8), seeded());
+    const you = { x: 0, z: 2.6, feet: 0, yaw: 0 };
     expect(k.salam()).toBe(true);
     expect(k.salam()).toBe(false);
     for (let i = 0; i < 45; i++) k.step(1 / 30, you);
@@ -71,6 +71,30 @@ describe("дядя Коля", { timeout: 40_000 }, () => {
     expect(k.me.says?.text).toBeTruthy();
     for (let i = 0; i < 90; i++) k.step(1 / 30, you);
     expect(k.me.shake).toBe(-1);
+  });
+
+  it("каждый начинает на свободном месте: и пока открыт только зал, и когда открыто всё", () => {
+    for (const all of [false, true]) {
+      if (all) PARTS.forEach(openPart);
+      for (const at of [kolyaStart(), anatolyStart(), alexanderStart()]) expect([free(at, at.feet), at]).toEqual([true, at]);
+    }
+  });
+
+  it("брат Александр гуляет по церкви, здоровается и стульев не трогает", () => {
+    PARTS.forEach(openPart);
+    const a = LOOSE.filter((c) => c.part === "hall")[3];
+    putChair(a, { x: a.x, z: a.z + 0.25 });
+    const k = createKolya(alexanderStart(), seeded(5), ALEXANDER);
+    expect(k.salam()).toBe(true);
+    let gone = 0;
+    for (let i = 0; i < 4 * 60 * 20; i++) {
+      const was = k.me.at;
+      k.step(1 / 20, null);
+      gone += Math.hypot(k.me.at.x - was.x, k.me.at.z - was.z);
+      expect(k.me.sweep).toBe(0);
+    }
+    expect(gone).toBeGreaterThan(25);
+    expect(astray(a)).toBe(true);
   });
 
   it("брат Анатолий гуляет, бывает во дворе и стульев не трогает", () => {

@@ -1,5 +1,5 @@
 import { HALL, ROW_SEATS } from "../hall-layout";
-import { REGISTER, toWorld, VENUE } from "../venue";
+import { REGISTER, toWorld } from "../venue";
 import type { Spot } from "../walk";
 import { CAMERAS } from "./camera";
 import { NPCS, type Npc } from "./npc";

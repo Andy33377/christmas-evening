@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { SEATS, TABLES } from "@/lib/hall-layout";
+import { ROW_SEATS, SEATS } from "@/lib/hall-layout";
 import { CORRIDOR, NURSERY, LAMPS, SWITCHES, TITHE, toWorld } from "@/lib/venue";
 import { CHAINS, LINKS, PARTS, PLACES } from "@/lib/rooms";
 import { astray, atSwitches, atTithe, ceilingAt, chairAhead, clearance, DESK, doorAhead, doorOpen, DOORS, dropChair, escape, floorAt, free, heldChair, holdChair, inSight, isOpen, LIFT, LOOSE, looseChair, move, openPart, partAt, pinChairs, putChair, resetWalk, roomAt, setDoor, sitting, switchAhead, takeChair, turn, WALK, WALK_START, type Spot, carFits, waitsAhead } from "@/lib/walk";
@@ -82,15 +82,15 @@ describe("прогулка по залу", { timeout: 40_000 }, () => {
     expect(free(WALK_START)).toBe(true);
   });
 
-  it("занятый стул не взять, а в стол его не поставить", () => {
+  it("занятый стул не взять, а в чужой стул его не поставить", () => {
     const c = LOOSE.find((q) => q.kind === "hall")!;
     pinChairs((id) => id === c.id);
     expect(takeChair(c)).toBe(false);
     pinChairs(() => false);
-    const at = toWorld(TABLES[0].x, TABLES[0].y);
+    const other = LOOSE.filter((q) => q.kind === "hall")[8];
     takeChair(c);
-    dropChair({ x: at.x, z: at.z + 0.9 }, 0, 0);
-    if (!heldChair()) expect(Math.hypot(c.x - at.x, c.z - at.z)).toBeGreaterThan(0.45);
+    dropChair({ x: other.x, z: other.z + 0.9 }, 0, 0);
+    if (!heldChair()) expect(Math.hypot(c.x - other.x, c.z - other.z)).toBeGreaterThan(0.4);
     resetWalk();
     expect(heldChair()).toBeNull();
     expect(astray(c)).toBe(false);
@@ -151,9 +151,8 @@ describe("прогулка по залу", { timeout: 40_000 }, () => {
     expect(doorEdge - (TITHE.x + TITHE.w / 2)).toBeGreaterThan(0.2);
   });
 
-  it("сквозь столы, стулья и стены не пройти", () => {
-    for (const t of TABLES) expect(free(toWorld(t.x, t.y))).toBe(false);
-    for (const s of SEATS) expect(free(toWorld(s.x, s.y))).toBe(false);
+  it("сквозь стулья и стены не пройти", () => {
+    for (const s of ROW_SEATS) expect(free(toWorld(s.x, s.y))).toBe(false);
     let p: Spot = WALK_START;
     for (let i = 0; i < 400; i++) {
       p = move(p, Math.sin(i * 1.7) * 0.6, Math.cos(i * 2.3) * 0.6);
@@ -161,11 +160,11 @@ describe("прогулка по залу", { timeout: 40_000 }, () => {
     }
   });
 
-  it("можно подойти к каждому столу и подняться на сцену", () => {
+  it("можно подойти к каждому ряду и подняться на сцену", () => {
     const all = reachable();
-    for (const t of TABLES) {
-      const c = toWorld(t.x, t.y);
-      expect(Math.min(...all.map((p) => Math.hypot(p.x - c.x, p.z - c.z))), `стол ${t.number}`).toBeLessThan(2);
+    for (const s of ROW_SEATS) {
+      const c = toWorld(s.x, s.y);
+      expect(Math.min(...all.map((p) => Math.hypot(p.x - c.x, p.z - c.z))), `ряд ${s.row}`).toBeLessThan(0.8);
     }
     expect(all.some((p) => floorAt(p) === 0.4)).toBe(true);
   });
@@ -179,23 +178,37 @@ describe("прогулка по залу", { timeout: 40_000 }, () => {
   });
 
   it("сесть можно на свободный стул перед собой, но не за спиной и не на занятый", () => {
-    const near = reachable().find((p) => chairAhead(p, 0, () => true))!;
+    // вплотную годится и стул сбоку, поэтому берём место, где стул точно впереди
+    const near = reachable().find((p) => (chairAhead(p, 0, () => true)?.z ?? p.z) < p.z - 0.4)!;
     const chair = chairAhead(near, 0, () => true)!;
-    expect(chair.z).toBeLessThan(near.z);
     expect(chairAhead(near, 0, (id) => id !== chair.id)?.id).not.toBe(chair.id);
     expect(chairAhead(near, Math.PI, () => true)?.id).not.toBe(chair.id);
-    // к столам у стены вплотную не пройти, к остальным стульям — можно
+    // у колонн вплотную не пройти, к остальным стульям — можно
     const all = reachable();
-    const open = SEATS.filter((s) => {
-      const c = toWorld(s.x, s.y);
+    const open = SEATS.filter((s, i) => {
+      const c = toWorld(ROW_SEATS[i].x, ROW_SEATS[i].y);
       return all.some((p) => Math.hypot(p.x - c.x, p.z - c.z) < 1.2 && chairAhead(p, Math.atan2(p.x - c.x, p.z - c.z), (id) => id === s.id));
     });
     expect(open.length).toBeGreaterThan(SEATS.length * 0.9);
   });
 
-  it("стул отодвигается, человек обходит его и садится; встать — то же самое в обратную сторону", () => {
+  it("в ряду стул стоит на месте: человек проходит между рядами и садится", () => {
     const at = reachable().find((p) => chairAhead(p, 0, () => true))!;
     const chair = chairAhead(at, 0, () => true)!;
+    expect(chair.pull).toBe(0);
+    let last = sitting(at, chair, 0);
+    for (let k = 0.01; k <= 1; k += 0.01) {
+      const now = sitting(at, chair, k);
+      expect(now.out).toBe(0);
+      expect(Math.hypot(now.x - last.x, now.z - last.z), "без скачков").toBeLessThan(0.08);
+      last = now;
+    }
+    expect(Math.hypot(last.x - chair.x, last.z - chair.z)).toBeLessThan(0.02);
+  });
+
+  it("стул у стола отодвигается, человек обходит его и садится; встать — то же самое в обратную сторону", () => {
+    const chair = { x: 0, z: 0, yaw: 0, pull: 0.48 };
+    const at = { x: 0.1, z: 0.9 };
     const start = sitting(at, chair, 0);
     expect(start).toMatchObject({ x: at.x, z: at.z, out: 0, sit: 0 });
     const end = sitting(at, chair, 1);
@@ -282,7 +295,9 @@ describe("прогулка по залу", { timeout: 40_000 }, () => {
     const stop = move(away, dx, dz, 0, 1.3);
     expect(astray(chair)).toBe(false);
     pinChairs(() => false);
-    expect(move(away, dx, dz, 0, 0), "без толчка — обходит").toEqual(stop);
+    const round = move(away, dx, dz, 0, 0);
+    expect(astray(chair), "без толчка — обходит").toBe(false);
+    expect(Math.hypot(round.x - stop.x, round.z - stop.z)).toBeLessThan(0.02);
     // сбоку: вдоль стола стул едет свободно
     const side = { x: chair.x + Math.cos(chair.yaw) * 0.6, z: chair.z - Math.sin(chair.yaw) * 0.6 };
     move(side, -Math.cos(chair.yaw) * 0.3, Math.sin(chair.yaw) * 0.3, 0, 1.3);

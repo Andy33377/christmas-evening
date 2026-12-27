@@ -35,9 +35,11 @@ const inTile = (x: number, y: number, w: number, h: number) => `(px.x > ${x}. &&
 const SKIN = `${inTile(960, 0, 704, 704)} || ${inTile(960, 704, 320, 320)}`;
 
 /** Человек: свет проходит сквозь кожу, у вязки мягкий ворс по краю, у волос блик поперёк прядей, влажные глаза. */
-export function living(m: THREE.MeshStandardMaterial) {
-  m.customProgramCacheKey = () => "living";
+/** close — фигура из отдельных волосков и с рельефом кожи: волоски освещены одинаково с обеих сторон, краснота на краю тени слабее */
+export function living(m: THREE.MeshStandardMaterial, close = false) {
+  m.customProgramCacheKey = () => (close ? "living-close" : "living");
   m.onBeforeCompile = (sh) => {
+    if (close) sh.fragmentShader = sh.fragmentShader.replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nif (locks) normal = nonPerturbedNormal * faceDirection;");
     sh.fragmentShader = sh.fragmentShader
       .replace(
         "#include <roughnessmap_fragment>",
@@ -62,7 +64,7 @@ roughnessFactor = eyes ? .3 : skin ? .62 : ${inTile(1280, 704, 256, 320)} ? .42 
   if (skin) {
     reflectedLight.directSpecular *= .45; // иначе лоб издали белеет
     float edge = smoothstep(-.4, .2, nl) * (1. - smoothstep(.05, .65, nl));
-    reflectedLight.directDiffuse += diffuseColor.rgb * vec3(.2, .05, .025) * edge * sun * .8;
+    reflectedLight.directDiffuse += diffuseColor.rgb * vec3(.2, .05, .025) * edge * sun * ${close ? ".3" : ".8"};
     reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .7, .55) * rim * .16;
   } else if (locks) {
     vec3 down = (viewMatrix * vec4(0., -1., 0., 0.)).xyz;

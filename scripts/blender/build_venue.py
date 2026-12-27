@@ -30,7 +30,7 @@ L = json.load(open(os.path.join(OUT, "venue-layout.json"), encoding="utf-8"))
 
 CONFIG = {
     "floor": 0xb48a5c, "wall_back": 0x55565e, "wall": 0xebe9e4, "ceiling": 0xf2f1ee, "pillar": 0xf1efeb, "room": 0xd8d2c6,
-    "carpet": 0x8d8b88, "carpet_edge": 0x5f5e5f, "tulle": 0xfaf3e6,
+    "carpet": 0x9c9a97, "carpet_edge": 0x5f5e5f, "tulle": 0xfaf3e6,
     "cloth": 0xf4efe3, "beam": (0.56, 0.3),  # ширина и высота балок над колоннами
     # x от центра сцены, расстояние от задней стены, высота (м)
     "trees": [(-2.05, 1.25, 1.65), (1.85, 1.2, 2.3), (2.95, 1.35, 1.25)],
@@ -214,15 +214,13 @@ pillar_m = mat("pillar", CONFIG["pillar"])
 beam_w, beam_h = CONFIG["beam"]
 for i, p in enumerate(L["pillars"]):
     inner.append(box("WALLS", f"pillar_{i}", p["w"], H, p["d"], p["x"], H / 2, p["z"], pillar_m, 0.012))
-    # белые бруски «в замок» на высоте спинок: два пояса и вставки между ними
-    for y, grow in ((0.86, 0.08), (1.12, 0.06)):
-        inner.append(box("WALLS", "band", p["w"] + grow, 0.11, p["d"] + grow, p["x"], y, p["z"], white, 0.006))
-    for k in (-1, 1):
-        for q in (-1, 1):
-            inner.append(box("WALLS", "band_key", 0.1, 0.2, 0.05, p["x"] + q * 0.12, 0.99, p["z"] + k * (p["d"] / 2 + 0.02), white, 0.005))
-            inner.append(box("WALLS", "band_key", 0.05, 0.2, 0.1, p["x"] + k * (p["w"] / 2 + 0.02), 0.99, p["z"] + q * 0.12, white, 0.005))
+    # внизу два пояса из гладких досок: на соседних гранях они чуть сдвинуты по высоте (фото 27.12.2026)
+    for y in (0.66, 0.9):
+        for k in (-1, 1):
+            inner.append(box("WALLS", "band", p["w"] + 0.07, 0.135, 0.032, p["x"], y, p["z"] + k * (p["d"] / 2 + 0.016), white, 0.005))
+            inner.append(box("WALLS", "band", 0.032, 0.135, p["d"] - 0.05, p["x"] + k * (p["w"] / 2 + 0.016), y + 0.035, p["z"], white, 0.005))
     inner.append(box("WALLS", "pillar_skirting", p["w"] + 0.03, 0.1, p["d"] + 0.03, p["x"], 0.05 + (L["stage"]["h"] if p["z"] < 0 else 0), p["z"], mat("pillar_skirting", 0x6c6d6f), 0.004))
-    for dy, grow, h_ in ((0.02, 0.14, 0.04), (0.055, 0.09, 0.03), (0.085, 0.05, 0.03)):  # капитель под балкой
+    for dy, grow, h_ in ((0.016, 0.07, 0.032), (0.05, 0.03, 0.036)):  # капитель под балкой
         inner.append(box("WALLS", "capital", p["w"] + grow, h_, p["d"] + grow, p["x"], H - beam_h - dy, p["z"], white, 0.004))
 for x in sorted({round(p["x"], 3) for p in L["pillars"]}):
     top.append(box("ROOF", "beam", beam_w, beam_h, D, x, H - beam_h / 2, 0, ceil_m, 0.02))
@@ -741,6 +739,15 @@ for k in range(5):
     ball("mic_head", P(x_, low + 0.915, z_), 0.028, mat("mic_mesh", 0x8a8e91), 2, props)
     props.append(tube("STAGE", "mic", [P(x_, low + 0.74, z_), P(x_, low + 0.9, z_)], lambda t: 0.012 + 0.01 * t, 8, black))
     props.append(tube("STAGE", "mic_lead", [P(x_, low + 0.74, z_), P(x_ + 0.03 * math.cos(a), low + 0.4, z_ + 0.03 * math.sin(a)), P(x_ + 0.08 * math.cos(a), low + 0.012, z_ + 0.08 * math.sin(a))], 0.0045, 4, WIRES[k % 4]))
+# телевизор и колонка на потолочном кронштейне у окон: их видно со сцены
+bx_, bz_ = L["pillars"][0]["x"] - 1.35, L["pillars"][0]["z"] + 0.25
+top.append(tube("LIGHTING", "tv_pole", [P(bx_, H, bz_), P(bx_, H - 0.52, bz_)], 0.022, 8, black))
+top.append(box("LIGHTING", "tv_plate", 0.2, 0.02, 0.2, bx_, H - 0.01, bz_, black, 0.004))
+top.append(box("LIGHTING", "stage_tv", 1.02, 0.6, 0.045, bx_, H - 0.62, bz_ - 0.07, mat("tv_frame", 0x2c2e31), 0.008))
+top.append(box("LIGHTING", "stage_tv_screen", 0.98, 0.56, 0.004, bx_, H - 0.62, bz_ - 0.095, mat("tv_screen", 0x0e1114)))
+top.append(box("LIGHTING", "stage_speaker", 0.42, 0.28, 0.26, bx_ + 0.05, H - 0.56, bz_ + 0.17, black, 0.03))
+top.append(box("LIGHTING", "stage_speaker_grille", 0.37, 0.23, 0.008, bx_ + 0.05, H - 0.56, bz_ + 0.303, mat("grille_floor", 0x34373b), 0.003))
+top.append(tube("LIGHTING", "tv_cable", [P(bx_ + 0.12, H - 0.36, bz_), P(bx_ + 0.22, H - 0.2, bz_ + 0.02), P(bx_ + 0.3, H - 0.02, bz_)], 0.007, 5, black))
 for i in range(9):  # цветные провода по ковру между пультом, синтезатором и мониторами
     ends = ((-2.9, 2.05), (-2.35, 1.1), (-2.45, 2.4))[i % 3]
     cable((sx + ends[0] + 0.05 * (i % 4), sz + ends[1]), (sx + (-3.75, -1.35, -3.3, -1.0)[i % 4], sz + (2.3, 1.7, 1.15, 2.45)[(i * 3) % 4]), 0.16 + 0.05 * (i % 5) * (-1) ** i, low + 0.002 * (i % 3), WIRES[i % 4])
@@ -1317,7 +1324,8 @@ for i in range(7):  # общий свет нитей огоньков
 for i in range(3):
     light("POINT", "canopy_glow", P(cx + (i - 1) * 2.3, H - 0.42, back + 1.6), 15, 0xffc27a, shadow_soft_size=0.3)
 # рассеиватели панелей выступают из потолка и светят на него сбоку: без этого он был бы цвета пола
-light("AREA", "ceiling_fill", P(0, 1.7, 0), 235, 0xf1f5ff, P(0, H, 0), size=13)
+# отсвет пола: от самых досок, иначе на колоннах видна ровная граница света
+light("AREA", "ceiling_fill", P(0, 0.03, 0), 295, 0xf1f5ff, P(0, H, 0), size=13)
 for x, z in room_lights:  # тёплый свет внутри комнаты
     light("AREA", "room_light", P(x, H - 0.05, z), 40, 0xffd9a8, P(x, 0, z), size=0.7)
 def lights_now():

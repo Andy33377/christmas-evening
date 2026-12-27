@@ -9,7 +9,7 @@ describe("кадр не ждёт", () => {
   it("поиск дороги останавливается, когда время кадра вышло", () => {
     PARTS.forEach(openPart);
     const c = LOOSE.find((q) => q.part === "cellar")!;
-    const next = findWay({ x: 1.6, z: 1.8, feet: 0 }, { x: c.x, z: c.z, feet: c.y }, 1);
+    const next = findWay({ x: 0, z: 1.8, feet: 0 }, { x: c.x, z: c.z, feet: c.y }, 1);
     expect(next(Infinity, 0)).toBeUndefined();
     // самый долгий путь по церкви: без предела это сотня миллисекунд на телефоне
     const began = performance.now();

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { fitTextures } from "./texture-budget";
+import { fitTextures, textureLimit } from "./texture-budget";
 import { FLAT } from "@/lib/hands";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -25,9 +25,11 @@ type Part = { geometry: THREE.BufferGeometry; material: THREE.Material };
 /** подробная фигура, средняя и облегчённая для дальних столов */
 export type Guest = { near: Part[]; far: Part[]; low: Part[] };
 
+const FINE = /^walk_[ks]$/;
 const file = async (name: string) => {
   const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(modelUrl(`${name}.glb`));
-  fitTextures(gltf.scene);
+  // дядя Коля и брат Александр подходят вплотную: у них лист вдвое крупнее, и на телефоне он остаётся чётче остальных
+  fitTextures(gltf.scene, FINE.test(name) ? textureLimit() * 2 : undefined);
   return gltf;
 };
 /** фигура для прогулки: у первых двух она в одном файле с сидящими гостями, у остальных — в своём */
@@ -73,10 +75,15 @@ function dress(old: THREE.Material, gold = false): THREE.Material {
   if (gold && map && !transparent) map = goldKnit(map);
   if (map) map.anisotropy = 4;
   const m = new THREE.MeshStandardMaterial({ map, vertexColors: true, side: THREE.DoubleSide, roughness: 0.78, metalness: 0 });
+  const { normalMap, normalScale } = old as THREE.MeshStandardMaterial;
+  if (normalMap) {
+    m.normalMap = normalMap; // сукно, швы, поры
+    m.normalScale.copy(normalScale);
+  }
   // брови и ресницы — тонкая плёнка. Без forceSinglePass three рисует изнанку отдельно и ради этого пересобирает материал в каждом кадре
   if (transparent) Object.assign(m, { transparent: true, forceSinglePass: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
   else Object.assign(m, { alphaTest: 0.4, alphaToCoverage: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor }); // пряди волос с мягким краем
-  living(m);
+  living(m, !!normalMap);
   return roomTinted(dimmable(m));
 }
 

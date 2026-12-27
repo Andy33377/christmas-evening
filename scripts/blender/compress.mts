@@ -51,6 +51,16 @@ function simplify(p: Primitive, ratio: number) {
   compactPrimitive(p);
 }
 
+/** Дядя Коля и брат Александр: волосы и борода из отдельных полосок (fur в build_people.py). Издали хватает нарисованных на коже */
+const FURRY = /^walk_[ks]$/;
+const FUR = [1664 / 2048, 1, 0, 704 / 1024];
+function withoutFur(p: Primitive) {
+  const [index, uv] = [p.getIndices()!, floats(p.getAttribute("TEXCOORD_0")!)];
+  const all = Array.from(index.getArray()!);
+  const inFur = (v: number) => uv[v * 2] > FUR[0] && uv[v * 2] < FUR[1] && uv[v * 2 + 1] > FUR[2] && uv[v * 2 + 1] < FUR[3];
+  return index.clone().setArray(new Uint32Array(all.filter((_, i) => !inFur(all[i - (i % 3)]))));
+}
+
 function addLods(doc: Document) {
   const nodes = doc.getRoot().listNodes();
   for (const node of nodes) {
@@ -61,12 +71,12 @@ function addLods(doc: Document) {
     for (const old of nodes) if (old.getName() === name) old.dispose();
     // волоски бровей издали не видны
     const solid = src.listPrimitives().filter((p) => p.getMaterial()?.getAlphaMode() !== "BLEND");
-    const total = solid.reduce((n, p) => n + p.getIndices()!.getCount() / 3, 0);
+    const total = solid.reduce((n, p) => n + (FURRY.test(node.getName()) ? withoutFur(p) : p.getIndices()!).getCount() / 3, 0);
     const mesh = doc.createMesh(name);
     for (const p of solid) {
       const light = p.clone();
       for (const t of light.listTargets()) light.removeTarget(t);
-      light.setIndices(p.getIndices()!.clone());
+      light.setIndices(FURRY.test(node.getName()) ? withoutFur(p) : p.getIndices()!.clone());
       for (const s of p.listSemantics()) light.setAttribute(s, p.getAttribute(s)!.clone());
       simplify(light, rule[2] / total);
       mesh.addPrimitive(light);
