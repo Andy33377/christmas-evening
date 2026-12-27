@@ -359,6 +359,21 @@ describe("прогулка по залу", { timeout: 40_000 }, () => {
     expect(car.z).toBeGreaterThan(19.5);
   });
 
+  it("от лестницы чердака до стоянки и сада — свободный проход без оградок", () => {
+    openAll();
+    const walk = (from: Spot, to: Spot) => {
+      let at = from;
+      const n = Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / 0.05);
+      for (let i = 0; i < n; i++) at = move(at, (to.x - from.x) / n, (to.z - from.z) / n, floorAt(at, -0.3));
+      expect(Math.hypot(at.x - to.x, at.z - to.z), `${from.x};${from.z} → ${to.x};${to.z}`).toBeLessThan(0.1);
+    };
+    const path = [{ x: 0.95, z: 24.2 }, { x: 3.4, z: 24 }, { x: 3.4, z: 19 }, { x: 19, z: 19 }];
+    path.slice(1).forEach((to, i) => walk(path[i], to));
+    walk({ x: 19, z: 18.5 }, { x: 19, z: 23 }); // со стоянки в сад
+    walk({ x: 1, z: 24 }, { x: 1, z: 26.5 }); // от лестницы в сад
+    walk({ x: 3, z: 30 }, { x: 9, z: 30 }); // и дальше по саду мимо фургона
+  });
+
   it("из туалета нельзя выйти сквозь стену под лестницу, а с чердака — провалиться в зал", () => {
     openAll();
     const wc = PLACES.filter((r) => r.part === "corridor" && r.name === "Площадка у туалета" && r.z1 > 17.2);
