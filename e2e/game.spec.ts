@@ -67,14 +67,16 @@ test("стих у кафедры: подойти, собрать, получит
   test.setTimeout(150_000);
   // маленький экран: без видеокарты кадры идут чаще и человек доходит быстрее
   const page = await (await browser.newContext({ baseURL: E2E.baseURL, viewport: { width: 360, height: 300 }, reducedMotion: "reduce" })).newPage();
+  // от начала прохода за счёт кадров доходили не всегда: чем быстрее кадры, тем короче путь
+  await startAt(page, 1.6, -1.8);
   await openSeating(page, 301, { mode: "3d" });
   await ready(page);
   await enterHall(page);
-  // прямо по проходу до сцены, потом вдоль неё к кафедре
-  await holdFrames(page, ["ShiftLeft", "KeyW"], 75);
+  // шаг на сцену, потом вдоль неё к кафедре
+  await holdFrames(page, ["KeyW"], 15);
   const verse = page.getByRole("button", { name: "Собрать стих" });
   // короткими шагами: на ходу кнопка мелькает, пока человек проходит мимо кафедры, и её можно не застать
-  for (let i = 0; i < 40 && !(await verse.isVisible()); i++) await holdFrames(page, ["KeyA"], 2);
+  for (let i = 0; i < 100 && !(await verse.isVisible()); i++) await holdFrames(page, ["KeyA"], 2);
   await verse.click();
   const box = page.getByRole("dialog", { name: "Соберите стих" });
   for (const word of PUZZLE.words) await box.getByRole("button", { name: word, exact: true }).click();
