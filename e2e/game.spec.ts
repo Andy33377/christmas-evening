@@ -73,7 +73,8 @@ test("стих у кафедры: подойти, собрать, получит
   // прямо по проходу до сцены, потом вдоль неё к кафедре
   await holdFrames(page, ["ShiftLeft", "KeyW"], 75);
   const verse = page.getByRole("button", { name: "Собрать стих" });
-  await holdUntil(page, ["KeyA"], verse, 60_000);
+  // короткими шагами: на ходу кнопка мелькает, пока человек проходит мимо кафедры, и её можно не застать
+  for (let i = 0; i < 40 && !(await verse.isVisible()); i++) await holdFrames(page, ["KeyA"], 2);
   await verse.click();
   const box = page.getByRole("dialog", { name: "Соберите стих" });
   for (const word of PUZZLE.words) await box.getByRole("button", { name: word, exact: true }).click();
