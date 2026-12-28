@@ -73,7 +73,7 @@ void main() {
   float d = length(to);
   to /= max(d, .001);
   float len = min(d * .85, at.y * 3.);
-  vec2 xz = at.xz + to * position.y * len + vec2(-to.y, to.x) * position.x * (.5 + position.y * 1.1);
+  vec2 xz = at.xz + to * position.y * len + vec2(-to.y, to.x) * position.x * (.6 + position.y * 1.4);
   wp = vec3(xz.x, 0., xz.y);
   far = smoothstep(2., 5., d) * (1. - smoothstep(55., 120., d));
   gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(wp, 1.);
@@ -82,7 +82,7 @@ void main() {
 void main() {
   // рябь растянута поперёк взгляда, как на настоящей луже
   float ripple = .55 + .45 * sin(q.y * 41. + sin(wp.x * 2.7 + time * .8) * 2.) * sin(wp.z * 3.3 + wp.x * 1.9);
-  float a = pow(max(0., 1. - abs(q.x)), 2.) * smoothstep(0., .08, q.y) * pow(1. - q.y, 1.3) * ripple * far * .8;
+  float a = pow(max(0., 1. - abs(q.x)), 2.) * smoothstep(0., .08, q.y) * pow(1. - q.y, 1.3) * ripple * far * .95;
   gl_FragColor = vec4(hue * a, 1.);
   #include <colorspace_fragment>
 }`,

@@ -13,7 +13,7 @@ const GROUND = -0.5;
 const HAZE = `vec3 hazed(vec3 c, vec3 p) {
   vec3 to = p - cameraPosition;
   float west = smoothstep(.1, 1., -normalize(to).x);
-  return mix(c, vec3(.2, .15, .31) + vec3(.2, .09, .05) * west, 1. - exp(-max(length(to) - 45., 0.) * .0068));
+  return mix(c, vec3(.12, .09, .21) + vec3(.14, .06, .04) * west, 1. - exp(-max(length(to) - 45., 0.) * .0068));
 }`;
 const HASH = `float hash(vec2 p) { p = fract(p * vec2(.1031, .1130)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 57.31); }`;
 
@@ -66,7 +66,7 @@ function createGround(): THREE.Mesh {
 ${HAZE}
 void main() {
   float soft = sin(wp.x * .21 + sin(wp.z * .13) * 2.) * sin(wp.z * .17 + wp.x * .05);
-  gl_FragColor = vec4(hazed(vec3(.27, .32, .45) * (1. + soft * .07), wp), 1.);
+  gl_FragColor = vec4(hazed(vec3(.18, .21, .34) * (1. + soft * .07), wp), 1.);
   #include <colorspace_fragment>
 }`,
   });
@@ -116,12 +116,12 @@ void main() {
   float asphalt = smoothstep(at.y + .5, at.y - .3, abs(at.x));
   // две накатанные колеи на каждой полосе, между ними снег
   float rut = .6 + .4 * smoothstep(.25, .85, abs(sin(at.x * 1.75)));
-  vec3 c = mix(vec3(.25, .28, .44), vec3(.055, .06, .11), asphalt * rut * .92);
+  vec3 c = mix(vec3(.17, .19, .33), vec3(.055, .06, .11), asphalt * rut * .92);
   // осевая на широких улицах
   c = mix(c, vec3(.45, .46, .52), step(3., at.y) * step(abs(at.x), .07) * step(fract(at.z / 6.), .5) * .7);
   // мокрый асфальт: под острым углом в нём видно небо
   float graze = pow(1. - abs(normalize(cameraPosition - wp).y), 5.);
-  c = mix(c, vec3(.36, .27, .52), graze * asphalt * .65);
+  c = mix(c, vec3(.22, .16, .38), graze * asphalt * .65);
   gl_FragColor = vec4(hazed(c, wp), 1.);
   #include <colorspace_fragment>
 }`,

@@ -17,7 +17,7 @@ export type Sign = { x: number; y: number; z: number; yaw: number; word: number;
 export function citySigns(): Sign[] {
   const out: Sign[] = [];
   HOUSES.forEach((h, i) => {
-    if (i % 3 || Math.min(h.w, h.d) < 6 || Math.hypot(h.x, h.z) > 700) return;
+    if (Math.min(h.w, h.d) < 5 || Math.hypot(h.x, h.z) > 800) return;
     let [best, to]: [number, [number, number]] = [Infinity, [0, 1]];
     for (const r of ROADS)
       for (let k = 1; k < r.pts.length; k++) {
@@ -27,7 +27,7 @@ export function citySigns(): Sign[] {
         const [x, z] = [ax + dx * t - h.x, az + dz * t - h.z];
         if (x * x + z * z < best) [best, to] = [x * x + z * z, [x, z]];
       }
-    if (best > 28 * 28) return;
+    if (best > 34 * 34) return;
     const [c, s] = [Math.cos(h.a), Math.sin(h.a)];
     const sides: [number, number, number, number][] = [[-s, c, h.w, h.d], [s, -c, h.w, h.d], [c, s, h.d, h.w], [-c, -s, h.d, h.w]];
     const [fx, fz, w, d] = sides.reduce((a, b) => (b[0] * to[0] + b[1] * to[1] > a[0] * to[0] + a[1] * to[1] ? b : a));
@@ -36,8 +36,8 @@ export function citySigns(): Sign[] {
     const z = h.z + fz * (d / 2 + 0.75) + fx * along;
     const m = CITY.model;
     if (x > m.x0 - 3 && x < m.x1 + 3 && z > m.z0 - 3 && z < m.z1 + 3) return;
-    const word = (i / 3) % WORDS.length;
-    out.push({ x, y: h.floors > 1 ? 4.2 : 2.6, z, yaw: Math.atan2(-fz, fx), word, color: parseInt(WORDS[word][1].slice(1), 16) });
+    const word = (i * 5 + 3) % WORDS.length;
+    out.push({ x, y: h.floors > 1 ? 4.4 : 2.9, z, yaw: Math.atan2(-fz, fx), word, color: parseInt(WORDS[word][1].slice(1), 16) });
   });
   return out;
 }
@@ -68,7 +68,7 @@ function atlas(): THREE.CanvasTexture {
 }
 
 export function createSigns(signs: Sign[]): THREE.InstancedMesh {
-  const g = new THREE.PlaneGeometry(1.1, 4);
+  const g = new THREE.PlaneGeometry(1.35, 4.6);
   const word = new THREE.InstancedBufferAttribute(new Float32Array(signs.map((s) => s.word)), 1);
   g.setAttribute("word", word);
   const m = new THREE.MeshBasicMaterial({ map: atlas(), transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
