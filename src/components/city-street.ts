@@ -101,7 +101,7 @@ export function createLampPosts(lamps: number[][], haze: string): THREE.Object3D
 const BULBS: [Light, number, number][] = [["red", 0xff3b2f, 3.82], ["yellow", 0xffc12e, 3.5], ["green", 0x2fe07a, 3.18]];
 
 /** Светофоры на всех четырёх подходах, стоп-линии и зебры. update — переключить лампы */
-export function createTrafficLights(list: readonly Junction[], haze: string): { group: THREE.Group; update(time: number): void } {
+export function createTrafficLights(list: readonly Junction[], haze: string): { group: THREE.Group; posts: readonly { x: number; z: number }[]; update(time: number): void } {
   const group = new THREE.Group();
   const poles: { x: number; z: number; yaw: number; axis: 0 | 1 }[] = [];
   const paint: number[][] = [];
@@ -150,5 +150,6 @@ export function createTrafficLights(list: readonly Junction[], haze: string): { 
     }
   };
   update(0);
-  return { group, update };
+  return { group,
+    posts: poles, update };
 }

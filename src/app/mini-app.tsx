@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { Friend } from "@/components/app/friend";
 import { GlassTabBar, type Tab } from "@/components/app/glass-tab-bar";
 import { Home } from "@/components/app/home";
-import { autoplayMusic } from "@/components/app/music";
 import { Seating } from "@/components/app/seating";
 import type { Me } from "@/components/app/types";
 import { Launch } from "@/components/app/winter";
@@ -128,7 +127,6 @@ function Shell({ initial, notice }: { initial: Me; notice: string | null }) {
   const [friend, setFriend] = useState(initial.friend);
   const [shownNotice, setShownNotice] = useState(notice);
 
-  useEffect(() => autoplayMusic(), []);
 
   const loadMe = useCallback(async () => {
     const r = await tmaFetch("/api/me");

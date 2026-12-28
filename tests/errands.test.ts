@@ -117,7 +117,7 @@ describe("машина", () => {
       for (; Math.hypot(x - c.x, z - c.z) > 0.7; t += 1 / 60) {
         if (t > 90) return false;
         const turn = Math.atan2(Math.sin(Math.atan2(c.x - x, c.z - z) - c.yaw), Math.cos(Math.atan2(c.x - x, c.z - z) - c.yaw));
-        drive(c, 0.45, Math.max(-1, Math.min(1, -turn * 2.5)), 1 / 60, others, people);
+        drive(c, 0.24, Math.max(-1, Math.min(1, -turn * 2.5)), 1 / 60, others, people);
       }
     for (let i = 0; i < 180; i++) drive(c, 0, 0, 1 / 60, others, people);
     return true;
@@ -171,4 +171,35 @@ describe("машина", () => {
     for (let i = 0; i < 300; i++) drive(d, 1, 0, 1 / 60, [], [{ x: -14.4, z: 10 }]);
     expect(d.z).toBeLessThan(7.6);
   });
+});
+
+it("тормоз только тормозит, назад машина едет на задней передаче", () => {
+  const c = { ...parkedCar({ x: 0, z: 0, yaw: -Math.PI / 2 }), x: 300, z: 300 };
+  for (let i = 0; i < 60; i++) drive(c, 1, 0, 1 / 30);
+  expect(c.v).toBeGreaterThan(2);
+  for (let i = 0; i < 90; i++) drive(c, 0, 0, 1 / 30, [], [], 14, true);
+  expect(c.v).toBe(0);
+  const from = c.x;
+  for (let i = 0; i < 45; i++) drive(c, -1, 0, 1 / 30);
+  expect(c.x).toBeLessThan(from - 1);
+});
+
+it("на снегу заносит: тормоз с вывернутым рулём разворачивает машину боком", () => {
+  const go = () => {
+    const c = { ...parkedCar({ x: 0, z: 0, yaw: 0 }), x: 1250, z: 1250 };
+    for (let i = 0; i < 90; i++) drive(c, 1, 0, 1 / 30, [], [], 45);
+    return c;
+  };
+  const straight = go();
+  drive(straight, 0, 0, 1 / 30, [], [], 45, true);
+  expect(straight.lat).toBe(0);
+  const turned = go();
+  let slid = 0;
+  for (let i = 0; i < 30; i++) {
+    drive(turned, 0, 1, 1 / 30, [], [], 45, true);
+    slid = Math.max(slid, Math.abs(turned.lat));
+  }
+  expect(slid).toBeGreaterThan(5);
+  for (let i = 0; i < 90; i++) drive(turned, 0, 0, 1 / 30, [], [], 45);
+  expect(Math.abs(turned.lat)).toBeLessThan(0.1);
 });

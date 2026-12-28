@@ -1,3 +1,5 @@
+import { musicOff, onMusic } from "./app/music";
+
 /**
  * Звуки прогулки: дверь хлопнула или щёлкнула замком, стул стукнул ножками, ладони хлопнули. Считаются на месте из шума, файлов нет.
  * Звучат только в ответ на действие самого человека или рядом с ним.
@@ -109,20 +111,21 @@ export function play(sound: Sound, far = 0) {
   }
 }
 
-let motor: { pitch: OscillatorNode; low: OscillatorNode; tone: BiquadFilterNode; loud: GainNode; pipe: AudioBufferSourceNode; puff: GainNode } | null = null;
+let motor: { pitch: OscillatorNode; low: OscillatorNode; tone: BiquadFilterNode; loud: GainNode; pipe: AudioBufferSourceNode; puff: GainNode; squeal: GainNode } | null = null;
 /** был ли нажат газ в прошлый раз и когда выхлоп стрелял */
 let pressed = false;
 let popped = 0;
 /** на какой передаче какая скорость, км/ч: при переключении обороты падают */
-const GEARS = [0, 18, 36, 58, 82, 130];
+const GEARS = [0, 30, 60, 95, 135, 185, 260];
 
 /** Мотор своей машины: обороты по скорости, под газом — громче и звонче. null — заглушить */
-export function engine(run: { speed: number; gas: number } | null) {
+export function engine(run: { speed: number; gas: number; /** занос: скорость вбок */ slide?: number } | null) {
   if (!ctx || ctx.state !== "running") return;
   const t = ctx.currentTime;
-  if (!run || document.hidden) {
+  if (!run || document.hidden || musicOff()) {
     if (!motor) return;
-    const { pitch, low, loud, pipe, puff } = motor;
+    const { pitch, low, loud, pipe, puff, squeal } = motor;
+    squeal.gain.setTargetAtTime(0, t, 0.05);
     loud.gain.setTargetAtTime(0, t, 0.08);
     puff.gain.setTargetAtTime(0, t, 0.08);
     pipe.stop(t + 0.5);
@@ -161,16 +164,25 @@ export function engine(run: { speed: number; gas: number } | null) {
     puff.gain.value = 0;
     pipe.connect(muffler).connect(beat).connect(puff).connect(ctx.destination);
     pipe.start();
-    motor = { pitch, low, tone, loud, pipe, puff };
+    // шины по снегу в заносе: тот же шум, но узкой высокой полосой
+    const grit = ctx.createBiquadFilter();
+    grit.type = "bandpass";
+    grit.frequency.value = 1150;
+    grit.Q.value = 2.5;
+    const squeal = ctx.createGain();
+    squeal.gain.value = 0;
+    pipe.connect(grit).connect(squeal).connect(ctx.destination);
+    motor = { pitch, low, tone, loud, pipe, puff, squeal };
   }
   const kmh = Math.abs(run.speed) * 3.6;
   const gear = Math.max(1, GEARS.findIndex((g) => kmh < g));
   const revs = Math.min(1, (kmh - GEARS[gear - 1]) / (GEARS[gear] - GEARS[gear - 1]));
-  const hz = 42 + revs * 62 + gear * 7 + Math.abs(run.gas) * 6;
+  const hz = 42 + revs * 62 + gear * 6 + Math.abs(run.gas) * 6;
   motor.pitch.frequency.setTargetAtTime(hz, t, 0.07);
   motor.low.frequency.setTargetAtTime(hz / 2, t, 0.07);
   motor.tone.frequency.setTargetAtTime(260 + hz * 3 + Math.abs(run.gas) * 500, t, 0.1);
   motor.loud.gain.setTargetAtTime(0.07 + Math.abs(run.gas) * 0.06 + revs * 0.03, t, 0.1);
+  motor.squeal.gain.setTargetAtTime(Math.min(0.4, Math.max(0, Math.abs(run.slide ?? 0) - 1.5) * 0.07), t, 0.05);
   motor.puff.gain.setTargetAtTime(0.2 + Math.abs(run.gas) * 0.22, t, 0.12);
   const gas = run.gas > 0.5;
   if (pressed && !gas && kmh > 25 && t - popped > 1.5) {
@@ -179,4 +191,23 @@ export function engine(run: { speed: number; gas: number } | null) {
   }
   pressed = gas;
 }
+onMusic(() => musicOff() && engine(null));
 if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => document.hidden && engine(null));
+
+/** Чужой голос по рации. Очередь: двое разом не перебивают друг друга */
+let until = 0;
+export function playVoice(data: string) {
+  if (!ctx || ctx.state !== "running" || document.hidden) return;
+  const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  void ctx.decodeAudioData(bytes.buffer).then(
+    (buffer) => {
+      const source = ctx!.createBufferSource();
+      source.buffer = buffer;
+      source.connect(ctx!.destination);
+      until = Math.max(ctx!.currentTime, until);
+      source.start(until);
+      until += buffer.duration;
+    },
+    () => {}, // телефон не понял запись
+  );
+}

@@ -5,17 +5,18 @@ import { Music, Pause } from "lucide-react";
 import { haptic } from "@/lib/telegram/webapp-client";
 
 /**
- * Музыка одна на всё приложение: играет и на главной, и в зале. Включается сама при входе; если телефон не даёт
- * звук без касания — с первым касанием экрана. Выключил человек — это запоминается, и сама она больше не включится.
+ * Музыка одна на всё приложение: играет и на главной, и в зале. Сама не включается — только кнопкой.
+ * Выключенная запоминается: тогда молчит и мотор.
  * Свернули приложение — замолкает, вернулись — продолжает.
  * На общей прогулке музыка одна на всех, как свет: кнопка включает и выключает её у каждого, и все слышат одно и то же место песни.
- * Кто выключил её у себя раньше, тому сама она и там не включится.
  */
 const OFF_KEY = "musicOff";
 let audio: HTMLAudioElement | null = null;
 let on = false;
 /** На общей прогулке: играет ли музыка в зале. null — человек слушает один */
 let hall: boolean | null = null;
+/** Играла у меня, но в общем зале её выключили: включат обратно — заиграет снова */
+let held = false;
 /** Сколько окон просят тишины */
 let quiet = 0;
 const watchers = new Set<() => void>();
@@ -45,25 +46,16 @@ const align = () => {
   if (Math.min(off, length - off) > 0.4) audio.currentTime = at;
 };
 
-/** Касания, после которых браузер разрешает звук */
-const GESTURES = ["pointerup", "touchend", "click", "keydown"] as const;
-const onGesture = (e: Event) => {
-  // своё нажатие кнопка музыки обработает сама
-  if (!(e.target instanceof Element && e.target.closest("[data-music]"))) start();
-};
-const forgetGestures = () => GESTURES.forEach((g) => window.removeEventListener(g, onGesture, true));
-
 const start = () =>
   player()
     .play()
     .then(
       () => {
-        forgetGestures();
         if (document.hidden || quiet) audio?.pause();
         else align();
         set(true);
       },
-      () => {}, // пока нельзя: ждём касания
+      () => {}, // телефон не дал звук: нажмут ещё раз
     );
 
 const remember = (off: boolean) => {
@@ -86,31 +78,28 @@ export function hallMusic(next?: number): number {
   if (next !== undefined) {
     hall = next !== 0;
     if (!hall && on) {
+      held = true;
       audio?.pause();
       set(false);
-    } else if (hall && !on && !muted()) void start();
-    else align();
+    } else if (hall && held) {
+      held = false;
+      void start();
+    } else align();
   }
   return hall === false ? 0 : 1;
 }
 /** Вышел из общего зала: дальше человек слушает один */
 export function leaveHallMusic() {
-  const silent = hall === false;
   hall = null;
-  if (silent && !on && !muted()) void start();
+  if (held) {
+    held = false;
+    void start();
+  }
 }
 
-/** Включить при входе. Возвращает отмену ожидания касания */
-export function autoplayMusic() {
-  if (muted() || on) return;
-  GESTURES.forEach((g) => window.addEventListener(g, onGesture, true));
-  void start();
-  return forgetGestures;
-}
-
-function toggle() {
+export function toggle() {
   haptic("tap");
-  forgetGestures();
+  held = false;
   // в общем зале выключают музыку зала, а не свою: в другой раз она снова заиграет сама
   if (hall === null || !on) remember(on);
   if (hall !== null) hall = !on;
@@ -118,6 +107,10 @@ function toggle() {
   player().pause();
   set(false);
 }
+
+/** Человек выключил музыку: мотор тоже молчит */
+export const musicOff = () => !on && muted();
+export const onMusic = (w: () => void) => void watchers.add(w);
 
 /** Пока человек играет на рояле, музыка молчит. Возвращает, как её вернуть. На iPhone громкость страницам не подчиняется, поэтому пауза */
 export function quietMusic(): () => void {

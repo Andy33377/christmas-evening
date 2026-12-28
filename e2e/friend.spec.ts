@@ -272,46 +272,23 @@ for (const [name, handler] of [
   });
 }
 
-test("музыка включается сама, не прерывается между разделами; выключенная не включается снова", async ({ page }) => {
+test("музыка сама не включается: только кнопкой, и не прерывается между разделами", async ({ page }) => {
   await openMiniApp(page, 301);
   const off = page.getByRole("button", { name: "Выключить музыку" });
   const on = page.getByRole("button", { name: "Включить музыку" });
-  await openTab(page, "Тайный друг"); // если звук без касания запрещён, хватает этого
-  await openTab(page, "Главная");
-  await expect(off).toBeVisible();
-  await off.click();
-  await expect(on).toBeVisible();
-
-  await page.reload();
   await openTab(page, "Тайный друг");
   await openTab(page, "Главная");
   await page.waitForTimeout(1000);
   await expect(on).toBeVisible();
   await on.click();
   await expect(off).toBeVisible();
-});
-
-test("звук без касания запрещён: музыка ждёт первого касания, кнопка с первого раза включает", async ({ page }) => {
-  await page.addInitScript(() => {
-    const play = HTMLMediaElement.prototype.play;
-    let touched = false;
-    window.addEventListener("pointerup", () => void (touched = true), true);
-    HTMLMediaElement.prototype.play = function () {
-      return touched ? play.call(this) : Promise.reject(new DOMException("", "NotAllowedError"));
-    };
-  });
-  await openMiniApp(page, 301);
-  await page.waitForTimeout(500);
-  await page.getByRole("button", { name: "Включить музыку" }).click();
-  await expect(page.getByRole("button", { name: "Выключить музыку" })).toBeVisible();
-  await page.waitForTimeout(500);
-  await expect(page.getByRole("button", { name: "Выключить музыку" })).toBeVisible();
+  await openTab(page, "Тайный друг");
+  await openTab(page, "Главная");
+  await expect(off).toBeVisible();
 
   await page.reload();
-  await page.waitForTimeout(500);
-  await expect(page.getByRole("button", { name: "Включить музыку" })).toBeVisible();
-  await page.getByRole("heading", { name: "Рождественский" }).click();
-  await expect(page.getByRole("button", { name: "Выключить музыку" })).toBeVisible();
+  await page.waitForTimeout(1000);
+  await expect(on).toBeVisible();
 });
 
 test("общая прогулка: двое видят друг друга, чат и уход", async ({ browser }) => {
@@ -396,6 +373,8 @@ test("общая прогулка: кто в зале, музыка одна н�
   // музыка: выключил один — у второго тоже тихо
   const off = (page: Page) => page.getByRole("button", { name: "Выключить музыку" });
   const on = (page: Page) => page.getByRole("button", { name: "Включить музыку" });
+  await on(anna).click();
+  await on(boris).click();
   await expect(off(boris)).toBeVisible();
   await off(anna).click();
   await expect(on(boris)).toBeVisible({ timeout: 15_000 });

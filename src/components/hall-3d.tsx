@@ -8,7 +8,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HALL, SEATS, TABLES } from "@/lib/hall-layout";
 import { isNpcId, LOCALS, type Look, type Npc } from "@/lib/game/npc";
 import { CHAINS, outdoors, type Part } from "@/lib/rooms";
-import { astray, atSwitches, atTithe, ceilingAt, chairAhead, clearance, deskChair, doorAhead, doorOpen, doorWaits, dropChair, escape, eyeRoom, floorAt, free, heldChair, holdChair, isOpen, knocks, leash, LIFT, move, openPart, partAt, pinChairs, pinned, placeNumber, pushing, resetWalk, setDoor, SIT_SECONDS, sitting, switchAhead, takeChair, turn, waitsAhead, WALK, WALK_START, type Chair, type Spot } from "@/lib/walk";
+import { bump, astray, atSwitches, atTithe, ceilingAt, chairAhead, clearance, deskChair, doorAhead, doorOpen, doorWaits, dropChair, escape, eyeRoom, floorAt, free, heldChair, holdChair, isOpen, knocks, leash, LIFT, move, openPart, partAt, pinChairs, pinned, placeNumber, pushing, resetWalk, setDoor, SIT_SECONDS, sitting, switchAhead, takeChair, turn, waitsAhead, WALK, WALK_START, type Chair, type Spot } from "@/lib/walk";
 import { CORRIDOR, LAMPS, seatById, STAGE_FOCUS, toWorld, VENUE } from "@/lib/venue";
 import { Snowfall } from "./app/winter";
 import { createHallScene } from "./hall-scene";
@@ -35,7 +35,7 @@ import { avatarOf } from "./npc-look";
 import { loadGuests, type Avatar } from "./people";
 import { TitheSheet } from "./tithe-sheet";
 import { ChatFeed, ChatPanel, type ChatLine } from "./walk-chat";
-import { DRIVER, PASSENGER, PHRASES, SALAM } from "@/lib/online/protocol";
+import { DRIVER, PASSENGER, PHRASES, SALAM, VOICED } from "@/lib/online/protocol";
 import { GATE } from "@/lib/car";
 import type { Deed } from "@/lib/game/rules";
 import { censor } from "../../server/online/censor.mjs";
@@ -43,7 +43,8 @@ import { ActionWheel, Ask, type ActionId } from "./walk-actions";
 import { ANSWER_MS, dealMs, passMs, type Deal } from "@/lib/online/deal";
 import { createCheer, dealPose, GIFT_GAP } from "./gift";
 import { HUG_GAP, HUG_MS, HUG_SIDE, hugAt, SHAKE_GAP, SHAKE_MS, SHAKE_REACH, shakeAt } from "./hug";
-import { engine, play, readySounds } from "./sounds";
+import { engine, play, playVoice, readySounds } from "./sounds";
+import { closeMic, talk } from "./voice";
 import { useShop } from "./use-shop";
 import { GEAR, giftBit, ITEMS, PROPOSE, type ItemId } from "@/lib/shop/items";
 import { gearSample } from "./gear";
@@ -120,7 +121,7 @@ const ARM = 0.48;
 /** С какого расстояния створку можно открыть нажатием на неё, м */
 const DOOR_TAP = 2.4;
 
-type Api = { focusTable: (n: number, seatId?: string) => void; stageView: (id: string) => void; cover: () => void; ready: (h: Look) => Promise<void>; walk: () => void; join: (h: Look) => void; wear: (mask: number) => void; renew: () => void; /** взять поручение; null — отложить */ errand: (id: Deed | null) => void; /** общая вещь на сервере прогулки; false — связи нет или в зале больше никого */ flag: (key: number, value: number) => boolean; leaveStageView: () => void; reset: () => void; invalidate: () => void; /** снять то, что видно; null — не вышло */ snap: () => Promise<Snapshot | null>; /** встать спиной к фотозоне */ pose: () => void; cam: Camcorder; hall: ReturnType<typeof createHallScene> };
+type Api = { /** голос по рации */ voice: (mime: string, data: string) => void; focusTable: (n: number, seatId?: string) => void; stageView: (id: string) => void; cover: () => void; ready: (h: Look) => Promise<void>; walk: () => void; join: (h: Look) => void; wear: (mask: number) => void; renew: () => void; /** взять поручение; null — отложить */ errand: (id: Deed | null) => void; /** общая вещь на сервере прогулки; false — связи нет или в зале больше никого */ flag: (key: number, value: number) => boolean; leaveStageView: () => void; reset: () => void; invalidate: () => void; /** снять то, что видно; null — не вышло */ snap: () => Promise<Snapshot | null>; /** встать спиной к фотозоне */ pose: () => void; cam: Camcorder; hall: ReturnType<typeof createHallScene> };
 
 const TAP_PX = 8;
 /** Стена зала с дверью в коридор */
@@ -197,6 +198,9 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
     api.current?.invalidate();
   }, [cabin]);
   const speed = useRef<HTMLSpanElement>(null);
+  const [talking, setTalking] = useState(false);
+  /** пока микрофон открывается, палец могли уже убрать */
+  const mic = useRef<{ held: boolean; stop: (() => void) | null }>({ held: false, stop: null });
   /** камера студии Эдика: в инвентаре ли она, смотрит ли человек в неё и что снято */
   const [cam, setCam] = useState<CamView>(NO_CAMERA);
   const compass = useRef<HTMLSpanElement>(null);
@@ -945,7 +949,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       const was = car.yaw;
       const passenger = errands.riding();
       const inside = cabinRef.current;
-      const hit = passenger ? 0 : errands.drive(dt, inp.ahead, inp.side, others.people().filter((p) => p.seat < DRIVER));
+      const hit = passenger ? 0 : errands.drive(dt, inp.ahead, inp.side, others.people().filter((p) => p.seat < DRIVER), inp.brake);
       if (hit > 1) {
         play("slam", 4);
         haptic("heavy");
@@ -995,7 +999,8 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       errands.cabin(inside, (car as { wheel?: number }).wheel ?? 0);
       const shown = String(kmh(car.v));
       if (speed.current && speed.current.textContent !== shown) speed.current.textContent = shown;
-      engine({ speed: car.v, gas: passenger ? 0 : inp.ahead });
+      const slide = (car as { lat?: number }).lat ?? 0;
+      engine({ speed: car.v, gas: passenger ? 0 : inp.ahead, slide });
       controls.target.copy(camera.position).add(heading);
       camera.lookAt(controls.target);
       // чем быстрее, тем шире угол: так чувствуется скорость
@@ -1009,7 +1014,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       offerTithe(false);
       offerDesk(false);
       online?.send({ x: car.x, z: car.z, feet: car.y, yaw: car.yaw, sit: 1, low: 0, pray: 0, hold: 0, kneel: 0, air: false, seat: (passenger ? PASSENGER : DRIVER) + errands.carIndex()!, out: 0 });
-      return Math.abs(car.v) > 0 || Math.abs(inp.ahead) > 0.05 || turned || w.quake > 0 || Math.abs(near(w.yaw, car.yaw)) > 0.01 || Math.abs(w.boom - reach) > 0.01 || camera.fov !== wide;
+      return Math.abs(car.v) > 0 || slide !== 0 || Math.abs(inp.ahead) > 0.05 || turned || w.quake > 0 || Math.abs(near(w.yaw, car.yaw)) > 0.01 || Math.abs(w.boom - reach) > 0.01 || camera.fov !== wide;
     };
     const dodge = new THREE.Vector3();
     const stepWalk = (dt: number) => {
@@ -1020,6 +1025,8 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
         return stepDrive(dt);
       }
       const inp = walkInput.current;
+      // чужая машина не проходит сквозь человека, а отодвигает его
+      if (!w.chair && !w.hug) w.at = bump(w.at, hall.traffic());
       // обнимаются — камера отходит в сторону и показывает обоих
       const hugging = w.hug;
       // за рулём, на стуле и в объятиях не снимают
@@ -1714,6 +1721,10 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
           onDeal,
           onGift: (receipt) => cb.current.claim(receipt),
           onHear: (name, text) => cb.current.hear(name, text),
+          onVoice: (name, data) => {
+            cb.current.hear(name, "🎙 говорит");
+            playVoice(data);
+          },
           onLamps: (on) => hall.switches.set(on),
           onWorld: shared.onWorld,
           onChange: () => invalidate(),
@@ -1721,6 +1732,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
         online.setHero(name);
         void dressUp(name);
       },
+      voice: (mime, data) => online?.voice(mime, data),
       // зал уже готов под меню, поэтому человек сразу стоит в нём, без пролёта
       walk() {
         void openDoor();
@@ -1792,6 +1804,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
         setDriving(false);
         setRiding(false);
         engine(null);
+        closeMic();
         resetWalk(); // стулья и двери снова на местах
         hall.stepRooms(1e6);
         hall.arrange(false); // места выбирают за столами
@@ -1882,6 +1895,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
     return () => {
       disposed = true;
       engine(null);
+      closeMic();
       online?.leave();
       others.dispose();
       window.removeEventListener("pointerup", waken, true);
@@ -2050,6 +2064,31 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
           onChat={(open) => setOpened(open ? "chat" : null)}
           tithe={atBox}
           onTithe={() => setOpened("tithe")}
+          voice={
+            together && server >= VOICED
+              ? {
+                  talking,
+                  onTalk: (on) => {
+                    const m = mic.current;
+                    m.held = on;
+                    setTalking(on);
+                    readySounds();
+                    if (!on) {
+                      m.stop?.();
+                      m.stop = null;
+                      return;
+                    }
+                    talk((mime, data) => {
+                      api.current?.voice(mime, data);
+                      hear("", "🎙 отправлено", true);
+                    }).then(
+                      (stop) => (m.held ? (m.stop = stop) : stop()),
+                      () => setToast("Микрофон не дали. Разрешите его в настройках телефона"),
+                    );
+                  },
+                }
+              : null
+          }
           driving={driving}
           riding={riding}
           cabin={cabin}
@@ -2122,7 +2161,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
         />
       )}
       {walking && toast && (
-        <p role="status" className="fade pointer-events-none fixed inset-x-6 top-[calc(var(--safe-top)+120px)] z-30 mx-auto w-fit rounded-2xl bg-night/85 px-4 py-2 text-center text-[14px] leading-snug text-ivory">
+        <p role="status" className={`${driving ? "top-[calc(var(--safe-top)+70px)] max-w-64" : "top-[calc(var(--safe-top)+120px)]"} fade pointer-events-none fixed inset-x-6 z-30 mx-auto w-fit rounded-2xl bg-night/85 px-4 py-2 text-center text-[14px] leading-snug text-ivory`}>
           {toast}
         </p>
       )}

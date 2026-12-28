@@ -36,6 +36,8 @@ export type Online = {
   send(pose: Pose): void;
   /** готовая фраза (её номер) или своё сообщение */
   say(what: number | string): void;
+  /** кусок голоса по рации */
+  voice(mime: string, data: string): void;
   /** щёлкнул выключателем: свет меняется у всех */
   lamp(i: number, on: boolean): void;
   setHero(hero: Look): void;
@@ -70,7 +72,7 @@ const plain = (look: Look): Hero => (isNpcId(look) ? NPCS[look].base : look);
  * onWorld — перемены в дверях, стульях и свете (fresh — всё целиком, только что вошли),
  * onChange — пора нарисовать кадр.
  */
-export function joinHall({ hero: look, wear = 0, onCount, onServer, onHear, onAct, onDeal, onGift, onLamps, onWorld, onChange }: { hero: Look; wear?: number; onCount: (n: number | null) => void; onServer: (version: number) => void; onHear: (name: string, text: string) => void; onAct: (who: number, kind: "ask" | "hug", target: number) => void; onDeal: (from: number, to: number, deal: Deal) => void; onGift: (receipt: string) => void; onLamps: (on: boolean[]) => void; onWorld: (news: News, fresh: boolean) => void; onChange: () => void }): Online {
+export function joinHall({ hero: look, wear = 0, onCount, onServer, onHear, onVoice, onAct, onDeal, onGift, onLamps, onWorld, onChange }: { hero: Look; wear?: number; onCount: (n: number | null) => void; onServer: (version: number) => void; onHear: (name: string, text: string) => void; onVoice?: (name: string, data: string) => void; onAct: (who: number, kind: "ask" | "hug", target: number) => void; onDeal: (from: number, to: number, deal: Deal) => void; onGift: (receipt: string) => void; onLamps: (on: boolean[]) => void; onWorld: (news: News, fresh: boolean) => void; onChange: () => void }): Online {
   const others: Online["others"] = new Map();
   const deals: Online["deals"] = new Map();
   let hero = plain(look);
@@ -172,6 +174,8 @@ export function joinHall({ hero: look, wear = 0, onCount, onServer, onHear, onAc
       talker.said = { text: clean, at: performance.now() };
       onHear(talker.name, clean);
     }
+    const speaker = m.au && others.get(m.au[0]);
+    if (speaker) onVoice?.(speaker.name, m.au![2]);
     if (m.l && settled("l", m.by ?? me ?? 0)) onLamps(m.l.map((v) => v === 1));
     const worn = m.w && others.get(m.w[0]);
     if (worn) worn.wear = m.w![1];
@@ -309,6 +313,7 @@ export function joinHall({ hero: look, wear = 0, onCount, onServer, onHear, onAc
       post(["l", i, on ? 1 : 0]);
     },
     say: (what) => void post([typeof what === "number" ? "p" : "m", what]),
+    voice: (mime, data) => void post(["au", mime, data]),
     setHero(to) {
       const next = plain(to);
       if (next === hero) return;

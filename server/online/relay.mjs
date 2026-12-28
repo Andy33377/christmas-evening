@@ -13,7 +13,8 @@ const MAX_PEOPLE = 100;
 const MAX_WAITING = 200;
 const HERO = /^[a-g]$/;
 /** Что умеет сервер: 2 — свои сообщения в чате, 3 — жёлтый свитер «g» (только с отметкой в пропуске), 4 — общий свет, вещи, объятия, персонажи c–f, 5 — подарки и предложение, 6 — общие двери, стулья, весь свет, слайды и дядя Коля. По нему телефон решает, что предлагать */
-const VERSION = 6;
+const VERSION = 7;
+const VOICE = ["audio/mp4", "audio/webm"];
 /** Все вещи сразу: 1 кольцо, 2 букет, 4 бенгальский огонь (src/lib/shop/items.ts) */
 const WEAR = 7;
 /** Приглашений обняться за 10 секунд, сколько приглашение действует и как близко надо стоять, см */
@@ -98,9 +99,9 @@ export function startRelay({ secret, port = 8080, host, keepMs = 120_000 }) {
     res.writeHead(req.url === "/health" ? 200 : 404, { "Content-Type": "text/plain" });
     res.end(req.url === "/health" ? "ok" : "");
   });
-  const wss = new WebSocketServer({ server: http, maxPayload: 1024, perMessageDeflate: false });
+  const wss = new WebSocketServer({ server: http, maxPayload: 131072, perMessageDeflate: false });
   // у кого связь не успевает, тот пропускает кадры, а не копит их
-  const send = (p, data) => p.ws.readyState === 1 && p.ws.bufferedAmount < 65536 && p.ws.send(data);
+  const send = (p, data) => p.ws.readyState === 1 && p.ws.bufferedAmount < 262144 && p.ws.send(data);
   const others = (me, make) => {
     for (const p of people.values()) if (p !== me) send(p, JSON.stringify(make(p)));
   };
@@ -160,6 +161,8 @@ export function startRelay({ secret, port = 8080, host, keepMs = 120_000 }) {
       clicks = CLICKS;
       asks = ASKS;
     }, 10_000);
+    let voices = 3;
+    const revoice = setInterval(() => (voices = 3), 5000);
     const refill = setInterval(() => (left = 80), 1000);
     const late = setTimeout(() => me || ws.close(4003, "нет пропуска"), 5000);
     ws.alive = true;
@@ -175,6 +178,8 @@ export function startRelay({ secret, port = 8080, host, keepMs = 120_000 }) {
       }
       if (!Array.isArray(m)) return ws.close(1003);
       const [kind, a, b] = m;
+      // длинным бывает только голос
+      if (kind !== "au" && raw.length > 1024) return ws.close(1009);
       if (!me) {
         const pass = kind === "t" && HERO.test(b) ? readTicket(a, secret) : null;
         if (!pass) return ws.close(4003, "нет пропуска");
@@ -184,7 +189,10 @@ export function startRelay({ secret, port = 8080, host, keepMs = 120_000 }) {
         me.hero = a;
         others(me, () => ({ h: [me.id, a] }));
       } else if (kind === "p" && Number.isInteger(a) && a >= 0 && a < 16) others(me, () => ({ p: [me.id, a] }));
-      else if (kind === "m") {
+      else if (kind === "au") {
+        // голос по рации: не храним и не разбираем, только пересылаем; не чаще трёх кусков за пять секунд
+        if (VOICE.includes(a) && typeof b === "string" && b.length <= 120000 && /^[A-Za-z0-9+/]+=*$/.test(b) && --voices >= 0) others(me, () => ({ au: [me.id, a, b] }));
+      } else if (kind === "m") {
         const text = censor(cleanText(a));
         if (text && --texts >= 0) others(me, () => ({ m: [me.id, text] }));
       } else if (kind === "w" && Number.isInteger(a)) {
@@ -268,6 +276,7 @@ export function startRelay({ secret, port = 8080, host, keepMs = 120_000 }) {
     });
     ws.on("close", () => {
       clearInterval(refill);
+      clearInterval(revoice);
       clearInterval(allow);
       clearTimeout(late);
       if (!me || !people.delete(me.id)) return;

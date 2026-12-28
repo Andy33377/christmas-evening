@@ -3,6 +3,7 @@ import { held, junctions, stopsOn } from "@/lib/traffic";
 import { loadTile } from "./venue-model";
 import * as THREE from "three";
 import { CITY, HOUSES, ROADS } from "@/lib/city";
+import { addPosts } from "@/lib/walk";
 import { citySigns, createSigns } from "./city-signs";
 import type { CarKit } from "./cars";
 import { carAt, createCars, createNearHouses, ringRoad, type HouseKit, type Lane } from "./city-houses";
@@ -352,6 +353,7 @@ function treeTexture(): THREE.CanvasTexture {
 }
 
 function createTrees(): THREE.Mesh {
+  const trunks: { x: number; z: number }[] = [];
   const q = random(2026);
   const [at, look]: number[][] = [[], []];
   const taken = new Set<number>();
@@ -361,6 +363,7 @@ function createTrees(): THREE.Mesh {
   const plant = (x: number, z: number, h: number) => {
     if (!outside(x, z, 1) || taken.has(key(x, z))) return;
     at.push(x, GROUND - 0.1, z);
+    trunks.push({ x, z });
     look.push(h, Math.floor(q() * (q() > 0.4 ? 3 : 4)), q());
   };
   // вдоль улиц и во дворах за домами
@@ -369,6 +372,7 @@ function createTrees(): THREE.Mesh {
     plant(p.x - p.dz * off, p.z + p.dx * off, 5 + q() * 4);
   }
   for (const b of HOUSES) if (q() > 0.55) plant(b.x + (q() - 0.5) * 26, b.z + (q() - 0.5) * 26, 4 + q() * 4);
+  addPosts(trunks, 0.18);
   const g = instanced(new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), { at: [at, 3], look: [look, 3] });
   const m = new THREE.ShaderMaterial({
     uniforms: { map: { value: treeTexture() } },
@@ -508,6 +512,8 @@ export function createCity(kit: HouseKit | null = null, models: CarKit | null = 
   for (const l of lanes) l.stops = stopsOn(l.pts, l.len, crossings);
   const signals = createTrafficLights(crossings, HAZE);
   group.add(createCurbs(ROADS, (x, z) => outside(x, z, 1), HAZE), createLampPosts(lamps, HAZE), signals.group);
+  addPosts(lamps.filter(([x, z]) => outside(x, z, 1)).map(([x, z]) => ({ x, z })), 0.14);
+  addPosts(signals.posts.filter((p) => outside(p.x, p.z, 1)), 0.12);
   let before = twinkle.value;
   traffic.onBeforeRender = (_, __, camera) => {
     const now = twinkle.value;

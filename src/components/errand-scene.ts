@@ -7,6 +7,7 @@ import { BAYS, CARS, isNpc, PASSERS, STUDIO, type Npc, type Place, type PropId, 
 import type { Deed } from "@/lib/game/rules";
 import { isLocal, LOCALS, NPCS, type LocalId } from "@/lib/game/npc";
 import { createPasser, stepPasser, type Passer } from "@/lib/passer";
+import { createSkid } from "./car-effects";
 import { REGISTER } from "@/lib/venue";
 import { doorOpen, floorAt, free, parkCars, setDoor, sight, toCar, type Car, type Spot } from "@/lib/walk";
 import { dropProps, hold, prop } from "./errand-props";
@@ -51,7 +52,7 @@ type Host = {
 type Who = keyof typeof PASSERS;
 const WHO = Object.keys(PASSERS) as Who[];
 /** машина дедушки и спорткар: тип, краска и предел скорости на улицах города, м/с */
-const PAINT: [CarKind, number, number][] = [["sedan", 0xa8895a, 14], ["sport", 0xb3121f, 30]];
+const PAINT: [CarKind, number, number][] = [["sedan", 0xa8895a, 38], ["sport", 0xb3121f, 69.5]];
 /** Столько мест бывает в одном шаге */
 const PINS = 6;
 const NEAR_NPC = 2;
@@ -73,6 +74,8 @@ export type ErrandScene = ReturnType<typeof createErrands>;
 export function createErrands({ hall, prepare, local, note, done, points, finish, onView, open, camera: hasCamera, invalidate }: Host) {
   const group = new THREE.Group();
   hall.scene.add(group);
+  const skid = createSkid();
+  hall.scene.add(skid.group);
   let run: Run | null = null;
   /** последнее дело отправлено на сервер, ждём ответа */
   let sending = false;
@@ -413,7 +416,7 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
       autos[i].set(1);
       park();
       play("latch");
-      note(doorOpen(GATE.key) ? "Поехали! Джойстик вперёд — газ, назад — тормоз и задний ход" : "Поехали! Чтобы открыть ворота, подъедьте к ним и посигнальте");
+      note(doorOpen(GATE.key) ? "Поехали! Назад — кнопкой «Вперёд / Назад»" : "Поехали! Чтобы открыть ворота, подъедьте к ним и посигнальте");
       invalidate();
     },
     /** выйти из машины; null — двери не открыть, тесно */
@@ -432,6 +435,8 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
       }
       this.cabin(false);
       riding = false;
+      c.lat = 0;
+      skid.step(null, 10);
       mine = null;
       park();
       play("latch");
@@ -467,14 +472,15 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
       return true;
     },
     /** газ и руль; возвращает силу удара */
-    drive(dt: number, ahead: number, side: number, walkers: readonly Spot[]): number {
+    drive(dt: number, ahead: number, side: number, walkers: readonly Spot[], brake = false): number {
       const c = cars[mine!];
       const v = c.v;
       const block = people.filter((p) => p.body && !p.real && !(passenger(run) === p.who)).map((p) => p.me.at);
-      const hit = drive(c, ahead, side, dt, [...others(), ...hall.traffic()], [...walkers, ...block], PAINT[mine!][2]);
+      const hit = drive(c, ahead, side, dt, [...others(), ...hall.traffic()], [...walkers, ...block], PAINT[mine!][2], brake);
       const a = autos[mine!];
       if (dt > 0) a.dip += (THREE.MathUtils.clamp((c.v - v) / dt, -9, 9) * 0.0045 - a.dip) * (1 - Math.exp(-dt * 6));
       a.lean += (c.wheel * c.v * 0.012 - a.lean) * (1 - Math.exp(-dt * 6));
+      skid.step(c, dt);
       const step = run && stepOf(run);
       if (run && step?.kind === "ride" && !sending) {
         const { bay, car } = step;
@@ -497,7 +503,7 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
         autos[i]?.set(1);
         moved ||= Math.hypot(d.x - cars[i].x, d.z - cars[i].z) > 0.005;
         // скорость чужой машины — по пройденному за четверть секунды: по ней пассажир видит спидометр и слышит мотор
-        if (i === mine && now - mark.at >= 250) mark = { x: d.x, z: d.z, at: now, speed: Math.min(40, Math.hypot(d.x - mark.x, d.z - mark.z) / Math.max(0.25, (now - mark.at) / 1000)) };
+        if (i === mine && now - mark.at >= 250) mark = { x: d.x, z: d.z, at: now, speed: Math.min(70, Math.hypot(d.x - mark.x, d.z - mark.z) / Math.max(0.25, (now - mark.at) / 1000)) };
         Object.assign(cars[i], { x: d.x, z: d.z, yaw: d.yaw, y: d.feet, v: i === mine ? mark.speed : 0 });
       }
       // водитель вышел — машина стоит
@@ -611,6 +617,8 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
       parkCars([]);
     },
     dispose() {
+      skid.group.removeFromParent();
+      skid.dispose();
       disposed = true;
       for (const p of people) {
         hush(p);

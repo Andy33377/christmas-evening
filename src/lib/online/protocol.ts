@@ -72,11 +72,13 @@ export const unpack = ([at, x, z, feet, yaw, body, seat, out]: number[]): { at: 
 };
 
 export type Card = [id: number, hero: Hero, /** у того, кто играет персонажа, — с его ролью (badge в game/npc.ts) */ name: string, state: number[] | null, wear?: number];
-export type FromRelay = { hi?: number; v?: number; all?: Card[]; in?: Card; out?: number; s?: number[][]; h?: [number, Hero]; p?: [number, number]; m?: [number, string]; l?: number[]; w?: [number, number]; a?: [number, "ask" | "hug", number]; o?: [number, number, number, 0 | 1 | 2]; g?: string } & News;
+export type FromRelay = { hi?: number; v?: number; all?: Card[]; in?: Card; out?: number; s?: number[][]; h?: [number, Hero]; p?: [number, number]; m?: [number, string]; /** голос: кто, вид записи, base64 */ au?: [number, string, string]; l?: number[]; w?: [number, number]; a?: [number, "ask" | "hug", number]; o?: [number, number, number, 0 | 1 | 2]; g?: string } & News;
 /** Перемены в общих вещах: первым числом — кто это сделал, стул в чужих руках приходит и тому, кому сервер отказал */
 export type News = { f?: [who: number, key: number, value: number | null][]; c?: number[][]; k?: [who: number, chair: number][]; n?: number[][]; q?: [npc: number, secs: number]; host?: number; by?: number };
 /** С какой версии сервера двери, стулья и свет общие */
 export const SHARED = 6;
+/** С этой версии сервер пересылает голос */
+export const VOICED = 7;
 /** Старый сервер знает только двоих персонажей: входим под похожим, новый называем после */
 export const BASE_HERO: Record<Hero, "a" | "b"> = { a: "a", b: "b", c: "a", d: "b", e: "a", f: "b", g: "a" };
 export const isHero = (v: unknown): v is Hero => HEROES.includes(v as (typeof HEROES)[number]) || v === GOLD;

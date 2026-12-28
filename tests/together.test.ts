@@ -49,7 +49,7 @@ describe("музыка в общем зале", () => {
 
   it("выключил один — молчит у меня, включили — играет с того же места, что у всех", async () => {
     const m = await import("@/components/app/music");
-    m.autoplayMusic();
+    m.toggle();
     await tick();
     expect(sound.paused).toBe(false);
     expect(m.hallMusic()).toBe(1);
@@ -68,10 +68,9 @@ describe("музыка в общем зале", () => {
     await tick();
     expect([sound.paused, m.hallMusic()]).toEqual([false, 1]);
   });
-  it("кто выключил музыку у себя раньше, тому зал её не включает", async () => {
+  it("кто не включал музыку сам, тому зал её не включает", async () => {
     store.set("musicOff", "1");
     const m = await import("@/components/app/music");
-    m.autoplayMusic();
     m.hallMusic(0);
     m.hallMusic(1);
     await tick();
@@ -81,7 +80,7 @@ describe("музыка в общем зале", () => {
   });
   it("за роялем музыка молчит, даже если её включили в зале", async () => {
     const m = await import("@/components/app/music");
-    m.autoplayMusic();
+    m.toggle();
     await tick();
     const back = m.quietMusic();
     m.hallMusic(0);

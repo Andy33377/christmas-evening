@@ -227,7 +227,7 @@ describe("сервер прогулки", () => {
   it("чат: сообщение доходит до остальных чистым, слишком частые не проходят", async () => {
     const a = await join(11);
     const b = await join(12);
-    expect(a.got.find((m) => m.hi)!.v).toBe(6);
+    expect(a.got.find((m) => m.hi)!.v).toBe(7);
     for (const bad of ["", "  \n ", "\u200b\u202e", 5, null, { a: 1 }]) a.say(["m", bad]);
     a.say(["m", " Всем\n\u202e привет! "]);
     await expect.poll(() => b.got.find((m) => m.m)?.m).toEqual([a.got.find((m) => m.hi)!.hi, "Всем привет!"]);
@@ -418,3 +418,4 @@ it("по сети доезжают и дальний край города, и �
   expect(pose.yaw).toBeCloseTo(far.yaw, 2);
   expect(pose.seat).toBe(PASSENGER + 1);
 });
+

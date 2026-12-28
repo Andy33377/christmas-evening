@@ -173,6 +173,38 @@ for (const h of HOUSES) {
       town.get(k)!.push(b);
     }
 }
+/** Столбы и стволы на улицах города: их ставит тот, кто рисует город. Повторная расстановка ничего не добавляет */
+const posted = new Set<string>();
+export function addPosts(list: readonly { x: number; z: number }[], half = 0.2) {
+  for (const { x, z } of list) {
+    const key = `${x.toFixed(1)},${z.toFixed(1)}`;
+    if (posted.has(key)) continue;
+    posted.add(key);
+    const b: Block = { x, z, hw: half, hd: half, cos: 1, sin: 0, y: -0.4, tall: true, part: "yard" };
+    for (let i = Math.floor((x - 3) / GRID); i <= Math.floor((x + 3) / GRID); i++)
+      for (let j = Math.floor((z - 3) / GRID); j <= Math.floor((z + 3) / GRID); j++) {
+        const k = i * 1000 + j;
+        if (!town.has(k)) town.set(k, []);
+        town.get(k)!.push(b);
+      }
+  }
+}
+
+/** Наехала чужая машина: человека отодвигает к ближнему борту, сквозь неё не пройти */
+export function bump(at: Spot, cars: readonly Car[]): Spot {
+  const r = WALK.radius;
+  for (const car of cars) {
+    const b = carBlock(car);
+    const [dx, dz] = [at.x - b.x, at.z - b.z];
+    const [u, v] = [dx * b.cos + dz * b.sin, dz * b.cos - dx * b.sin];
+    const [du, dv] = [b.hw + r - Math.abs(u), b.hd + r - Math.abs(v)];
+    if (du <= 0 || dv <= 0) continue;
+    const [nu, nv] = du < dv ? [u + Math.sign(u || 1) * du, v] : [u, v + Math.sign(v || 1) * dv];
+    return { x: b.x + nu * b.cos - nv * b.sin, z: b.z + nu * b.sin + nv * b.cos };
+  }
+  return at;
+}
+
 /** Препятствия рядом с точкой: мебель и стены церкви и дома города */
 function blocksAt(x: number, z: number): readonly Block[] {
   const own = near.get(cell(x, z)) ?? NONE;

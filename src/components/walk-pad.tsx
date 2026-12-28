@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Armchair, ArrowBigLeft, ArrowBigRight, ArrowBigUp, CarFront, ChevronsDown, ChevronsUp, Circle, DoorClosed, DoorOpen, Eye, Grab, Grip, HandCoins, HandsFolded, Lightbulb, LightbulbOff, Megaphone, MessageCircle, MonitorPlay, PersonStanding, Smartphone, Square, Video, X, Zap, type LucideIcon } from "lucide-react";
+import { Armchair, ArrowBigLeft, ArrowBigRight, ArrowBigUp, ArrowUpDown, Mic, CarFront, ChevronsDown, ChevronsUp, Circle, DoorClosed, DoorOpen, Eye, Grab, Grip, HandCoins, HandsFolded, Lightbulb, LightbulbOff, Megaphone, MessageCircle, MonitorPlay, PersonStanding, Smartphone, Square, Video, X, Zap, type LucideIcon } from "lucide-react";
 import { haptic } from "@/lib/telegram/webapp-client";
 
 /**
@@ -9,8 +9,8 @@ import { haptic } from "@/lib/telegram/webapp-client";
  * копится до ближайшего кадра: поворот головы (px вправо и вниз), приближение камеры (во сколько раз), прыжок, сесть
  * или встать, начать или закончить молитву (стоя или на коленях), предложить обняться или согласиться, сказать фразу (её номер) или своё сообщение, нажатая кнопка света, звёзды положены в ящик, дотронуться до вещи рядом (use) и нажатие на экран (доли экрана, 0…1): им можно щёлкнуть выключателем.
  */
-export type WalkInput = { side: number; ahead: number; run: boolean; low: boolean; lookX: number; lookY: number; zoom: number; jump: boolean; act: boolean; pray: boolean; kneel: boolean; hug: boolean; yes: number | null; /** подарить вещь или сделать предложение */ gift: number | null; /** ответ на подарок */ reply: { from: number; yes: boolean } | null; lamp: number | null; door: boolean; /** захлопнуть дверь с размаху */ slam: boolean; /** взять стул в руки или поставить */ take: boolean; say: number | string | null; gave: boolean; use: boolean; tap: { x: number; y: number } | null };
-export const stillInput = (): WalkInput => ({ side: 0, ahead: 0, run: false, low: false, lookX: 0, lookY: 0, zoom: 1, jump: false, act: false, pray: false, kneel: false, hug: false, yes: null, gift: null, reply: null, lamp: null, door: false, slam: false, take: false, say: null, gave: false, use: false, tap: null });
+export type WalkInput = { side: number; ahead: number; /** педаль тормоза в машине */ brake: boolean; run: boolean; low: boolean; lookX: number; lookY: number; zoom: number; jump: boolean; act: boolean; pray: boolean; kneel: boolean; hug: boolean; yes: number | null; /** подарить вещь или сделать предложение */ gift: number | null; /** ответ на подарок */ reply: { from: number; yes: boolean } | null; lamp: number | null; door: boolean; /** захлопнуть дверь с размаху */ slam: boolean; /** взять стул в руки или поставить */ take: boolean; say: number | string | null; gave: boolean; use: boolean; tap: { x: number; y: number } | null };
+export const stillInput = (): WalkInput => ({ side: 0, ahead: 0, brake: false, run: false, low: false, lookX: 0, lookY: 0, zoom: 1, jump: false, act: false, pray: false, kneel: false, hug: false, yes: null, gift: null, reply: null, lamp: null, door: false, slam: false, take: false, say: null, gave: false, use: false, tap: null });
 /** Что предложить у стула: сесть (и взять его в руки, если он не прибит), встать, поднять упавший, поставить или ничего */
 export type ChairAct = "sit" | "bench" | "stand" | "put" | null;
 /** Дверь перед человеком: что с ней можно сделать */
@@ -82,16 +82,27 @@ function HoldButton({ label, onHold, className, children }: { label: string; onH
 /** За рулём: слева руль стрелками, справа педали. Сцепления нет */
 function DriveControls({ send }: { send: (part: Partial<WalkInput>) => void }) {
   const held = useRef({ left: false, right: false, gas: false, brake: false });
+  /** передача: газ везёт назад */
+  const [back, setBack] = useState(false);
+  const gear = useRef(false);
   const set = (key: "left" | "right" | "gas" | "brake", on: boolean) => {
     const h = held.current;
     h[key] = on;
-    send({ side: Number(h.right) - Number(h.left), ahead: h.brake ? -1 : Number(h.gas) });
+    send({ side: Number(h.right) - Number(h.left), ahead: h.gas && !h.brake ? (gear.current ? -1 : 1) : 0, brake: h.brake });
   };
   // вышли из машины с нажатой педалью — отпускаем
   const out = useRef(send);
-  useEffect(() => () => out.current({ side: 0, ahead: 0 }), []);
+  useEffect(() => () => out.current({ side: 0, ahead: 0, brake: false }), []);
+  const shift = () => {
+    haptic("select");
+    gear.current = !gear.current;
+    setBack(gear.current);
+    set("gas", held.current.gas);
+  };
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-[calc(var(--safe-bottom)+22px)] flex items-end justify-between pl-[calc(var(--safe-left)+16px)] pr-[calc(var(--safe-right)+16px)] short:bottom-[calc(var(--safe-bottom)+8px)]">
+      <div className="flex flex-col items-start gap-3">
+        <PadButton label={back ? "Задняя передача включена" : "Включить заднюю передачу"} text={back ? "Назад" : "Вперёд"} Icon={ArrowUpDown} pressed={back} onPress={shift} className="pointer-events-auto h-12 px-4" />
       <div className="flex gap-3">
         <HoldButton label="Руль влево" onHold={(on) => set("left", on)} className="h-20 w-20 rounded-full">
           <ArrowBigLeft aria-hidden size={36} />
@@ -100,8 +111,9 @@ function DriveControls({ send }: { send: (part: Partial<WalkInput>) => void }) {
           <ArrowBigRight aria-hidden size={36} />
         </HoldButton>
       </div>
+      </div>
       <div className="flex items-end gap-3">
-        <HoldButton label="Тормоз и задний ход" onHold={(on) => set("brake", on)} className="h-20 w-22 rounded-2xl">
+        <HoldButton label="Тормоз" onHold={(on) => set("brake", on)} className="h-20 w-20 rounded-2xl">
           <ChevronsDown aria-hidden size={26} />
           Тормоз
         </HoldButton>
@@ -115,7 +127,7 @@ function DriveControls({ send }: { send: (part: Partial<WalkInput>) => void }) {
 }
 
 /** Управление как в играх от первого лица: джойстик слева, обзор пальцем, кнопки справа; на компьютере — мышь и клавиши. */
-export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, together, chatting, onChat, onActions, tithe, onTithe, thing, racing, news, busy, aim, driving = false, riding = false, cabin = false, onCabin, film = null }: { /** камера студии в руке: finder — смотрит в неё, rec — идёт запись */ film?: { finder: boolean; rec: boolean; onFinder: (yes: boolean) => void; onRecord: () => void } | null; /** за рулём: вместо прыжка — сигнал, вместо остального — выйти */ driving?: boolean; /** сидит рядом с водителем: без педалей и руля */ riding?: boolean; /** вид из салона */ cabin?: boolean; onCabin?: () => void; onInput: (change: (input: WalkInput) => void) => void; chair: ChairAct; door: DoorAct; /** сидит за компьютером с камерами */ desk: boolean; onWatch: () => void; lights: LampState; praying: boolean; /** открыть круг действий */ onActions: () => void; /** в зале есть связь с другими людьми */ together: boolean; chatting: boolean; onChat: (open: boolean) => void; /** рядом ящик для десятины */ tithe: boolean; onTithe: () => void; /** вещь рядом: что с ней можно сделать */ thing: { label: string; Icon: LucideIcon } | null; /** идёт игра на время: сверху её часы */ racing: boolean; /** там же видна награда: подсказка подождёт */ news: boolean; /** открыто окно чата или десятины: кнопки под ним спрятаны */ busy: boolean; aim: boolean }) {
+export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, together, chatting, onChat, onActions, tithe, onTithe, thing, racing, news, busy, aim, voice = null, driving = false, riding = false, cabin = false, onCabin, film = null }: { /** камера студии в руке: finder — смотрит в неё, rec — идёт запись */ film?: { finder: boolean; rec: boolean; onFinder: (yes: boolean) => void; onRecord: () => void } | null; /** рация: talking — идёт запись; null — сервер не умеет голос */ voice?: { talking: boolean; onTalk: (on: boolean) => void } | null; /** за рулём: вместо прыжка — сигнал, вместо остального — выйти */ driving?: boolean; /** сидит рядом с водителем: без педалей и руля */ riding?: boolean; /** вид из салона */ cabin?: boolean; onCabin?: () => void; onInput: (change: (input: WalkInput) => void) => void; chair: ChairAct; door: DoorAct; /** сидит за компьютером с камерами */ desk: boolean; onWatch: () => void; lights: LampState; praying: boolean; /** открыть круг действий */ onActions: () => void; /** в зале есть связь с другими людьми */ together: boolean; chatting: boolean; onChat: (open: boolean) => void; /** рядом ящик для десятины */ tithe: boolean; onTithe: () => void; /** вещь рядом: что с ней можно сделать */ thing: { label: string; Icon: LucideIcon } | null; /** идёт игра на время: сверху её часы */ racing: boolean; /** там же видна награда: подсказка подождёт */ news: boolean; /** открыто окно чата или десятины: кнопки под ним спрятаны */ busy: boolean; aim: boolean }) {
   const base = useRef<HTMLDivElement>(null);
   const knob = useRef<HTMLDivElement>(null);
   const touches = useRef(new Map<number, Touch>());
@@ -370,6 +382,12 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
             </button>
           </div>
         ) : (
+        <div className="flex items-end gap-3">
+          {voice && (
+            <HoldButton label="Говорить: держите кнопку" onHold={voice.onTalk} className="h-17 w-17 rounded-full">
+              <Mic aria-hidden size={26} />
+            </HoldButton>
+          )}
         <div className="grid grid-cols-2 place-items-center gap-3">
           {together && <PadButton label="Чат" Icon={MessageCircle} pressed={chatting} onPress={chat} className="h-13 w-13" />}
           {driving ? (
@@ -381,6 +399,7 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
               <PadButton label="Прыгнуть" Icon={ArrowBigUp} onPress={jump} className="h-17 w-17" />
             </>
           )}
+        </div>
         </div>
         )}
       </div>
@@ -400,7 +419,7 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
             "Вы просто присели. Место этим не занято"
           ) : (
             <>
-              <span className="pointer-fine:hidden">{driving ? "Стрелки — руль, справа газ и тормоз. Проведите по экрану, чтобы оглядеться" : "Слева идти, справа смотреть. Джойстик до упора вперёд — бег"}</span>
+              <span className="pointer-fine:hidden">{driving ? "Стрелки — руль, справа газ и тормоз. Задний ход — кнопка «Вперёд»" : "Слева идти, справа смотреть. Джойстик до упора вперёд — бег"}</span>
               <span className="hidden pointer-fine:inline">Щёлкните, чтобы смотреть мышью. WASD — идти, Shift — бег, пробел — прыжок, C — пригнуться, E — сесть, открыть дверь или щёлкнуть выключателем или взять вещь, R — хлопнуть дверью, G — взять или поставить стул, F — помолиться, Q — действия, T — чат</span>
             </>
           )}
