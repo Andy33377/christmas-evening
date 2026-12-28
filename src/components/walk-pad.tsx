@@ -324,7 +324,7 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
         </div>
       )}
       {/* кнопки стоят два на два: столбиком они не помещаются, когда телефон набок */}
-      <div className={`pointer-events-none absolute bottom-[calc(var(--safe-bottom)+22px)] right-[calc(var(--safe-right)+16px)] flex flex-col items-end gap-3 *:pointer-events-auto ${driving ? "mb-32 short:mb-31" : ""} ${quiet}`}>
+      <div className={`pointer-events-none absolute bottom-[calc(var(--safe-bottom)+22px)] short:bottom-[calc(var(--safe-bottom)+8px)] right-[calc(var(--safe-right)+16px)] flex flex-col items-end gap-3 *:pointer-events-auto ${driving ? "mb-32 short:mb-31" : ""} ${quiet}`}>
         {film && !film.finder && !driving && !near && chair !== "stand" && chair !== "put" && <PadButton label="Снимать" text="Снимать" Icon={Video} onPress={() => film.onFinder(true)} className="fade h-12 px-5" />}
         {driving && <PadButton label="Выйти из машины" text="Выйти" Icon={CarFront} onPress={act} className="fade h-12 px-5" />}
         {near && <PadButton label={near.label} text={near.label} Icon={near.Icon} onPress={touch} className="fade h-12 px-5" />}
