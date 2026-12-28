@@ -11,7 +11,7 @@ const GROUND = -0.5;
 const HAZE = `vec3 hazed(vec3 c, vec3 p) {
   vec3 to = p - cameraPosition;
   float west = smoothstep(.1, 1., -normalize(to).x);
-  return mix(c, vec3(.33, .33, .41) + vec3(.22, .12, .04) * west, 1. - exp(-max(length(to) - 38., 0.) * .0042));
+  return mix(c, vec3(.27, .26, .37) + vec3(.22, .12, .04) * west, 1. - exp(-max(length(to) - 38., 0.) * .0042));
 }`;
 const HASH = `float hash(vec2 p) { p = fract(p * vec2(.1031, .1130)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 57.31); }`;
 
@@ -422,8 +422,9 @@ void main() {
   return shown(new THREE.Points(g, m), 2);
 }
 
-export function createCity(): THREE.Group {
-  const lamps = STREETS.flatMap((s) => {
+/** Где стоят фонари дальних улиц */
+export function cityLamps(): number[][] {
+  return STREETS.flatMap((s) => {
     const list: number[][] = [];
     for (let v = s.from + 8, i = 0; v < s.to; v += 15, i++) {
       const off = s.at + (i % 2 ? 1 : -1) * (ROAD / 2 + 0.8);
@@ -431,6 +432,10 @@ export function createCity(): THREE.Group {
     }
     return list;
   });
+}
+
+export function createCity(): THREE.Group {
+  const lamps = cityLamps();
   const group = new THREE.Group();
   group.add(createGround(), createBlocks(lamps), createRoofs(), createTrees(), ...createGlow(lamps), createTraffic());
   return group;

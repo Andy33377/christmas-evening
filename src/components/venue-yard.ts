@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { PLANS } from "@/lib/rooms";
-import { createCity } from "./venue-city";
+import { createCity, cityLamps } from "./venue-city";
+import { createBeams, createReflections, type Light } from "./venue-fx";
 import { glowTexture, twinkle } from "./venue-model";
 
 /**
@@ -24,8 +25,8 @@ void main() {
   // ранние зимние сумерки: тёплая полоса на западе, выше — синева
   vec3 d = normalize(dir);
   float up = clamp(d.y, 0., 1.);
-  vec3 c = mix(vec3(.62, .55, .55), vec3(.2, .29, .45), smoothstep(0., .28, up));
-  c = mix(c, vec3(.06, .1, .2), smoothstep(.2, .95, up));
+  vec3 c = mix(vec3(.52, .44, .5), vec3(.14, .2, .38), smoothstep(0., .28, up));
+  c = mix(c, vec3(.035, .06, .15), smoothstep(.2, .95, up));
   c += vec3(.5, .24, .08) * exp(-up * 9.) * smoothstep(.1, 1., -d.x);
   c += vec3(.16, .09, .05) * exp(-up * 8.); // зарево города
   float cloud = sin(d.x * 5. + d.z * 3. + sin(d.z * 7.) * .8) * sin(d.z * 4. - d.x * 2.);
@@ -101,10 +102,17 @@ function createLamps(): THREE.Points {
   const at = spots("lamp").flatMap((s) => [s.x, s.y + 0.02, s.z]);
   const lamps = new THREE.Points(
     new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(at, 3)),
-    new THREE.PointsMaterial({ map: glowTexture(), size: 2.6, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffc27a, toneMapped: false }),
+    new THREE.PointsMaterial({ map: glowTexture(), size: 3.8, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffc27a, toneMapped: false }),
   );
   lamps.renderOrder = 2;
   return lamps;
+}
+
+/** Лучи и отражения: фонари у церкви и на дальних улицах */
+function createShine(): THREE.Object3D[] {
+  const near: Light[] = spots("lamp").map((s) => ({ x: s.x, y: s.y, z: s.z }));
+  const far: Light[] = cityLamps().map(([x, z]) => ({ x, y: 6.7, z }));
+  return [createBeams([...near, ...far], -0.42), createReflections([...near, ...far], -0.36)];
 }
 
 const PUFFS = 14;
@@ -245,7 +253,7 @@ const CRUISE = 7.5;
 /** Двор с улицей: группа для сцены и шаг. who — все, кто сейчас стоит на улице: машина их пропускает */
 export function createYardLife(cars: THREE.Mesh[]) {
   const group = new THREE.Group();
-  group.add(createSky(), createCity(), createLamps(), createSmoke(), createFire());
+  group.add(createSky(), createCity(), createLamps(), ...createShine(), createSmoke(), createFire());
   const lanes: Lane[] = cars.map((mesh, i) => {
     const root = new THREE.Group();
     const dir = i ? -1 : 1;
