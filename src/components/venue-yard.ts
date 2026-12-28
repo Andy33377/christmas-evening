@@ -19,7 +19,8 @@ function createSky(): THREE.Group {
       side: THREE.BackSide,
       depthWrite: false,
       toneMapped: false,
-      vertexShader: `varying vec3 dir; void main() { dir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+      // небо всегда вокруг глаз и дальше всего: по городу можно уйти на километр
+      vertexShader: `varying vec3 dir; void main() { dir = position; gl_Position = (projectionMatrix * vec4(mat3(viewMatrix) * position, 1.)).xyww; }`,
       fragmentShader: `varying vec3 dir;
 void main() {
   // ранние зимние сумерки: тёплая полоса на западе, выше — синева
@@ -50,7 +51,7 @@ void main() {
 }`,
     }),
   );
-  sky.position.set(-14, 0, 0);
+  sky.frustumCulled = false;
   sky.renderOrder = -1;
 
   const at = new Float32Array(FLAKES * 3);

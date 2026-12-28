@@ -1,3 +1,4 @@
+import { CITY, HOUSES } from "./city";
 import { HALL, PILLARS, ROW_SEATS, SEATS, STAGE } from "./hall-layout";
 import { LINKS, PARTS, PLACES, PLANS, type Box, type Link, type Part, type Room } from "./rooms";
 import { solidAt } from "./solid";
@@ -47,6 +48,8 @@ export const ZONES: Zone[] = [
 ];
 const FLOORS = PARTS.flatMap((part) => PLANS[part].floors.map((q) => ({ ...q, part })));
 
+/** Церковь и двор, без города за ними: персонажи ищут дорогу только здесь, иначе перебирали бы два километра */
+export const atChurch = (p: Spot) => roomsAt(p).some((q) => inBox(q, p, -0.2));
 /** Части церкви, чьи модели уже загружены: в остальные не войти. Зал открыт всегда */
 const opened = new Set<Part>(["hall"]);
 export const openPart = (part: Part) => void opened.add(part);
@@ -69,7 +72,22 @@ function sorted<T extends Box>(boxes: readonly T[], edge: number): (p: Spot) => 
   const none: T[] = [];
   return ({ x, z }) => cells.get(cell(x, z)) ?? none;
 }
-const zonesAt = sorted(ZONES, 0.2);
+// город за двором: ровная земля до края карты. Прямоугольники огромные, поэтому лежат отдельно от клеток
+const R = CITY.reach;
+const out = { y0: -0.4, y1: -0.4, c: 8.6, solid: false, part: "yard" as Part };
+const M = CITY.model;
+const TOWN: Zone[] = [
+  { x0: -R, x1: R, z0: -32.05, z1: -17.42, ...out }, // наша улица идёт дальше в обе стороны
+  { x0: -R, x1: M.x0 + 1, z0: -R, z1: R, ...out },
+  { x0: M.x1 - 1, x1: R, z0: -R, z1: R, ...out },
+  { x0: -R, x1: R, z0: -R, z1: M.z0 + 1, ...out },
+  { x0: -R, x1: R, z0: M.z1 - 1, z1: R, ...out },
+];
+const roomsAt = sorted(ZONES, 0.2);
+const zonesAt = (p: Spot): readonly Zone[] => {
+  const town = TOWN.filter((q) => inBox(q, p, -0.2));
+  return town.length ? [...roomsAt(p), ...town] : roomsAt(p);
+};
 const floorsAt = sorted(FLOORS, 0.01);
 const within = (p: Spot, gap: number, feet: number) => zonesAt(p).some((q) => here(q, feet) && inBox(q, p, gap));
 
@@ -142,6 +160,25 @@ for (const b of BLOCKS) {
     }
 }
 const NONE: Block[] = [];
+// дома города: их тысячи, поэтому клетки крупнее
+const GRID = 8;
+const town = new Map<number, Block[]>();
+for (const h of HOUSES) {
+  const b: Block = { x: h.x, z: h.z, hw: h.w / 2, hd: h.d / 2, cos: Math.cos(h.a), sin: Math.sin(h.a), y: -0.4, tall: true, part: "yard" };
+  const r = Math.hypot(b.hw, b.hd) + 2.5;
+  for (let i = Math.floor((b.x - r) / GRID); i <= Math.floor((b.x + r) / GRID); i++)
+    for (let j = Math.floor((b.z - r) / GRID); j <= Math.floor((b.z + r) / GRID); j++) {
+      const k = i * 1000 + j;
+      if (!town.has(k)) town.set(k, []);
+      town.get(k)!.push(b);
+    }
+}
+/** Препятствия рядом с точкой: мебель и стены церкви и дома города */
+function blocksAt(x: number, z: number): readonly Block[] {
+  const own = near.get(cell(x, z)) ?? NONE;
+  const far = town.get(Math.floor(x / GRID) * 1000 + Math.floor(z / GRID));
+  return far ? [...own, ...far] : own;
+}
 const standing = (b: Block, feet: number) => opened.has(b.part) && Math.abs(feet - b.y) < 1.2;
 const hits = (b: Block, { x, z }: Spot, r: number) => {
   const [dx, dz] = [x - b.x, z - b.z];
@@ -188,12 +225,12 @@ const GATEWAY = 31.5;
 export function carFits(now: Car, next: Car, cars: readonly Car[], people: readonly Spot[]): boolean {
   const [a, b] = [carBlock(now), carBlock(next)];
   const rim = corners(b);
-  if (![...rim, ...rim.map((p, i) => ({ x: (p.x + rim[(i + 1) % 4].x) / 2, z: (p.z + rim[(i + 1) % 4].z) / 2 }))].every((p) => p.z < GATEWAY && within(p, 0.01, CAR.y))) return false;
+  if (![...rim, ...rim.map((p, i) => ({ x: (p.x + rim[(i + 1) % 4].x) / 2, z: (p.z + rim[(i + 1) % 4].z) / 2 }))].every((p) => (p.z < GATEWAY || !atChurch(p)) && within(p, 0.01, CAR.y))) return false;
   const around = new Set<Block>();
   for (let i = -3; i <= 3; i++)
     for (let j = -1; j <= 1; j++) {
       const [l, w] = [(i / 3) * b.hw, j * b.hd];
-      for (const o of near.get(cell(b.x + l * b.cos - w * b.sin, b.z + l * b.sin + w * b.cos)) ?? NONE) around.add(o);
+      for (const o of blocksAt(b.x + l * b.cos - w * b.sin, b.z + l * b.sin + w * b.cos)) around.add(o);
     }
   for (const o of [...around, ...shutLeaves(), ...cars.map(carBlock)]) {
     if (!standing(o, CAR.y)) continue;
@@ -298,7 +335,7 @@ export function dropChair(at: Spot, yaw: number, feet: number): boolean {
     if (p !== c.home) {
       if (partAt(p, y) !== c.part) continue;
       if (corners(next).some((q) => !within(q, 0.01, y) || Math.abs(floorAt(q, y) - y) > 0.04)) continue;
-      const around = new Set([next, ...corners(next)].flatMap((q) => near.get(cell(q.x, q.z)) ?? NONE));
+      const around = new Set([next, ...corners(next)].flatMap((q) => blocksAt(q.x, q.z)));
       if ([...around, ...leaves].some((b) => standing(b, y) && overlap(next, b) > 0.01)) continue;
     }
     if (LOOSE.some((o) => o !== c && !inHands(o) && o.part === c.part && Math.abs(o.x - p.x) < 1.6 && Math.abs(o.z - p.z) < 1.6 && overlap(next, seatBlocks.get(o.id)!) > 0.03)) continue;
@@ -348,7 +385,7 @@ function overlap(a: Block, b: Block): number {
 function fits(now: Block, next: Block): boolean {
   if (partAt(next, next.y) !== next.part && partAt(now, now.y) === now.part) return false; // стул остаётся в своей части церкви
   if (corners(next).some((p) => !within(p, 0.01, next.y) || Math.abs(floorAt(p, next.y) - next.y) > 0.04)) return false;
-  const around = new Set([next, ...corners(next)].flatMap((p) => near.get(cell(p.x, p.z)) ?? NONE));
+  const around = new Set([next, ...corners(next)].flatMap((p) => blocksAt(p.x, p.z)));
   for (const b of [...around, ...leaves]) {
     if (!standing(b, next.y)) continue;
     const deep = overlap(next, b);
@@ -437,7 +474,7 @@ export function floorAt(at: Spot, feet = 0): number {
 export function free(at: Spot, feet = 0, { chairs = true, doors = true } = {}): boolean {
   const r = WALK.radius;
   if (!within(at, r, feet)) return false;
-  for (const b of near.get(cell(at.x, at.z)) ?? NONE) if (standing(b, feet) && hits(b, at, r)) return false;
+  for (const b of blocksAt(at.x, at.z)) if (standing(b, feet) && hits(b, at, r)) return false;
   for (const b of parked) if (standing(b, feet) && hits(b, at, r)) return false;
   if (doors) for (const b of leaves) if (standing(b, feet) && hits(b, at, r)) return false;
   return !chairs || !inTheWay(at, feet);
@@ -677,7 +714,7 @@ export function clearance({ x, z }: Spot, dx: number, dz: number, max: number, f
   for (let d = 0.1; d <= max; d += 0.06) {
     const p = { x: x + dx * d, z: z + dz * d };
     if (!within(p, gap, feet)) return Math.max(0, d - 0.06);
-    for (const b of near.get(cell(p.x, p.z)) ?? NONE) if (b.tall && standing(b, feet) && hits(b, p, gap)) return Math.max(0, d - 0.06);
+    for (const b of blocksAt(p.x, p.z)) if (b.tall && standing(b, feet) && hits(b, p, gap)) return Math.max(0, d - 0.06);
     for (const b of leaves) if (standing(b, feet) && hits(b, p, 0.1)) return Math.max(0, d - 0.06);
   }
   return max;

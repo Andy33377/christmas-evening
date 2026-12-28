@@ -16,6 +16,7 @@
 - `npm run people:build` — персонаж и гости за столами. Нужны `bpy`, Pillow и данные MakeHuman (`MAKEHUMAN_ASSETS`, как скачать — в начале `build_people.py`).
 - `npm run people:hands` — только формы кистей (сложенные ладони, указательный палец, хват), веки и место кольца, без пересборки фигур.
 - `npm run heroes:shots` — портреты персонажей для меню `public/heroes/*.webp` (Chromium из Playwright). Запускать после `people:build`.
+- `python3 scripts/city/build_city.py` — город вокруг церкви `src/lib/city.json` по OpenStreetMap (нужна сеть). Руками не править.
 - `npm run views:build` — что видно из окон зала, столовой и кухни: `public/models/view-*.webp`, снимки с моделей двора и стоянки (Chromium из Playwright). Запускать после `rooms:build -- yard back`.
 - `npm run winter:build` — эскиз зимнего кадра (`assets/brand/winter-render.webp`) и гирлянда. Сама картинка главной `public/winter.webp` фотореалистичная, сделана по эскизу в Canva: скрипт её не трогает.
 - `npm run music:build` — музыка `public/music/christmas.mp3` (Python с numpy, ffmpeg). Народная мелодия, звук считает сам скрипт: чужие записи в открытый репозиторий не кладём.

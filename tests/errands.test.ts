@@ -4,7 +4,7 @@ import { advance, asksFor, begin, follower, goals, inBay, last, passenger, REACH
 import { BAYS, CARS, ERRANDS, isNpc, PASSERS, type Place } from "@/lib/game/errands";
 import { DEEDS, pointsOf, PRICES } from "@/lib/game/rules";
 import { PARTS } from "@/lib/rooms";
-import { type Car, carFits, floorAt, free, openPart, parkCars, resetWalk, setDoor, WALK, WALK_START } from "@/lib/walk";
+import { atChurch, type Car, carFits, floorAt, free, openPart, parkCars, resetWalk, setDoor, WALK, WALK_START } from "@/lib/walk";
 
 const STEP = 0.25;
 /** Все места, куда можно дойти от начала прогулки: двери открываются, стулья не сдвинуты */
@@ -20,6 +20,7 @@ function flood(): Map<string, number[]> {
       const key = `${q.x},${q.z}`;
       const levels = seen.get(key) ?? [];
       if (levels.some((y) => Math.abs(y - feet) < 0.6) || Math.abs(feet - p.feet) > WALK.climb) continue;
+      if (!atChurch(at)) continue;
       if (![0.5, 1].every((k) => free({ x: (p.x + i * k) * STEP, z: (p.z + j * k) * STEP }, p.feet, { doors: false }))) continue;
       seen.set(key, [...levels, feet]);
       queue.push({ ...q, feet });

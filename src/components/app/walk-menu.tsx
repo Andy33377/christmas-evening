@@ -1,5 +1,6 @@
 "use client";
 
+import { CITY } from "@/lib/city";
 import { useEffect, useRef, useState } from "react";
 import { ListChecks, Trophy, X } from "lucide-react";
 import { HeroPicture, LevelLine } from "@/components/game/bits";
@@ -184,6 +185,7 @@ export function WalkMenu({ game, gold, npc, hero, onHero, ready, changing, onEnt
                   {!hero ? "Зал готовится" : ready ? "Зал готов" : "Готовим зал, чтобы всё шло плавно…"}
                 </p>
               )}
+              <p className="mt-1 text-center text-[11px] text-soft">Карта города: {CITY.source}</p>
             </div>
           </section>
         </div>

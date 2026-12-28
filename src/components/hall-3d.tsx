@@ -247,7 +247,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
     let dpr = pace.dpr;
     keepDpr(dpr); // шаг вверх запоминается сразу: если всё плавно, за несколько входов чёткость вернётся к полной
 
-    const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 260);
+    const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 420);
     const controls = new OrbitControls(camera, canvas);
     controls.enableDamping = true;
     controls.dampingFactor = 0.09;

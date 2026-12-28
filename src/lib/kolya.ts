@@ -1,4 +1,4 @@
-import { BROOM, astray, DOORS, doorOpen, floorAt, free, isOpen, LOOSE, partAt, pinned, putChair, setDoor, WALK, type Loose, type Spot } from "./walk";
+import { atChurch, BROOM, astray, DOORS, doorOpen, floorAt, free, isOpen, LOOSE, partAt, pinned, putChair, setDoor, WALK, type Loose, type Spot } from "./walk";
 import { PLACES } from "./rooms";
 
 /**
@@ -149,7 +149,7 @@ export function findWay(from: Place, to: Place, near = 0.3) {
           const cost = g + Math.hypot(at.x - p.x, at.z - p.z);
           const had = seen.get(key(q));
           if (had !== undefined && (nodes[had].done || nodes[had].g <= cost)) continue;
-          if (Math.abs(feet - p.feet) > WALK.climb || !passable(at, p.feet)) continue;
+          if (Math.abs(feet - p.feet) > WALK.climb || !atChurch(at) || !passable(at, p.feet)) continue;
           // угол между клетками тоньше шага: смотрим и по дороге
           if ([0.5, 0.25, 0.75].some((k) => !passable({ x: p.x + (at.x - p.x) * k, z: p.z + (at.z - p.z) * k }, p.feet))) continue;
           seen.set(key(q), nodes.length);

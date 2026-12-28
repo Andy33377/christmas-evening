@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ROW_SEATS, SEATS } from "@/lib/hall-layout";
 import { CORRIDOR, NURSERY, LAMPS, SWITCHES, TITHE, toWorld } from "@/lib/venue";
 import { CHAINS, LINKS, PARTS, PLACES } from "@/lib/rooms";
-import { astray, atSwitches, atTithe, ceilingAt, chairAhead, clearance, DESK, doorAhead, doorOpen, DOORS, dropChair, escape, floorAt, free, heldChair, holdChair, inSight, isOpen, LIFT, LOOSE, looseChair, move, openPart, partAt, pinChairs, putChair, resetWalk, roomAt, setDoor, sitting, switchAhead, takeChair, turn, WALK, WALK_START, type Spot, carFits, waitsAhead } from "@/lib/walk";
+import { atChurch, astray, atSwitches, atTithe, ceilingAt, chairAhead, clearance, DESK, doorAhead, doorOpen, DOORS, dropChair, escape, floorAt, free, heldChair, holdChair, inSight, isOpen, LIFT, LOOSE, looseChair, move, openPart, partAt, pinChairs, putChair, resetWalk, roomAt, setDoor, sitting, switchAhead, takeChair, turn, WALK, WALK_START, type Spot, carFits, waitsAhead } from "@/lib/walk";
 
 const STEP = 0.1;
 type Place = Spot & { feet: number };
@@ -19,7 +19,7 @@ function reachable(step = STEP): Place[] {
       const at = { x: p.x + dx, z: p.z + dz };
       const feet = floorAt(at, p.feet);
       const q = { ...at, feet };
-      if (seen.has(key(q)) || !free(at, p.feet) || Math.abs(feet - p.feet) > WALK.climb) continue;
+      if (seen.has(key(q)) || !atChurch(at) || !free(at, p.feet) || Math.abs(feet - p.feet) > WALK.climb) continue;
       seen.set(key(q), q);
       queue.push(q);
     }

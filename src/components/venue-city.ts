@@ -1,56 +1,19 @@
 import * as THREE from "three";
+import { CITY, HOUSES, ROADS } from "@/lib/city";
 import { glowTexture, twinkle } from "./venue-model";
 
 /**
- * Город вокруг церкви: частные дома с заборами и садами, как на фото, а за ними, вдали, многоэтажки; улицы с фонарями и машинами.
- * Это фон, а не настоящая карта района. Всё считают шейдеры, качать ничего не нужно: девять вызовов отрисовки на весь город.
- * Модель двора занимает x −62…42 и z −58…56, город начинается за ней.
+ * Город вокруг церкви по настоящей карте (src/lib/city.ts): дома на своих местах, улицы, фонари, деревья и машины.
+ * Всё считают шейдеры, картинок качать не нужно: девять вызовов отрисовки на весь город.
  */
 const GROUND = -0.5;
 /** Цвет дымки у горизонта: такой же, как низ неба */
 const HAZE = `vec3 hazed(vec3 c, vec3 p) {
   vec3 to = p - cameraPosition;
   float west = smoothstep(.1, 1., -normalize(to).x);
-  return mix(c, vec3(.27, .26, .37) + vec3(.22, .12, .04) * west, 1. - exp(-max(length(to) - 38., 0.) * .0042));
+  return mix(c, vec3(.27, .26, .37) + vec3(.22, .12, .04) * west, 1. - exp(-max(length(to) - 45., 0.) * .0068));
 }`;
 const HASH = `float hash(vec2 p) { p = fract(p * vec2(.1031, .1130)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 57.31); }`;
-
-/** Середина x, z, размеры вдоль x и z, этажей */
-type Block = [x: number, z: number, w: number, d: number, floors: number];
-const BLOCKS: Block[] = [
-  [-150, -128, 56, 12, 5], [-82, -132, 60, 12, 9], [-6, -130, 15, 15, 12], [52, -134, 60, 12, 9], // север
-  [-142, -44, 12, 60, 9], [-146, 36, 12, 56, 9], // запад
-  [124, -30, 12, 60, 9], [128, 52, 12, 52, 12], // восток
-  [-52, 128, 60, 12, 5], [30, 134, 50, 12, 9], // юг, за садом
-];
-type House = [x: number, z: number, w: number, d: number];
-/** Ряд домов вдоль улицы: шаг, размеры и отступ у каждого свои */
-function row(along: "x" | "z", at: number, from: number, to: number, seed: number): House[] {
-  const q = random(seed);
-  const list: House[] = [];
-  for (let v = from + q() * 5; v < to; v += 13.5 + q() * 6) {
-    const [front, deep, off] = [7.5 + q() * 3.5, 7 + q() * 3, at + (q() - 0.5) * 3];
-    list.push(along === "x" ? [v, off, front, deep] : [off, v, deep, front]);
-  }
-  return list;
-}
-const HOUSES: House[] = [
-  ...[-49, -35, -10, 5, 20, 36].map((z): House => [-69, z, 8, 9]),
-  ...[-47, -34, -8, 7, 22, 38].map((z): House => [49, z, 8, 9.5]),
-  ...[-52, -40, 42].map((x): House => [x, 58.5, 9.5, 8]),
-  ...row("x", -82, -125, 110, 3), ...row("x", -97, -125, 110, 4), ...row("x", -111, -120, 100, 5),
-  ...row("z", -90, -62, 70, 6), ...row("z", -105, -62, 70, 7), ...row("z", -120, -60, 70, 8),
-  ...row("z", 69.5, -62, 70, 9), ...row("z", 84, -62, 70, 10), ...row("z", 99, -60, 70, 11),
-  ...row("x", 90, -125, 110, 12), ...row("x", 104, -120, 100, 13),
-];
-/** Улицы: вдоль x на глубине at или вдоль z */
-const STREETS: { along: "x" | "z"; at: number; from: number; to: number }[] = [
-  { along: "x", at: -70, from: -150, to: 125 },
-  { along: "x", at: 79, from: -150, to: 125 },
-  { along: "z", at: -78, from: -140, to: 125 },
-  { along: "z", at: 57.5, from: -140, to: 125 },
-];
-const ROAD = 7;
 
 function random(seed: number) {
   let s = seed;
@@ -70,67 +33,123 @@ const shown = <T extends THREE.Object3D>(o: T, order = 0) => {
   return o;
 };
 
-/** Снег до горизонта и накатанные улицы */
+/** Точка не в модели двора и сада: там всё своё */
+const outside = (x: number, z: number, gap = 0) => x < CITY.model.x0 - gap || x > CITY.model.x1 + gap || z < CITY.model.z0 - gap || z > CITY.model.z1 + gap;
+/** Точки вдоль улиц через step метров: место и направление */
+function along(step: number, wide: number, q: () => number): { x: number; z: number; dx: number; dz: number; w: number }[] {
+  const out: { x: number; z: number; dx: number; dz: number; w: number }[] = [];
+  for (const r of ROADS) {
+    if (r.w < wide) continue;
+    let rest = step * q();
+    for (let i = 1; i < r.pts.length; i++) {
+      const [[ax, az], [bx, bz]] = [r.pts[i - 1], r.pts[i]];
+      const len = Math.hypot(bx - ax, bz - az);
+      while (rest < len) {
+        const [dx, dz] = [(bx - ax) / len, (bz - az) / len];
+        out.push({ x: ax + dx * rest, z: az + dz * rest, dx, dz, w: r.w });
+        rest += step;
+      }
+      rest -= len;
+    }
+  }
+  return out;
+}
+
+/** Снег до горизонта */
 function createGround(): THREE.Mesh {
-  const lines = STREETS.map((s) => `street(${s.along === "x" ? "wp.z" : "wp.x"} - (${s.at.toFixed(1)}), ${s.along === "x" ? "wp.x" : "wp.z"})`).reduce((a, b) => `max(${a}, ${b})`);
   const m = new THREE.ShaderMaterial({
     toneMapped: false,
     vertexShader: "varying vec3 wp; void main() { wp = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.); }",
     fragmentShader: `varying vec3 wp;
 ${HAZE}
-float street(float off, float along) { return smoothstep(${(ROAD / 2).toFixed(1)} + .6, ${(ROAD / 2).toFixed(1)} - .3, abs(off)) * (.75 + .25 * smoothstep(.2, .9, abs(sin(off * 1.75)))); }
 void main() {
   float soft = sin(wp.x * .21 + sin(wp.z * .13) * 2.) * sin(wp.z * .17 + wp.x * .05);
-  vec3 c = vec3(.27, .32, .45) * (1. + soft * .07);
-  c = mix(c, vec3(.13, .14, .19), ${lines} * .75);
-  gl_FragColor = vec4(hazed(c, wp), 1.);
+  gl_FragColor = vec4(hazed(vec3(.27, .32, .45) * (1. + soft * .07), wp), 1.);
   #include <colorspace_fragment>
 }`,
   });
   // мелкими кусками и с дырой под двором: огромный треугольник под самыми ногами теряет точность и ложится поверх плитки
-  const mesh = new THREE.Mesh(new THREE.RingGeometry(5, 230, 48, 6).rotateX(-Math.PI / 2), m);
+  const mesh = new THREE.Mesh(new THREE.RingGeometry(5, CITY.reach + 500, 64, 48).rotateX(-Math.PI / 2), m);
   mesh.position.set(-10, GROUND - 0.12, 0);
   return shown(mesh);
 }
 
+/** Накатанные улицы: полосы по линиям карты */
+function createRoads(): THREE.Mesh {
+  const [pos, off]: number[][] = [[], []];
+  const index: number[] = [];
+  ROADS.forEach((r, k) => {
+    const half = r.w / 2 + 0.6;
+    for (let i = 1; i < r.pts.length; i++) {
+      const [[ax, az], [bx, bz]] = [r.pts[i - 1], r.pts[i]];
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 0.1) continue;
+      const [dx, dz] = [(bx - ax) / len, (bz - az) / len];
+      // куски по четыре метра: под двором дорогу рисует модель
+      const n = Math.ceil(len / 4);
+      for (let j = 0; j < n; j++) {
+        const [s0, s1] = [(len * j) / n - (j ? 0 : half * 0.5), (len * (j + 1)) / n + (j < n - 1 ? 0 : half * 0.5)];
+        const [mx, mz] = [ax + (dx * (s0 + s1)) / 2, az + (dz * (s0 + s1)) / 2];
+        if (!outside(mx, mz)) continue;
+        const at = pos.length / 3;
+        for (const [s, side] of [[s0, -1], [s0, 1], [s1, -1], [s1, 1]]) {
+          pos.push(ax + dx * s - dz * half * side, GROUND - 0.02 + (k % 5) * 0.006, az + dz * s + dx * half * side);
+          off.push(side * half, half - 0.6, s);
+        }
+        index.push(at, at + 1, at + 2, at + 2, at + 1, at + 3);
+      }
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("off", new THREE.Float32BufferAttribute(off, 3));
+  g.setIndex(index);
+  const m = new THREE.ShaderMaterial({
+    toneMapped: false,
+    side: THREE.DoubleSide,
+    vertexShader: "attribute vec3 off; varying vec3 wp, at; void main() { at = off; wp = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }",
+    fragmentShader: `varying vec3 wp, at;
+${HAZE}
+void main() {
+  float asphalt = smoothstep(at.y + .5, at.y - .3, abs(at.x));
+  // две накатанные колеи на каждой полосе, между ними снег
+  float rut = .6 + .4 * smoothstep(.25, .85, abs(sin(at.x * 1.75)));
+  vec3 c = mix(vec3(.27, .32, .45), vec3(.11, .12, .17), asphalt * rut * .85);
+  // осевая на широких улицах
+  c = mix(c, vec3(.45, .46, .52), step(3., at.y) * step(abs(at.x), .07) * step(fract(at.z / 6.), .5) * .7);
+  gl_FragColor = vec4(hazed(c, wp), 1.);
+  #include <colorspace_fragment>
+}`,
+  });
+  return shown(new THREE.Mesh(g, m));
+}
+
 /** Коробки: дома, надстройки на крышах, столбы и вышка. look: этажей (0 — без окон), зерно, оттенок */
-function createBlocks(posts: number[][]): THREE.Mesh {
-  const [at, size, look]: number[][] = [[], [], []];
-  const add = (x: number, y: number, z: number, w: number, h: number, d: number, floors: number, seed: number, tint: number) => {
+function createBlocks(posts: { x: number; z: number }[]): THREE.Mesh {
+  const [at, size, look, turn]: number[][] = [[], [], [], []];
+  const add = (x: number, y: number, z: number, w: number, h: number, d: number, a: number, floors: number, seed: number, tint: number) => {
     at.push(x, y, z);
     size.push(w, h, d);
     look.push(floors, seed, tint);
+    turn.push(Math.cos(a), Math.sin(a));
   };
   const q = random(77);
-  BLOCKS.forEach(([x, z, w, d, floors], i) => {
-    const h = floors * 2.8 + 1.4;
-    add(x, GROUND, z, w, h, d, floors, i + 1, q());
-    // парапет со снегом и лифтовые будки
-    const long = Math.max(w, d);
-    for (let k = 0; k < Math.max(1, Math.round(long / 18)); k++) {
-      const off = (k + 0.5) * (long / Math.max(1, Math.round(long / 18))) - long / 2;
-      if (floors > 5) add(x + (w > d ? off : 0), GROUND + h, z + (w > d ? 0 : off), 3.6, 2.4, 3.6, 0, i + 40, 0.4);
-    }
+  HOUSES.forEach((b, i) => {
+    add(b.x, GROUND, b.z, b.w, b.floors * 2.8 + 0.3, b.d, b.a, b.floors, (i % 200) + 1, q());
+    // печная труба у частного дома
+    if (b.floors < 3 && b.w > 5) add(b.x + Math.cos(b.a) * b.w * 0.22, GROUND + b.floors * 2.8 + 0.5, b.z + Math.sin(b.a) * b.w * 0.22, 0.45, 1.9, 0.45, b.a, 0, i, 0.4);
   });
-  HOUSES.forEach(([x, z, w, d], i) => {
-    add(x, GROUND, z, w, 3.1, d, 1, i + 60, q());
-    add(x + w * 0.2, GROUND + 3.6, z + d * 0.12, 0.5, 2.1, 0.5, 0, i, 0.4); // печная труба
-    // забор перед домом и по границе с соседями
-    const side = Math.abs(x) * 0.9 > Math.abs(z);
-    const front = side ? x - Math.sign(x) * (w / 2 + 2.2) : z - Math.sign(z) * (d / 2 + 2.2);
-    add(side ? front : x, GROUND, side ? z : front, side ? 0.14 : w + 4.5, 1.5 + q() * 0.4, side ? d + 4.5 : 0.14, 0, i, 0.3 + q() * 0.6);
-  });
-  for (const [x, z] of posts) add(x, GROUND, z, 0.16, 7.2, 0.16, 0, 1, 0);
-  add(-104, GROUND, -66, 0.9, 46, 0.9, 0, 1, 0); // вышка связи
-  const g = instanced(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), { at: [at, 3], size: [size, 3], look: [look, 3] });
+  for (const p of posts) add(p.x, GROUND, p.z, 0.16, 7.2, 0.16, 0, 0, 1, 0);
+  const g = instanced(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), { at: [at, 3], size: [size, 3], look: [look, 3], turn: [turn, 2] });
   const m = new THREE.ShaderMaterial({
     toneMapped: false,
-    vertexShader: `attribute vec3 at, size, look;
+    vertexShader: `attribute vec3 at, size, look; attribute vec2 turn;
 varying vec3 wp, n; varying vec2 face; varying float wide; flat varying vec3 kind;
+vec3 spun(vec3 v) { return vec3(v.x * turn.x - v.z * turn.y, v.y, v.x * turn.y + v.z * turn.x); }
 void main() {
   vec3 p = position * size;
-  wp = p + at;
-  n = normal;
+  wp = spun(p) + at;
+  n = spun(normal);
   kind = look;
   wide = abs(normal.x) > .5 ? size.z : size.x;
   face = vec2((abs(normal.x) > .5 ? p.z : p.x) + wide * .5, p.y);
@@ -145,25 +164,25 @@ void main() {
   float floors = kind.x, seed = kind.y, tint = kind.z;
   vec3 wall = mix(mix(vec3(.60, .57, .54), vec3(.66, .58, .47), step(.33, tint)), vec3(.52, .56, .60), step(.66, tint));
   // вечер: с запада ещё тёплый свет, с остальных сторон синева, внизу фонари
-  vec3 sky = mix(vec3(.15, .175, .255), vec3(.34, .255, .235), max(-n.x, 0.));
+  vec3 sky = mix(vec3(.17, .195, .275), vec3(.34, .255, .235), max(-n.x, 0.));
   vec3 c = wall * sky;
   if (n.y > .5) c = vec3(.30, .35, .47);
   else if (floors > .5) {
-    float storey = 2.8, base = floors > 1.5 ? 1.0 : .1;
+    float storey = 2.8, base = floors > 2.5 ? 1.0 : .1;
     float cols = max(1., floor(wide / 3.1)), cell = wide / cols;
     vec2 id = vec2(floor(face.x / cell), floor((face.y - base) / storey));
     vec2 p = vec2(mod(face.x, cell) - cell * .5, mod(face.y - base, storey));
     vec2 w = max(fwidth(face), vec2(.001)) * .7;
-    bool end = floors > 1.5 && wide < 14.;
+    bool end = floors > 2.5 && wide < 14.;
     bool inside = id.y > -.5 && id.y < floors - .5;
     // швы панелей и цоколь
     float seam = max(smoothstep(.05 + w.x, .05, cell * .5 - abs(p.x)), smoothstep(.05 + w.y, .05, min(p.y, storey - p.y)));
-    if (floors > 1.5) c *= 1. - .22 * seam;
+    if (floors > 2.5) c *= 1. - .22 * seam;
     c *= .93 + .1 * hash(id + seed * 7.);
-    c = mix(c, c * .62, step(face.y, base) * step(1.5, floors));
+    c = mix(c, c * .62, step(face.y, base) * step(2.5, floors));
     if (inside) {
       float col = mod(id.x + floor(seed), 4.);
-      bool stairs = floors > 1.5 && !end && col < .5, balcony = floors > 1.5 && !end && col > 1.5 && col < 2.5;
+      bool stairs = floors > 2.5 && !end && col < .5, balcony = floors > 2.5 && !end && col > 1.5 && col < 2.5;
       float h = hash(id * 1.7 + seed * 13.1), h2 = hash(id.yx * 2.3 + seed * 5.7);
       if (!end || mod(id.x, 2.) > .5) {
         vec2 mid = stairs ? vec2(0., 2.3) : vec2(0., 1.55), half_ = stairs ? vec2(.55, .42) : balcony ? vec2(1.05, .72) : vec2(.78, .72);
@@ -174,7 +193,7 @@ void main() {
         else if (h2 > .82) warm = vec3(.95, .30, .16); // цветная занавеска
         float curtain = .72 + .28 * smoothstep(.1, .6, abs(p.x) / half_.x) * step(.4, h2) + .12 * sin(p.x * 21.) * step(h2, .5);
         vec3 lamp = warm * curtain * (.72 + .3 * smoothstep(-.8, .7, p.y - mid.y));
-        float on = stairs ? 1. : step(h, floors < 1.5 ? .78 : .62);
+        float on = stairs ? 1. : step(h, floors < 2.5 ? .78 : .62);
         if (stairs) lamp = vec3(.80, .55, .24) * .75;
         float mullion = max(box(p, mid, vec2(.035, half_.y), w), box(p, mid + vec2(0., .3), vec2(half_.x, .025), w)) * (stairs ? 0. : 1.);
         c = mix(c, vec3(.27, .29, .36), rim * .7);
@@ -199,16 +218,20 @@ void main() {
   return shown(new THREE.Mesh(g, m));
 }
 
-/** Заснеженные крыши частных домов */
+/** Заснеженные скатные крыши невысоких домов и плоские — многоэтажек */
 function createRoofs(): THREE.Mesh {
-  const base = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4, 1, true).rotateY(Math.PI / 4).translate(0, 0.5, 0).toNonIndexed();
+  const base = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4, 1, false).rotateY(Math.PI / 4).translate(0, 0.5, 0).toNonIndexed();
   base.computeVertexNormals();
-  const g = instanced(base, { at: [HOUSES.flatMap(([x, z]) => [x, GROUND + 3.05, z]), 3], size: [HOUSES.flatMap(([, , w, d], i) => [w + 1.1, 2.1 + ((i * 7) % 5) * 0.32, d + 1.1]), 3] });
+  const g = instanced(base, {
+    at: [HOUSES.flatMap((b) => [b.x, GROUND + b.floors * 2.8 + 0.25, b.z]), 3],
+    size: [HOUSES.flatMap((b, i) => (b.floors < 3 ? [b.w + 0.9, 1.4 + ((i * 7) % 5) * 0.3, b.d + 0.9] : [b.w + 0.3, 0.45, b.d + 0.3])), 3],
+    turn: [HOUSES.flatMap((b) => [Math.cos(b.a), Math.sin(b.a)]), 2],
+  });
   const m = new THREE.ShaderMaterial({
     toneMapped: false,
-    side: THREE.DoubleSide,
-    vertexShader: `attribute vec3 at, size; varying vec3 wp, n; varying float h; flat varying float kind;
-void main() { kind = fract(at.x * .37 + at.z * .713); h = position.y; n = normalize(normal / size); wp = position * size + at; gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.); }`,
+    vertexShader: `attribute vec3 at, size; attribute vec2 turn; varying vec3 wp, n; varying float h; flat varying float kind;
+vec3 spun(vec3 v) { return vec3(v.x * turn.x - v.z * turn.y, v.y, v.x * turn.y + v.z * turn.x); }
+void main() { kind = fract(at.x * .37 + at.z * .713); h = position.y; n = normalize(spun(normal / size)); wp = spun(position * size) + at; gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.); }`,
     fragmentShader: `varying vec3 wp, n; varying float h; flat varying float kind;
 ${HAZE}
 void main() {
@@ -285,33 +308,21 @@ function treeTexture(): THREE.CanvasTexture {
 function createTrees(): THREE.Mesh {
   const q = random(2026);
   const [at, look]: number[][] = [[], []];
-  const taken = [...BLOCKS.map(([x, z, w, d]) => [x, z, w / 2 + 1.5, d / 2 + 1.5]), ...HOUSES.map(([x, z, w, d]) => [x, z, w / 2 + 1, d / 2 + 1])];
-  const onRoad = (x: number, z: number) => STREETS.some((s) => Math.abs((s.along === "x" ? z : x) - s.at) < ROAD / 2 + 1);
+  const taken = new Set<number>();
+  const key = (x: number, z: number) => Math.round(x / 6) * 10000 + Math.round(z / 6);
+  for (const b of HOUSES)
+    for (let x = -b.w / 2; x <= b.w / 2; x += 4) for (let z = -b.d / 2; z <= b.d / 2; z += 4) taken.add(key(b.x + x * Math.cos(b.a) - z * Math.sin(b.a), b.z + x * Math.sin(b.a) + z * Math.cos(b.a)));
   const plant = (x: number, z: number, h: number) => {
-    if (onRoad(x, z) || taken.some(([cx, cz, w, d]) => Math.abs(x - cx) < w && Math.abs(z - cz) < d)) return;
+    if (!outside(x, z, 1) || taken.has(key(x, z))) return;
     at.push(x, GROUND - 0.1, z);
     look.push(h, Math.floor(q() * (q() > 0.4 ? 3 : 4)), q());
   };
-  // аллеи вдоль улиц
-  for (const s of STREETS)
-    for (let v = s.from; v < s.to; v += 6 + q() * 4)
-      for (const side of [-1, 1]) {
-        const off = s.at + side * (ROAD / 2 + 2 + q());
-        plant(s.along === "x" ? v : off, s.along === "x" ? off : v, 6 + q() * 4);
-      }
-  const strew = (n: number, x0: number, x1: number, z0: number, z1: number, h = 5) => {
-    for (let i = 0; i < n; i++) plant(x0 + (x1 - x0) * q(), z0 + (z1 - z0) * q(), h + q() * 4);
-  };
-  strew(14, -60, -36, 40, 72); // по сторонам сада за церковью
-  strew(12, 34, 44, 40, 72);
-  strew(34, -62, 42, -64, -55);
-  strew(22, -60, 40, -46, -42, 6);
-  strew(22, -66, -44, -14, 26);
-  strew(18, 24, 44, 0, 28);
-  strew(70, -130, -84, -66, 74);
-  strew(70, 63, 108, -66, 74);
-  strew(80, -125, 110, -118, -76);
-  strew(60, -120, 105, 84, 112);
+  // вдоль улиц и во дворах за домами
+  for (const p of along(11, 5, q)) {
+    const off = (q() > 0.5 ? 1 : -1) * (p.w / 2 + 1.6 + q());
+    plant(p.x - p.dz * off, p.z + p.dx * off, 5 + q() * 4);
+  }
+  for (const b of HOUSES) if (q() > 0.55) plant(b.x + (q() - 0.5) * 26, b.z + (q() - 0.5) * 26, 4 + q() * 4);
   const g = instanced(new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), { at: [at, 3], look: [look, 3] });
   const m = new THREE.ShaderMaterial({
     uniforms: { map: { value: treeTexture() } },
@@ -353,7 +364,7 @@ function createGlow(lamps: number[][]): THREE.Object3D[] {
   );
   const pools = shown(
     new THREE.Mesh(
-      instanced(new THREE.PlaneGeometry(17, 17).rotateX(-Math.PI / 2), { at: [lamps.flatMap(([x, z]) => [x, GROUND - 0.02, z]), 3] }),
+      instanced(new THREE.PlaneGeometry(17, 17).rotateX(-Math.PI / 2), { at: [lamps.flatMap(([x, z]) => [x, GROUND + 0.03, z]), 3] }),
       new THREE.ShaderMaterial({
         transparent: true,
         depthWrite: false,
@@ -370,31 +381,33 @@ void main() {
     ),
     1,
   );
-  const mast = shown(
-    new THREE.Points(
-      new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([-104, 45.8, -66, -104, 30, -66, -6, 35.4, -130, 128, 35.4, 52], 3)),
-      new THREE.PointsMaterial({ map: glowTexture(), size: 2.4, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xff3a2a, toneMapped: false }),
-    ),
-    2,
-  );
-  return [halo, pools, mast];
+  return [halo, pools];
 }
 
 /** Машины на дальних улицах: видны только фары и красные огни */
 function createTraffic(): THREE.Points {
   const q = random(12);
-  const [path, look]: number[][] = [[], []];
-  for (const s of STREETS)
-    for (let i = 0; i < 9; i++) {
-      const [phase, speed, dir] = [q(), 7 + q() * 5, i % 2 ? 1 : -1];
+  const [from, to, look]: number[][] = [[], [], []];
+  for (const r of ROADS) {
+    if (r.w < 6) continue;
+    for (let i = 1; i < r.pts.length; i++) {
+      const [[ax, az], [bx, bz]] = [r.pts[i - 1], r.pts[i]];
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 45 || q() > 0.5 || !outside((ax + bx) / 2, (az + bz) / 2, len / 2)) continue;
+      const [sx, sz] = [-(bz - az) / len, (bx - ax) / len];
+      const [phase, speed, dir] = [q(), 7 + q() * 5, q() > 0.5 ? 1 : -1];
       for (const side of [-0.6, 0.6]) {
-        path.push(s.along === "x" ? 0 : 1, s.at + dir * 1.8 + side, s.from, s.to);
+        const off = dir * 1.6 + side;
+        from.push(ax + sx * off, az + sz * off);
+        to.push(bx + sx * off, bz + sz * off);
         look.push(phase, speed, dir);
       }
     }
+  }
   const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array((path.length / 4) * 3), 3));
-  g.setAttribute("path", new THREE.Float32BufferAttribute(path, 4));
+  g.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array((from.length / 2) * 3), 3));
+  g.setAttribute("from", new THREE.Float32BufferAttribute(from, 2));
+  g.setAttribute("to", new THREE.Float32BufferAttribute(to, 2));
   g.setAttribute("look", new THREE.Float32BufferAttribute(look, 3));
   const m = new THREE.ShaderMaterial({
     uniforms: { time: twinkle, map: { value: glowTexture() } },
@@ -402,11 +415,13 @@ function createTraffic(): THREE.Points {
     depthWrite: false,
     toneMapped: false,
     blending: THREE.AdditiveBlending,
-    vertexShader: `uniform float time; attribute vec4 path; attribute vec3 look; varying vec3 tone;
+    vertexShader: `uniform float time; attribute vec2 from, to; attribute vec3 look; varying vec3 tone;
 void main() {
-  float len = path.w - path.z, v = path.z + mod(look.x * len + time * look.y * look.z, len);
-  vec3 p = path.x < .5 ? vec3(v, ${(GROUND + 0.7).toFixed(2)}, path.y) : vec3(path.y, ${(GROUND + 0.7).toFixed(2)}, v);
-  vec3 go = path.x < .5 ? vec3(look.z, 0., 0.) : vec3(0., 0., look.z);
+  float len = distance(from, to), k = fract(look.x + time * look.y / len);
+  vec2 q = mix(from, to, look.z > 0. ? k : 1. - k);
+  vec3 p = vec3(q.x, ${(GROUND + 0.7).toFixed(2)}, q.y);
+  vec2 way = normalize(to - from) * look.z;
+  vec3 go = vec3(way.x, 0., way.y);
   float front = dot(normalize(cameraPosition - p), go);
   tone = mix(vec3(.9, .07, .04), vec3(1., .9, .7) * 1.2, smoothstep(-.1, .1, front)) * smoothstep(0., .25, abs(front) + .08);
   vec4 m = viewMatrix * vec4(p, 1.);
@@ -424,19 +439,16 @@ void main() {
 
 /** Где стоят фонари дальних улиц */
 export function cityLamps(): number[][] {
-  return STREETS.flatMap((s) => {
-    const list: number[][] = [];
-    for (let v = s.from + 8, i = 0; v < s.to; v += 15, i++) {
-      const off = s.at + (i % 2 ? 1 : -1) * (ROAD / 2 + 0.8);
-      list.push(s.along === "x" ? [v, off] : [off, v]);
-    }
-    return list;
+  return along(34, 6, random(9)).flatMap((p, i) => {
+    const off = (i % 2 ? 1 : -1) * (p.w / 2 + 0.8);
+    const [x, z] = [p.x - p.dz * off, p.z + p.dx * off];
+    return outside(x, z, 2) ? [[x, z]] : [];
   });
 }
 
 export function createCity(): THREE.Group {
   const lamps = cityLamps();
   const group = new THREE.Group();
-  group.add(createGround(), createBlocks(lamps), createRoofs(), createTrees(), ...createGlow(lamps), createTraffic());
+  group.add(createGround(), createRoads(), createBlocks(lamps.map(([x, z]) => ({ x, z }))), createRoofs(), createTrees(), ...createGlow(lamps), createTraffic());
   return group;
 }
