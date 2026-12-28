@@ -80,3 +80,28 @@ export function createSkid(): { group: THREE.Group; step(c: Driving | null, dt: 
     },
   };
 }
+
+/** Свет фар на дороге перед своей машиной. В модели нос смотрит по +X */
+export function createBeam(): { mesh: THREE.Mesh; dispose(): void } {
+  const c = document.createElement("canvas");
+  [c.width, c.height] = [256, 128];
+  const x = c.getContext("2d")!;
+  for (const [y, far] of [[44, 250], [84, 250]] as const) {
+    const g = x.createRadialGradient(10, y, 4, 40, y, far);
+    g.addColorStop(0, "rgba(255,236,196,.85)");
+    g.addColorStop(0.45, "rgba(255,226,170,.28)");
+    g.addColorStop(1, "rgba(255,220,160,0)");
+    x.fillStyle = g;
+    x.beginPath();
+    x.moveTo(0, y - 8);
+    x.lineTo(256, y - 56);
+    x.lineTo(256, y + 56);
+    x.lineTo(0, y + 8);
+    x.fill();
+  }
+  const map = new THREE.CanvasTexture(c);
+  const material = new THREE.MeshBasicMaterial({ map, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
+  const geometry = new THREE.PlaneGeometry(9, 4.6).rotateX(-Math.PI / 2).translate(6.6, 0.05, 0);
+  const mesh = new THREE.Mesh(geometry, material);
+  return { mesh, dispose: () => [geometry, material, map].forEach((o) => o.dispose()) };
+}

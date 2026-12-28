@@ -198,6 +198,8 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
     api.current?.invalidate();
   }, [cabin]);
   const speed = useRef<HTMLSpanElement>(null);
+  const score = useRef<HTMLSpanElement>(null);
+  const drift = useRef({ score: 0, left: 0 });
   const [talking, setTalking] = useState(false);
   /** пока микрофон открывается, палец могли уже убрать */
   const mic = useRef<{ held: boolean; stop: (() => void) | null }>({ held: false, stop: null });
@@ -961,8 +963,10 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       Object.assign(w, turn(w, inp.lookX, inp.lookY, 0.5));
       w.yaw += car.yaw - (passenger ? w.body : was);
       // не крутят головой — камера сама встаёт за машину; назад — смотрит назад
-      // на скорости камера держится за машиной крепче
-      if (!turned && Math.abs(car.v) > 0.3) w.yaw += near(w.yaw, car.yaw) * (1 - Math.exp(-dt * (1.6 + Math.abs(car.v) * 0.2)));
+      // на скорости камера держится за машиной крепче; в заносе смотрит туда, куда летим, — машину видно боком
+      const lat = (car as { lat?: number }).lat ?? 0;
+      const heads = car.yaw - (car.v > 2 && !inside ? Math.atan2(lat, car.v) * 0.7 : 0);
+      if (!turned && Math.abs(car.v) > 0.3) w.yaw += near(w.yaw, heads) * (1 - Math.exp(-dt * (1.6 + Math.abs(car.v) * 0.2)));
       w.pitch = clamp(turned ? w.pitch : damp(w.pitch, inside ? -0.09 : -0.2, 1.5, dt), -0.9, inside ? 0.4 : 0.15);
       w.zoom = clamp(w.zoom * inp.zoom, 1.1, 3.6);
       Object.assign(w, { at: { x: car.x, z: car.z }, feet: car.y, body: car.yaw, pace: 0, up: 0, air: false, chair: null, press: null, hug: null, slip: null, low: 0 });
@@ -983,7 +987,8 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       }
       const cosP = Math.cos(w.pitch);
       heading.set(-Math.sin(w.yaw) * cosP, Math.sin(w.pitch), -Math.cos(w.yaw) * cosP);
-      const want = 2.6 + w.zoom;
+      // разогнались — камера чуть отстаёт
+      const want = 2.6 + w.zoom + (reduced ? 0 : Math.min(1.4, Math.abs(car.v) * 0.028));
       const eyes = (d: number) => {
         // сзади тесно — камера поднимается над крышей, иначе она оказалась бы в салоне
         const p = { x: car.x - heading.x * d, y: car.y + 1.6 - heading.y * d + Math.max(0, 2.4 - d) * 0.3, z: car.z - heading.z * d };
@@ -996,10 +1001,23 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       w.quake = w.quake < 0.02 ? 0 : damp(w.quake, 0, 7, dt);
       camera.position.copy(inside ? errands.eye() : eyes(w.boom));
       camera.position.y += Math.sin(performance.now() * 0.09) * w.quake * (inside ? 0.02 : 0.05);
+      if (!reduced) {
+        // на большой скорости мелко дрожит
+        const rush = clamp((Math.abs(car.v) - 22) / 45, 0, 1) * (inside ? 0.008 : 0.022);
+        camera.position.x += Math.sin(performance.now() * 0.071) * rush;
+        camera.position.y += Math.sin(performance.now() * 0.113) * rush;
+      }
       errands.cabin(inside, (car as { wheel?: number }).wheel ?? 0);
       const shown = String(kmh(car.v));
       if (speed.current && speed.current.textContent !== shown) speed.current.textContent = shown;
-      const slide = (car as { lat?: number }).lat ?? 0;
+      const slide = lat;
+      // очки за занос: копятся, пока несёт, и гаснут через секунду; удар всё сжигает
+      const d = drift.current;
+      if (Math.abs(slide) > 1.6 && Math.abs(car.v) > 4) Object.assign(d, { score: d.score + Math.abs(slide) * Math.abs(car.v) * dt, left: 1.4 });
+      else d.left = Math.max(0, d.left - dt);
+      if (hit > 1 || !d.left) Object.assign(d, { score: 0, left: 0 });
+      const points = d.score >= 5 ? `Занос ${Math.round(d.score)}` : "";
+      if (score.current && score.current.textContent !== points) score.current.textContent = points;
       engine({ speed: car.v, gas: passenger ? 0 : inp.ahead, slide });
       controls.target.copy(camera.position).add(heading);
       camera.lookAt(controls.target);
@@ -1014,7 +1032,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       offerTithe(false);
       offerDesk(false);
       online?.send({ x: car.x, z: car.z, feet: car.y, yaw: car.yaw, sit: 1, low: 0, pray: 0, hold: 0, kneel: 0, air: false, seat: (passenger ? PASSENGER : DRIVER) + errands.carIndex()!, out: 0 });
-      return Math.abs(car.v) > 0 || slide !== 0 || Math.abs(inp.ahead) > 0.05 || turned || w.quake > 0 || Math.abs(near(w.yaw, car.yaw)) > 0.01 || Math.abs(w.boom - reach) > 0.01 || camera.fov !== wide;
+      return Math.abs(car.v) > 0 || slide !== 0 || Math.abs(inp.ahead) > 0.05 || turned || w.quake > 0 || d.left > 0 || Math.abs(near(w.yaw, heads)) > 0.01 || Math.abs(w.boom - reach) > 0.01 || camera.fov !== wide;
     };
     const dodge = new THREE.Vector3();
     const stepWalk = (dt: number) => {
@@ -2047,6 +2065,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
             0
           </span>
           <span className="ml-1.5 text-[13px] text-soft">км/ч</span>
+          <span ref={score} className="block text-center text-[14px] font-medium text-gold tabular-nums empty:hidden" />
         </p>
       )}
       {walking && watching === null && (
@@ -2059,7 +2078,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
           praying={praying}
           onActions={() => setOpened("actions")}
           together={together}
-          aim={ownEyes && opened !== "photo" && !meeting && chairAct !== "stand" && !praying}
+          aim={ownEyes && !driving && opened !== "photo" && !meeting && chairAct !== "stand" && !praying}
           chatting={opened === "chat"}
           onChat={(open) => setOpened(open ? "chat" : null)}
           tithe={atBox}

@@ -71,6 +71,7 @@ const LOOKS: Record<string, Look> = {
   alloy: { color: 0xaab0b8, metalness: 0.95, roughness: 0.3, envMapIntensity: 1.4 },
   lamp: { color: 0xfff2d6, metalness: 0.2, roughness: 0.15, emissive: 0xffd9a0, emissiveIntensity: 0.85 },
   tail: { color: 0x7a0c08, metalness: 0.3, roughness: 0.2, emissive: 0xc01608, emissiveIntensity: 0.55 },
+  brake: { color: 0xff3a24, metalness: 0.2, roughness: 0.2, emissive: 0xff2410, emissiveIntensity: 2.4 },
   snow: { color: 0xc3cfe6, metalness: 0, roughness: 0.95 },
 };
 const made = new Map<string, THREE.Material>();

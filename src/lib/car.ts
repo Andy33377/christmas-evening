@@ -21,7 +21,7 @@ export function drive(c: Driving, ahead: number, side: number, dt: number, cars:
   const rate = skid ? DRIVE.brake * 0.45 : brake || Math.abs(c.v) > fast ? DRIVE.brake : Math.abs(ahead) < 0.08 ? DRIVE.roll : c.v * ahead < 0 ? DRIVE.brake : gas;
   c.v = Math.abs(want - c.v) <= rate * dt ? want : c.v + Math.sign(want - c.v) * rate * dt;
   // чем быстрее, тем меньше поворачивается руль
-  const most = Math.max(skid ? DRIVE.steer * 0.3 : 0, Math.min(DRIVE.steer, Math.atan((DRIVE.base * DRIVE.grip) / Math.max(1, c.v * c.v))));
+  const most = Math.max(skid ? DRIVE.steer * 0.4 : 0, Math.min(DRIVE.steer, Math.atan((DRIVE.base * DRIVE.grip) / Math.max(1, c.v * c.v))));
   c.wheel += (Math.max(-1, Math.min(1, side)) * most - c.wheel) * (1 - Math.exp(-dt * 9));
   const way = c.v * dt;
   const steps = Math.max(1, Math.ceil((Math.abs(way) + Math.abs(c.lat * dt)) / (Math.abs(c.v) > 16 ? 0.25 : 0.06)));

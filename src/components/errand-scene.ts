@@ -1,4 +1,4 @@
-import { cockpit, SEAT, buildCar, type CarKind, type CarKit } from "./cars";
+import { carMaterial, cockpit, SEAT, buildCar, type CarKind, type CarKit } from "./cars";
 import * as THREE from "three";
 import { drive, exits, GATE, nearGate, parkedCar, type Driving } from "@/lib/car";
 import { advance, asksFor, begin, follower, goals, inBay, passenger, priceOf, REACH, RIDE_REACH, stepOf, waiting, type Run } from "@/lib/game/errand-run";
@@ -7,7 +7,7 @@ import { BAYS, CARS, isNpc, PASSERS, STUDIO, type Npc, type Place, type PropId, 
 import type { Deed } from "@/lib/game/rules";
 import { isLocal, LOCALS, NPCS, type LocalId } from "@/lib/game/npc";
 import { createPasser, stepPasser, type Passer } from "@/lib/passer";
-import { createSkid } from "./car-effects";
+import { createBeam, createSkid } from "./car-effects";
 import { REGISTER } from "@/lib/venue";
 import { doorOpen, floorAt, free, parkCars, setDoor, sight, toCar, type Car, type Spot } from "@/lib/walk";
 import { dropProps, hold, prop } from "./errand-props";
@@ -76,6 +76,18 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
   hall.scene.add(group);
   const skid = createSkid();
   hall.scene.add(skid.group);
+  const beam = createBeam();
+  /** стоп-сигналы и фары своей машины: null — никакой */
+  let lit: { i: number; brake: boolean } | null = null;
+  const lamps = (i: number | null, brake = false) => {
+    if (lit?.i === i && lit.brake === brake) return;
+    const tail = (at: number, on: boolean) => autos[at]?.root.traverse((o) => void (o.name === "tail" && ((o as THREE.Mesh).material = carMaterial(on ? "brake" : "tail", 0))));
+    if (lit && lit.i !== i) tail(lit.i, false);
+    lit = i === null || !autos[i] ? null : { i, brake };
+    if (!lit) return void beam.mesh.removeFromParent();
+    tail(lit.i, brake);
+    autos[lit.i].root.add(beam.mesh);
+  };
   let run: Run | null = null;
   /** последнее дело отправлено на сервер, ждём ответа */
   let sending = false;
@@ -433,6 +445,7 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
         c.v = 0;
         autos[mine].set(0);
       }
+      lamps(null);
       this.cabin(false);
       riding = false;
       c.lat = 0;
@@ -479,7 +492,8 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
       const hit = drive(c, ahead, side, dt, [...others(), ...hall.traffic()], [...walkers, ...block], PAINT[mine!][2], brake);
       const a = autos[mine!];
       if (dt > 0) a.dip += (THREE.MathUtils.clamp((c.v - v) / dt, -9, 9) * 0.0045 - a.dip) * (1 - Math.exp(-dt * 6));
-      a.lean += (c.wheel * c.v * 0.012 - a.lean) * (1 - Math.exp(-dt * 6));
+      a.lean += (THREE.MathUtils.clamp(c.wheel * c.v * 0.012 + c.lat * 0.007, -0.09, 0.09) - a.lean) * (1 - Math.exp(-dt * 6));
+      lamps(mine, brake || ahead * c.v < -0.1);
       skid.step(c, dt);
       const step = run && stepOf(run);
       if (run && step?.kind === "ride" && !sending) {
@@ -595,6 +609,7 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
       walking = false;
       run = null;
       this.cabin(false);
+      lamps(null);
       riding = false;
       seated = new Set();
       mine = null;
@@ -619,6 +634,8 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
     dispose() {
       skid.group.removeFromParent();
       skid.dispose();
+      lamps(null);
+      beam.dispose();
       disposed = true;
       for (const p of people) {
         hush(p);
