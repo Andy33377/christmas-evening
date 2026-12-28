@@ -1,3 +1,4 @@
+import { buildCar, type CarKind, type CarKit } from "./cars";
 import * as THREE from "three";
 import { drive, DRIVE, exits, GATE, nearGate, parkedCar, type Driving } from "@/lib/car";
 import { advance, asksFor, begin, follower, goals, inBay, passenger, priceOf, REACH, RIDE_REACH, stepOf, waiting, type Run } from "@/lib/game/errand-run";
@@ -49,29 +50,13 @@ type Host = {
 
 type Who = keyof typeof PASSERS;
 const WHO = Object.keys(PASSERS) as Who[];
-const PAINT = [0xb79f78, 0x2b5688];
+/** машина дедушки и синяя: тип и краска */
+const PAINT: [CarKind, number][] = [["sedan", 0xa8895a], ["suv", 0x1d4a86]];
 /** Столько мест бывает в одном шаге */
 const PINS = 6;
 const NEAR_NPC = 2;
 
 /** Кузов красной машины из модели двора перекрашивается; фары, стёкла и снег остаются как были */
-function painted(mesh: THREE.Mesh, hex: number): THREE.Mesh {
-  const g = mesh.geometry.clone();
-  const [c, p] = [g.attributes.color, g.attributes.position];
-  const to = new THREE.Color(hex);
-  const out = new Float32Array(c.count * 3);
-  for (let i = 0; i < c.count; i++) {
-    const [r, gr, b] = [c.getX(i), c.getY(i), c.getZ(i)];
-    const tail = p.getX(i) < -1.85 && p.getY(i) > 0.55 && p.getY(i) < 0.78;
-    const red = r > gr * 2 && r > b * 1.7 && !tail;
-    // яркость запечённого света остаётся, меняется только краска
-    const k = red ? r / 0.153 : 0;
-    out.set(red ? [to.r * k, to.g * k, to.b * k] : [r, gr, b], i * 3);
-  }
-  g.setAttribute("color", new THREE.BufferAttribute(out, 3));
-  return new THREE.Mesh(g, mesh.material);
-}
-
 /** Картинка с текстом на плоскости */
 function sign(w: number, h: number, draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void): THREE.Mesh {
   const c = document.createElement("canvas");
@@ -346,13 +331,13 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
 
   return {
     /** модель двора пришла: по красной машине делаем обе свои */
-    useCars(sample: THREE.Mesh | undefined) {
-      if (!sample || autos.length) return;
-      PAINT.forEach((hex) => {
+    useCars(kit: CarKit | null) {
+      if (!kit || autos.length) return;
+      PAINT.forEach(([kind, hex]) => {
         const root = new THREE.Group();
         const { parts, set } = headlights();
         set(0);
-        root.add(painted(sample, hex), ...parts);
+        root.add(buildCar(kit, kind, hex), ...parts);
         group.add(root);
         autos.push({ root, set, lean: 0, dip: 0 });
       });

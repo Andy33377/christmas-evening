@@ -1,6 +1,8 @@
+import { loadTile } from "./venue-model";
 import * as THREE from "three";
 import { CITY, HOUSES, ROADS } from "@/lib/city";
 import { citySigns, createSigns } from "./city-signs";
+import type { CarKit } from "./cars";
 import { carAt, createCars, createNearHouses, ringRoad, type HouseKit, type Lane } from "./city-houses";
 import { glowTexture, twinkle } from "./venue-model";
 
@@ -57,16 +59,35 @@ function along(step: number, wide: number, q: () => number): { x: number; z: num
   return out;
 }
 
+/** Фактура из фотосканов: пока картинка грузится, ровный серый — он ничего не меняет */
+function grainOf(name: "asphalt" | "snow" | "roof" | "brick") {
+  const flat = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
+  flat.needsUpdate = true;
+  const uniform: { value: THREE.Texture } = { value: flat };
+  loadTile(name).then(
+    (t) => {
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      uniform.value = t;
+    },
+    () => {}, // без сети город останется гладким
+  );
+  return uniform;
+}
+
 /** Снег до горизонта */
 function createGround(): THREE.Mesh {
   const m = new THREE.ShaderMaterial({
     toneMapped: false,
+    uniforms: { flakes: grainOf("snow") },
     vertexShader: "varying vec3 wp; void main() { wp = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.); }",
     fragmentShader: `varying vec3 wp;
+uniform sampler2D flakes;
 ${HAZE}
 void main() {
   float soft = sin(wp.x * .21 + sin(wp.z * .13) * 2.) * sin(wp.z * .17 + wp.x * .05);
-  gl_FragColor = vec4(hazed(vec3(.18, .21, .34) * (1. + soft * .07), wp), 1.);
+  // комки и следы ветра: две крупности, чтобы не было видно повтора
+  float grain = texture2D(flakes, wp.xz / 3.7).r * .65 + texture2D(flakes, wp.zx / 19.).r * .35;
+  gl_FragColor = vec4(hazed(vec3(.18, .21, .34) * (1. + soft * .07) * (.1 + 1.8 * grain), wp), 1.);
   #include <colorspace_fragment>
 }`,
   });
@@ -109,19 +130,24 @@ function createRoads(): THREE.Mesh {
   const m = new THREE.ShaderMaterial({
     toneMapped: false,
     side: THREE.DoubleSide,
+    uniforms: { gravel: grainOf("asphalt"), flakes: grainOf("snow") },
     vertexShader: "attribute vec3 off; varying vec3 wp, at; void main() { at = off; wp = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }",
     fragmentShader: `varying vec3 wp, at;
+uniform sampler2D gravel, flakes;
 ${HAZE}
 void main() {
   float asphalt = smoothstep(at.y + .5, at.y - .3, abs(at.x));
   // две накатанные колеи на каждой полосе, между ними снег
   float rut = .6 + .4 * smoothstep(.25, .85, abs(sin(at.x * 1.75)));
   vec3 c = mix(vec3(.17, .19, .33), vec3(.055, .06, .11), asphalt * rut * .92);
+  float stone = texture2D(gravel, wp.xz / 2.6).r, flake = texture2D(flakes, wp.xz / 3.7).r;
+  // в колеях зерно асфальта, между ними и по краям комки снега
+  c *= mix(.1 + 1.8 * flake, -.3 + 2.6 * stone, asphalt * rut);
   // осевая на широких улицах
   c = mix(c, vec3(.45, .46, .52), step(3., at.y) * step(abs(at.x), .07) * step(fract(at.z / 6.), .5) * .7);
   // мокрый асфальт: под острым углом в нём видно небо
   float graze = pow(1. - abs(normalize(cameraPosition - wp).y), 5.);
-  c = mix(c, vec3(.22, .16, .38), graze * asphalt * .65);
+  c = mix(c, vec3(.22, .16, .38), graze * asphalt * (.95 - .6 * stone));
   gl_FragColor = vec4(hazed(c, wp), 1.);
   #include <colorspace_fragment>
 }`,
@@ -152,6 +178,7 @@ function createBlocks(posts: { x: number; z: number }[], mine: number[][]): THRE
   const g = instanced(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), { at: [at, 3], size: [size, 3], look: [look, 3], turn: [turn, 2] });
   const m = new THREE.ShaderMaterial({
     toneMapped: false,
+    uniforms: { bricks: grainOf("brick"), flakes: grainOf("snow") },
     vertexShader: `attribute vec3 at, size, look; attribute vec2 turn;
 varying vec3 wp, n; varying vec2 face; varying float wide; flat varying vec3 kind;
 vec3 spun(vec3 v) { return vec3(v.x * turn.x - v.z * turn.y, v.y, v.x * turn.y + v.z * turn.x); }
@@ -165,6 +192,7 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.);
 }`,
     fragmentShader: `varying vec3 wp, n; varying vec2 face; varying float wide; flat varying vec3 kind;
+uniform sampler2D bricks, flakes;
 ${HAZE}
 ${HASH}
 // прямоугольник с краем толщиной в точку экрана: вдали окна не рябят
@@ -174,8 +202,9 @@ void main() {
   vec3 wall = mix(mix(vec3(.60, .57, .54), vec3(.66, .58, .47), step(.33, tint)), vec3(.52, .56, .60), step(.66, tint));
   // вечер: с запада ещё тёплый свет, с остальных сторон синева, внизу фонари
   vec3 sky = mix(vec3(.17, .195, .275), vec3(.34, .255, .235), max(-n.x, 0.));
-  vec3 c = wall * sky;
-  if (n.y > .5) c = vec3(.30, .35, .47);
+  // кирпич или штукатурка под краской
+  vec3 c = wall * sky * (.35 + 1.3 * texture2D(bricks, face / 2.4).r);
+  if (n.y > .5) c = vec3(.30, .35, .47) * (.2 + 1.6 * texture2D(flakes, wp.xz / 3.7).r);
   else if (floors > .5) {
     float storey = 2.8, base = floors > 2.5 ? 1.0 : .1;
     float cols = max(1., floor(wide / 3.1)), cell = wide / cols;
@@ -238,17 +267,22 @@ function createRoofs(): THREE.Mesh {
   });
   const m = new THREE.ShaderMaterial({
     toneMapped: false,
+    uniforms: { tiles: grainOf("roof"), flakes: grainOf("snow") },
     vertexShader: `attribute vec3 at, size; attribute vec2 turn; varying vec3 wp, n; varying float h; flat varying float kind;
 vec3 spun(vec3 v) { return vec3(v.x * turn.x - v.z * turn.y, v.y, v.x * turn.y + v.z * turn.x); }
 void main() { kind = fract(at.x * .37 + at.z * .713); h = position.y; n = normalize(spun(normal / size)); wp = spun(position * size) + at; gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.); }`,
     fragmentShader: `varying vec3 wp, n; varying float h; flat varying float kind;
+uniform sampler2D tiles, flakes;
 ${HAZE}
 void main() {
   vec3 c = mix(vec3(.28, .33, .46), vec3(.50, .42, .44), max(-n.x, 0.)) * (.86 + .2 * n.y);
   // шифер, красный или зелёный профлист: снег местами сполз
   vec3 tile = kind < .4 ? vec3(.11, .115, .13) : kind < .75 ? vec3(.16, .055, .05) : vec3(.05, .09, .075);
   float slid = .06 + .3 * fract(kind * 7.) + .07 * sin(wp.x * 1.1 + wp.z * 1.7) + .03 * sin(wp.x * 3. + wp.z * 2.);
-  c = mix(tile * (.8 + .5 * max(-n.x, 0.)), c, smoothstep(slid, slid + .05, h));
+  // скат разворачиваем по той стороне, куда он смотрит
+  vec2 uv = vec2(abs(n.x) > abs(n.z) ? wp.z : wp.x, wp.y * 2.) / 2.2;
+  c *= .3 + 1.4 * texture2D(flakes, wp.xz / 3.7).r;
+  c = mix(tile * (.8 + .5 * max(-n.x, 0.)) * (.1 + 1.8 * texture2D(tiles, uv).r), c, smoothstep(slid, slid + .05, h));
   gl_FragColor = vec4(hazed(c, wp), 1.);
   #include <colorspace_fragment>
 }`,
@@ -456,7 +490,7 @@ export function cityLamps(): number[][] {
   });
 }
 
-export function createCity(kit: HouseKit | null = null): THREE.Group {
+export function createCity(kit: HouseKit | null = null, models: CarKit | null = null): THREE.Group {
   const lamps = cityLamps();
   const mine: number[][] = [];
   const blocks = createBlocks(lamps.map(([x, z]) => ({ x, z })), mine);
@@ -465,7 +499,7 @@ export function createCity(kit: HouseKit | null = null): THREE.Group {
   const traffic = createTraffic(lanes);
   const group = new THREE.Group();
   group.add(createGround(), createRoads(), blocks, roofs, createTrees(), ...createGlow(lamps), traffic, createSigns(citySigns()));
-  const cars = kit && createCars(kit, lanes);
+  const cars = models && createCars(models, lanes);
   if (cars) group.add(cars.group);
   traffic.onBeforeRender = (_, __, camera) => {
     traffic.userData.move(twinkle.value);

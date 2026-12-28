@@ -512,7 +512,7 @@ fig(8.6, -15.2, 2.2, 5)
 # ---------- машины ----------
 def parked(x, z, yaw, color, kind, snow_=1.0, lights=False):
     with place(x, G, z, yaw):
-        car(color, kind, snow_, lights)
+        auto(color, kind, snow_)
         solid({"van": 4.9, "box": 5.3, "suv": 4.7, "sedan": 4.7}.get(kind, 4.3), 1.95)
 
 

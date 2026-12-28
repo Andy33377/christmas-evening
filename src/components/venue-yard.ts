@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { PLANS } from "@/lib/rooms";
 import { createCity, cityLamps } from "./venue-city";
+import { buildCar, type CarKind, type CarKit } from "./cars";
 import type { HouseKit } from "./city-houses";
 import { citySigns } from "./city-signs";
 import { createBeams, createReflections, type Light } from "./venue-fx";
@@ -255,14 +256,15 @@ const ENDS = [-150, 150]; // до конца видимой улицы: рань
 const CRUISE = 7.5;
 
 /** Двор с улицей: группа для сцены и шаг. who — все, кто сейчас стоит на улице: машина их пропускает */
-export function createYardLife(cars: THREE.Mesh[], houses: HouseKit | null) {
+export function createYardLife(cars: CarKit | null, houses: HouseKit | null) {
   const group = new THREE.Group();
-  group.add(createSky(), createCity(houses), createLamps(), ...createShine(), createSmoke(), createFire());
-  const lanes: Lane[] = cars.map((mesh, i) => {
+  group.add(createSky(), createCity(houses, cars), createLamps(), ...createShine(), createSmoke(), createFire());
+  const passing: [CarKind, number][] = cars ? [["sedan", 0x9aa1a9], ["hatch", 0x7a1f24]] : [];
+  const lanes: Lane[] = passing.map(([kind, paint], i) => {
     const root = new THREE.Group();
     const dir = i ? -1 : 1;
     const { parts, set } = headlights();
-    root.add(mesh, ...parts);
+    root.add(buildCar(cars!, kind, paint), ...parts);
     root.rotation.y = dir > 0 ? 0 : Math.PI;
     root.visible = false;
     group.add(root);

@@ -565,7 +565,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
           await prepare(m.root, part !== "yard" && part !== "back" && part !== "garden"); // улица в полах не отражается
           if (disposed) return;
           hall.usePart(m);
-          if (part === "yard") errands.useCars(m.cars[1]);
+          if (part === "yard") errands.useCars(m.cars);
           unlock(part);
           invalidate();
           await new Promise((r) => setTimeout(r, covered ? 0 : 250));

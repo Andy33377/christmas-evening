@@ -1,3 +1,4 @@
+import { carMaterial, carShadow, type CarKind, type CarKit } from "./cars";
 import * as THREE from "three";
 import { HOUSES, ROADS, type CityHouse } from "@/lib/city";
 
@@ -15,8 +16,7 @@ const TYPES = [[9, 7.5, 1], [10.5, 8, 1], [8, 7, 1], [11, 8.5, 2], [9.5, 9, 1], 
 /** секция многоэтажки: повторяется по длине дома и тянется по высоте */
 const BLOCK = 6;
 /** после домов в модели стоят машины */
-const CARS = 5;
-const SLOTS = TYPES.length + CARS;
+const SLOTS = TYPES.length + 5; // после домов в файле стоят старые машины: их не берём
 
 export type HouseKit = { parts: { type: number; geometry: THREE.BufferGeometry; material: THREE.Material }[]; lights: Float32Array[]; glow: THREE.Material };
 
@@ -180,7 +180,7 @@ export function createNearHouses(kit: HouseKit, hide: (house: number, gone: bool
 
 /** Кольцо по дороге: туда по своей стороне, обратно по встречной. Машина не появляется из воздуха и не исчезает */
 export type Lane = { pts: [number, number][]; len: number; phase: number; speed: number };
-const DRIVE = 220; // м: дальше хватает одних фар
+const DRIVE = 150; // м: дальше хватает одних фар
 const SIDE = 1.6; // от осевой до середины полосы
 
 export function ringRoad(road: [number, number][], phase: number, speed: number): Lane {
@@ -212,30 +212,36 @@ export function carAt(l: Lane, time: number) {
   }
 }
 
+/** краски машин на дорогах */
+const TRAFFIC: [CarKind, number][] = [["sedan", 0x9aa1a9], ["hatch", 0x7a1f24], ["suv", 0x233760], ["van", 0xdedbd2], ["sedan", 0x16181d], ["suv", 0x2f5a44], ["hatch", 0xc7a33a]];
+const MOST_CARS = 8; // одного вида в кадре: больше телефону незачем
+
 /** Настоящие машины на дорогах рядом с игроком */
-export function createCars(kit: HouseKit, lanes: Lane[]) {
+export function createCars(kit: CarKit, lanes: Lane[]) {
   const group = new THREE.Group();
-  const meshes = kit.parts
-    .filter((p) => p.type >= TYPES.length)
-    .map((p) => {
-      const mesh = new THREE.InstancedMesh(p.geometry, p.material, 10);
+  const under = carShadow();
+  const kinds = TRAFFIC.map(([kind, paint]) =>
+    [...kit[kind].map((p) => ({ geometry: p.geometry, material: carMaterial(p.material, paint) })), under].map((p) => {
+      const mesh = new THREE.InstancedMesh(p.geometry, p.material, MOST_CARS);
       mesh.count = 0;
       mesh.frustumCulled = false;
       group.add(mesh);
-      return { mesh, car: p.type - TYPES.length };
-    });
+      return mesh;
+    }),
+  );
   const m = new THREE.Matrix4();
   return {
     group,
     update(time: number, x: number, z: number) {
-      for (const { mesh } of meshes) mesh.count = 0;
+      for (const meshes of kinds) for (const mesh of meshes) mesh.count = 0;
       lanes.forEach((l, i) => {
         const at = carAt(l, time);
-        if (Math.hypot(at.x - x, at.z - z) > DRIVE) return;
+        const meshes = kinds[i % kinds.length];
+        if (Math.hypot(at.x - x, at.z - z) > DRIVE || meshes[0].count >= MOST_CARS) return;
         m.makeRotationY(at.yaw).setPosition(at.x, -0.4, at.z);
-        for (const { mesh, car } of meshes) if (car === i % CARS && mesh.count < 10) mesh.setMatrixAt(mesh.count++, m);
+        for (const mesh of meshes) mesh.setMatrixAt(mesh.count++, m);
       });
-      for (const { mesh } of meshes) mesh.instanceMatrix.needsUpdate = true;
+      for (const meshes of kinds) for (const mesh of meshes) mesh.instanceMatrix.needsUpdate = true;
     },
   };
 }

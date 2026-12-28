@@ -155,3 +155,24 @@ weave()
 sprig()
 grain()
 marble()  # последним: порядок случайных чисел у остальных картинок не меняется
+
+
+def ground():
+    """Асфальт, снег и крыши города — фотосканы Poly Haven (CC0), серые: цвет даёт приложение, картинка — только фактуру."""
+    import io, urllib.request
+    cache = os.path.join(ROOT, ".cache", "polyhaven")
+    os.makedirs(cache, exist_ok=True)
+    for name, asset, spread in (("asphalt", "asphalt_02", 0.17), ("snow", "snow_02", 0.11), ("roof", "roof_09", 0.2)):
+        file = os.path.join(cache, f"{asset}_diff_1k.jpg")
+        if not os.path.exists(file):
+            url = f"https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/{asset}/{asset}_diff_1k.jpg"
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "texture-fetch"}), timeout=60) as r:
+                open(file, "wb").write(r.read())
+        v = np.asarray(Image.open(file).convert("L"), np.float32) / 255
+        # крупные пятна убираем: на повторе они выдают плитку
+        v = v - np.asarray(Image.fromarray((v * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(90)), np.float32) / 255 * 0.7
+        v = np.clip((v - v.mean()) / v.std() * spread + 0.5, 0, 1)
+        Image.fromarray((v * 255).astype(np.uint8)).convert("RGB").save(os.path.join(ROOT, "public", "models", f"{name}.webp"), quality=78, method=6)
+
+
+ground()

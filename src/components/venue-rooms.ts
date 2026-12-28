@@ -1,3 +1,4 @@
+import { buildCar, loadCars, type CarKind, type CarKit } from "./cars";
 import { splitKit, type HouseKit } from "./city-houses";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -15,7 +16,7 @@ import { detail, flatten, load, loadTile, loadView, reliefBody, type Tiles } fro
  * их двигает lib/walk.ts, а здесь они только показываются.
  */
 export type Extra = { marble: THREE.Texture; brick: THREE.Texture; art: THREE.Texture };
-export type PartModel = { part: Part; root: THREE.Object3D; fit: Fittings; screen: THREE.Mesh | null; cars: THREE.Mesh[]; houses: HouseKit | null };
+export type PartModel = { part: Part; root: THREE.Object3D; fit: Fittings; screen: THREE.Mesh | null; cars: CarKit | null; houses: HouseKit | null };
 
 const f = (n: number) => n.toFixed(3);
 
@@ -504,15 +505,8 @@ export async function loadPart(part: Exclude<Part, "hall" | "corridor">, tiles: 
   root.traverse((o) => void (hash ||= o.userData.plan ?? ""));
   if (hash !== PLANS[part].hash) return null;
   const screen = root.getObjectByName("SCREEN_pc") as THREE.Mesh | undefined;
-  // машины, которые ездят по улице, стоят в модели на одном месте; двигает их venue-yard.ts
-  const cars = ["CAR_a", "CAR_b"].flatMap((name) => {
-    const o = root.getObjectByName(name);
-    const mesh = o && meters(o);
-    o?.removeFromParent();
-    if (!mesh) return [];
-    mesh.material = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false });
-    return [mesh];
-  });
+  // машины в модели двора больше не нужны: ездящие берутся из cars.glb
+  for (const name of ["CAR_a", "CAR_b"]) root.getObjectByName(name)?.removeFromParent();
   for (const m of flatten(root, tiles, (m, name) => finish(m as THREE.MeshBasicMaterial, name, tiles, x) || !/FOLIAGE/.test(name))) roomLit(m, part);
   if (outdoors(part)) {
     const big: THREE.Mesh[] = [];
@@ -527,6 +521,18 @@ export async function loadPart(part: Exclude<Part, "hall" | "corridor">, tiles: 
   if (behind) root.add(backWindows(behind));
   // дома для города: без них город просто остаётся из коробок
   const houses = part === "yard" ? await loadHouses(tiles, x).catch(() => null) : null;
+  const cars = part === "yard" ? await loadCars().catch(() => null) : null;
+  // припаркованные машины: места из плана, сами модели — из cars.glb
+  const autos = PLANS[part].autos;
+  if (autos?.length) {
+    const kit = cars ?? (await loadCars().catch(() => null));
+    for (const a of kit ? autos : []) {
+      const car = buildCar(kit!, a.kind as CarKind, a.color);
+      car.position.set(a.x, a.y, a.z);
+      car.rotation.y = a.yaw;
+      root.add(car);
+    }
+  }
   return { part, root, fit, screen: screen ?? null, cars, houses };
 }
 

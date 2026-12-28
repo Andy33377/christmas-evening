@@ -304,6 +304,15 @@ def pole(x, z, y, h=8.2, lamp_to=None, power=900, wires=True):
         WALK["spots"].append({"kind": "lamp", "x": p.x, "y": p.z, "z": -p.y, "yaw": 0.0})
 
 
+def auto(color, kind, snow=1.0):
+    """Припаркованная машина: в модель не идёт, приложение ставит настоящую из cars.glb. Фургоны с будкой остаются в модели."""
+    if kind == "box":
+        return car(color, kind, snow)
+    m = STACK[-1]
+    p, ahead = m @ P(0, 0, 0), m.to_3x3() @ P(1, 0, 0)
+    WALK.setdefault("autos", []).append({"kind": kind, "color": color, "x": round(p.x, 3), "y": round(p.z, 3), "z": round(-p.y, 3), "yaw": round(math.atan2(ahead.y, ahead.x), 3)})
+
+
 def passing_car(name, color, kind, x, y, z):
     """Машина, которая ездит: в модели стоит на дороге, двигает её приложение."""
     with place(x, y, z):

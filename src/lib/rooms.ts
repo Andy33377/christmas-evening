@@ -33,6 +33,8 @@ export type Plan = {
   chairs: PlanChair[];
   /** lamp — фонарь на улице, fire — костёр, smoke — труба с дымом, seat — место на лавке или диване, pc — компьютер, broom — где стоит метла */
   spots: { kind: string; x: number; y: number; z: number; yaw: number }[];
+  /** припаркованные машины: yaw 0 — передом к +x */
+  autos?: { kind: string; color: number; x: number; y: number; z: number; yaw: number }[];
   hash: string;
 };
 

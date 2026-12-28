@@ -433,11 +433,9 @@ light("POINT", "gate_lamp", P(-12.9, 3.4, -18.6), 95, 0xffcf96, shadow_soft_size
 # машины у обочины
 for x, z, c_, kind, yaw in ((-26.5, ZK + 2.05, 0x7d1f22, "sedan", 0.02), (10.6, ZK + 2.1, 0x2d4a66, "hatch", math.pi - 0.03), (-24.4, ZR - 1.95, 0xb9bdc0, "van", math.pi + 0.02), (4.6, ZR - 1.9, 0x3a5540, "sedan", 0.0)):
     with place(x, G, z, yaw):
-        car(c_, kind, 1.0)
+        auto(c_, kind)
         solid(4.4, 1.9)
         sheet_up(12, 3, lambda i, j: (-2.3 + 4.6 * i, 0.12 * math.sin(i * math.pi) ** 0.5 * math.sin(j * math.pi) ** 0.7, 0.7 + 0.45 * j))
-passing_car("CAR_a", 0x8c9298, "sedan", -34.0, G - 0.1, -24.5)
-passing_car("CAR_b", 0x6d2326, "hatch", 24.0, G - 0.1, -27.4)
 
 # дома напротив: у каждого свой забор, окна, дым из трубы
 planks_a, planks_b, planks_c, metal = mat("planks_a", 0x8a5f3c), mat("planks_b", 0x6f4a30), mat("planks_c", 0x9a7350), mat("metal_fence", 0x5a2f2b)
