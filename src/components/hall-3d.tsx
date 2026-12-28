@@ -946,7 +946,8 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       Object.assign(w, turn(w, inp.lookX, inp.lookY, 0.5));
       w.yaw += car.yaw - was;
       // не крутят головой — камера сама встаёт за машину; назад — смотрит назад
-      if (!turned && Math.abs(car.v) > 0.3) w.yaw += near(w.yaw, car.yaw) * (1 - Math.exp(-dt * 1.6));
+      // на скорости камера держится за машиной крепче
+      if (!turned && Math.abs(car.v) > 0.3) w.yaw += near(w.yaw, car.yaw) * (1 - Math.exp(-dt * (1.6 + Math.abs(car.v) * 0.2)));
       w.pitch = clamp(turned ? w.pitch : damp(w.pitch, -0.2, 1.5, dt), -0.9, 0.15);
       w.zoom = clamp(w.zoom * inp.zoom, 1.1, 3.6);
       Object.assign(w, { at: { x: car.x, z: car.z }, feet: car.y, body: car.yaw, pace: 0, up: 0, air: false, chair: null, press: null, hug: null, slip: null, low: 0 });
@@ -980,8 +981,10 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       camera.position.y += Math.sin(performance.now() * 0.09) * w.quake * 0.05;
       controls.target.copy(camera.position).add(heading);
       camera.lookAt(controls.target);
-      if (camera.fov !== w.fov) {
-        camera.fov = Math.abs(camera.fov - w.fov) < 0.05 ? w.fov : damp(camera.fov, w.fov, 7, dt);
+      // чем быстрее, тем шире угол: так чувствуется скорость
+      const wide = w.fov + (reduced ? 0 : Math.min(16, Math.abs(car.v) * 0.6));
+      if (camera.fov !== wide) {
+        camera.fov = Math.abs(camera.fov - wide) < 0.05 ? wide : damp(camera.fov, wide, 7, dt);
         camera.updateProjectionMatrix();
       }
       hall.hideAvatar();
@@ -989,7 +992,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       offerTithe(false);
       offerDesk(false);
       online?.send({ x: car.x, z: car.z, feet: car.y, yaw: car.yaw, sit: 1, low: 0, pray: 0, hold: 0, kneel: 0, air: false, seat: DRIVER + errands.carIndex()!, out: 0 });
-      return Math.abs(car.v) > 0 || Math.abs(inp.ahead) > 0.05 || turned || w.quake > 0 || Math.abs(near(w.yaw, car.yaw)) > 0.01 || Math.abs(w.boom - reach) > 0.01 || camera.fov !== w.fov;
+      return Math.abs(car.v) > 0 || Math.abs(inp.ahead) > 0.05 || turned || w.quake > 0 || Math.abs(near(w.yaw, car.yaw)) > 0.01 || Math.abs(w.boom - reach) > 0.01 || camera.fov !== wide;
     };
     const dodge = new THREE.Vector3();
     const stepWalk = (dt: number) => {

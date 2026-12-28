@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Armchair, ArrowBigUp, CarFront, ChevronsDown, ChevronsUp, Circle, DoorClosed, DoorOpen, Grab, Grip, HandCoins, HandsFolded, Lightbulb, LightbulbOff, Megaphone, MessageCircle, MonitorPlay, PersonStanding, Smartphone, Square, Video, X, Zap, type LucideIcon } from "lucide-react";
+import { Armchair, ArrowBigLeft, ArrowBigRight, ArrowBigUp, CarFront, ChevronsDown, ChevronsUp, Circle, DoorClosed, DoorOpen, Grab, Grip, HandCoins, HandsFolded, Lightbulb, LightbulbOff, Megaphone, MessageCircle, MonitorPlay, PersonStanding, Smartphone, Square, Video, X, Zap, type LucideIcon } from "lucide-react";
 import { haptic } from "@/lib/telegram/webapp-client";
 
 /**
@@ -47,6 +47,70 @@ export function PadButton({ label, Icon, onPress, pressed, className = "", text 
       {Icon && <Icon aria-hidden size={text ? 18 : 26} />}
       {text}
     </button>
+  );
+}
+
+/** Педаль или стрелка руля: действует, пока палец на ней */
+function HoldButton({ label, onHold, className, children }: { label: string; onHold: (on: boolean) => void; className: string; children: React.ReactNode }) {
+  const [on, setOn] = useState(false);
+  const hold = (yes: boolean) => {
+    setOn(yes);
+    onHold(yes);
+  };
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={on}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        haptic("select");
+        hold(true);
+      }}
+      onPointerUp={() => hold(false)}
+      onPointerCancel={() => hold(false)}
+      onLostPointerCapture={() => hold(false)}
+      onContextMenu={(e) => e.preventDefault()}
+      className={`glass glass-live pointer-events-auto flex touch-none select-none flex-col items-center justify-center gap-1 text-[13px] font-medium text-ivory ${on ? "scale-95 bg-none! bg-ivory/80! text-night!" : ""} ${className}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** За рулём: слева руль стрелками, справа педали. Сцепления нет */
+function DriveControls({ send }: { send: (part: Partial<WalkInput>) => void }) {
+  const held = useRef({ left: false, right: false, gas: false, brake: false });
+  const set = (key: "left" | "right" | "gas" | "brake", on: boolean) => {
+    const h = held.current;
+    h[key] = on;
+    send({ side: Number(h.right) - Number(h.left), ahead: h.brake ? -1 : Number(h.gas) });
+  };
+  // вышли из машины с нажатой педалью — отпускаем
+  const out = useRef(send);
+  useEffect(() => () => out.current({ side: 0, ahead: 0 }), []);
+  return (
+    <div className="pointer-events-none absolute inset-x-0 bottom-[calc(var(--safe-bottom)+22px)] flex items-end justify-between pl-[calc(var(--safe-left)+16px)] pr-[calc(var(--safe-right)+16px)] short:bottom-[calc(var(--safe-bottom)+8px)]">
+      <div className="flex gap-3">
+        <HoldButton label="Руль влево" onHold={(on) => set("left", on)} className="h-20 w-20 rounded-full">
+          <ArrowBigLeft aria-hidden size={36} />
+        </HoldButton>
+        <HoldButton label="Руль вправо" onHold={(on) => set("right", on)} className="h-20 w-20 rounded-full">
+          <ArrowBigRight aria-hidden size={36} />
+        </HoldButton>
+      </div>
+      <div className="flex items-end gap-3">
+        <HoldButton label="Тормоз и задний ход" onHold={(on) => set("brake", on)} className="h-20 w-22 rounded-2xl">
+          <ChevronsDown aria-hidden size={26} />
+          Тормоз
+        </HoldButton>
+        <HoldButton label="Газ" onHold={(on) => set("gas", on)} className="h-28 w-20 rounded-2xl">
+          <ChevronsUp aria-hidden size={30} />
+          Газ
+        </HoldButton>
+      </div>
+    </div>
   );
 }
 
@@ -193,7 +257,7 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
     const r = el.getBoundingClientRect();
     const [x, y] = [e.clientX - r.left, e.clientY - r.top];
     const moving = [...touches.current.values()].some((t) => t.kind === "move");
-    const kind = e.pointerType !== "mouse" && x < r.width * 0.45 && y > r.height * 0.35 && !moving ? "move" : "look";
+    const kind = !driving && e.pointerType !== "mouse" && x < r.width * 0.45 && y > r.height * 0.35 && !moving ? "move" : "look";
     el.setPointerCapture(e.pointerId);
     dragged.current = 0;
     touches.current.set(e.pointerId, { kind, x: e.clientX, y: e.clientY, moved: 0 });
@@ -247,10 +311,11 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
       {aim && (
         <span aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 h-[18px] w-[18px] -translate-x-1/2 -translate-y-1/2 opacity-80 mix-blend-difference before:absolute before:inset-x-0 before:top-2 before:h-0.5 before:bg-white after:absolute after:inset-y-0 after:left-2 after:w-0.5 after:bg-white" />
       )}
-      <div ref={base} aria-hidden className={`group glass glass-live pointer-events-none absolute left-[calc(var(--safe-left)+84px)] top-[calc(100%-84px-var(--safe-bottom))] h-28 w-28 -translate-x-1/2 -translate-y-1/2 rounded-full opacity-75 transition-opacity duration-300 pointer-fine:hidden ${quiet}`}>
+      <div ref={base} aria-hidden className={`group glass glass-live pointer-events-none absolute left-[calc(var(--safe-left)+84px)] top-[calc(100%-84px-var(--safe-bottom))] h-28 w-28 -translate-x-1/2 -translate-y-1/2 rounded-full opacity-75 transition-opacity duration-300 pointer-fine:hidden ${driving ? "hidden" : ""} ${quiet}`}>
         <ChevronsUp size={20} className="absolute inset-x-0 top-1.5 mx-auto text-ivory/45 transition-colors group-data-[run=true]:text-ivory" />
         <div ref={knob} className="absolute inset-0 m-auto h-12 w-12 rounded-full bg-ivory/75" />
       </div>
+      {driving && !busy && <DriveControls send={send} />}
       {lights && !busy && !racing && (
         <div role="group" aria-label="Свет" className="fade absolute inset-x-0 top-[calc(var(--safe-top)+72px)] mx-auto flex w-fit max-w-[calc(100%-24px)] flex-wrap justify-center gap-2">
           {lights.map(({ name, on }, i) => (
@@ -259,7 +324,7 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
         </div>
       )}
       {/* кнопки стоят два на два: столбиком они не помещаются, когда телефон набок */}
-      <div className={`pointer-events-none absolute bottom-[calc(var(--safe-bottom)+22px)] short:bottom-[calc(var(--safe-bottom)+8px)] right-[calc(var(--safe-right)+16px)] flex flex-col items-end gap-3 *:pointer-events-auto ${quiet}`}>
+      <div className={`pointer-events-none absolute bottom-[calc(var(--safe-bottom)+22px)] right-[calc(var(--safe-right)+16px)] flex flex-col items-end gap-3 *:pointer-events-auto ${driving ? "mb-32 short:mb-31" : ""} ${quiet}`}>
         {film && !film.finder && !driving && !near && chair !== "stand" && chair !== "put" && <PadButton label="Снимать" text="Снимать" Icon={Video} onPress={() => film.onFinder(true)} className="fade h-12 px-5" />}
         {driving && <PadButton label="Выйти из машины" text="Выйти" Icon={CarFront} onPress={act} className="fade h-12 px-5" />}
         {near && <PadButton label={near.label} text={near.label} Icon={near.Icon} onPress={touch} className="fade h-12 px-5" />}
@@ -330,7 +395,7 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
             "Вы просто присели. Место этим не занято"
           ) : (
             <>
-              <span className="pointer-fine:hidden">Слева идти, справа смотреть. Джойстик до упора вперёд — бег</span>
+              <span className="pointer-fine:hidden">{driving ? "Стрелки — руль, справа газ и тормоз. Проведите по экрану, чтобы оглядеться" : "Слева идти, справа смотреть. Джойстик до упора вперёд — бег"}</span>
               <span className="hidden pointer-fine:inline">Щёлкните, чтобы смотреть мышью. WASD — идти, Shift — бег, пробел — прыжок, C — пригнуться, E — сесть, открыть дверь или щёлкнуть выключателем или взять вещь, R — хлопнуть дверью, G — взять или поставить стул, F — помолиться, Q — действия, T — чат</span>
             </>
           )}

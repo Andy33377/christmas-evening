@@ -5,6 +5,7 @@ $BLENDER_PYTHON scripts/blender/cars.py && npx tsx scripts/blender/compress.mts 
 """
 import math, os
 import bpy
+import bmesh
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "public", "models", "cars.glb")
 
@@ -23,6 +24,10 @@ CARS = {
     "van": ([(-2.40, .48, 1.04, 1.12, .78, .62), (-2.32, .34, 1.14, 1.30, .93, .80), (-2.18, .28, 1.15, 1.86, .96, .79), (-1.2, .26, 1.15, 1.95, .97, .80), (0, .26, 1.13, 1.95, .97, .80),
              (.72, .26, 1.10, 1.86, .97, .77), (1.58, .27, 1.06, 1.15, .97, .80), (2.06, .30, .96, 1.03, .93, .72), (2.30, .34, .82, .87, .83, .60), (2.40, .46, .64, .68, .68, .48)],
             (.76, 1.54), (-2.30, -2.20), -.30, .355, (-1.55, 1.62)),
+    # низкий спортивный купе: широкие задние крылья и покатая крыша
+    "sport": ([(-2.22, .40, .72, .78, .76, .58), (-2.12, .26, .86, .92, .93, .72), (-1.70, .18, .92, .98, .99, .74), (-1.35, .16, .90, 1.06, .99, .68), (-.80, .15, .82, 1.23, .94, .60), (-.20, .15, .79, 1.31, .92, .60),
+               (.30, .15, .78, 1.25, .92, .60), (.98, .16, .76, .84, .93, .70), (1.50, .17, .70, .77, .96, .68), (2.00, .20, .57, .64, .91, .60), (2.24, .28, .43, .47, .74, .50)],
+              (.28, 1.00), (-1.45, -.80), -.62, .355, (-1.35, 1.38)),
 }
 
 MATS = {
@@ -57,7 +62,6 @@ class Bag:
         r = min(r, w / 3, h / 3, d / 3)
         pts = [(cx + sx * (w / 2 - (r if a else 0)), cy + sy * (h / 2 - (r if b else 0)), cz + sz * (d / 2 - (r if c else 0)))
                for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1) for a, b, c in ((0, 1, 1), (1, 0, 1), (1, 1, 0))]
-        import bmesh
         bm = bmesh.new()
         verts = [bm.verts.new(p) for p in pts]
         out = bmesh.ops.convex_hull(bm, input=verts)
@@ -88,7 +92,7 @@ def build(kind):
     tail, nose = S[0][0], S[-1][0]
     bag = Bag()
     arch = wheel + .07
-    side0, side1 = rear[0] + (.30 if kind != "hatch" else .42), wind[1] - .28  # боковые окна: от задней стойки до передней
+    side0, side1 = rear[0] + (.30 if kind not in ("hatch", "sport") else .42), wind[1] - .28  # боковые окна: от задней стойки до передней
     marks = {tail, nose, wind[0], wind[1], rear[0], rear[1], mid - .05, mid + .05, side0, side1, tail + .2, nose - .24, *[p[0] for p in S]}
     for a in axles:
         marks |= {a + arch * math.cos(math.pi * k / 10) for k in range(11)}
@@ -160,8 +164,8 @@ def build(kind):
             zo = w_at(a) * .97
             lip = [(a + arch * math.cos(math.pi * k / 16), wheel + arch * math.sin(math.pi * k / 16)) for k in range(17)]
             for (x1, y1), (x2, y2) in zip(lip, lip[1:]):
-                bag.quad("trim", (x1, y1, s * (zo + .03)), (x2, y2, s * (zo + .03)), (x2, y2, s * (zo - .32)), (x1, y1, s * (zo - .32)))
-                bag.quad("trim", (x1, y1, s * (zo + .032)), ((x1 - a) * 1.07 + a, (y1 - wheel) * 1.07 + wheel, s * (zo + .032)), ((x2 - a) * 1.07 + a, (y2 - wheel) * 1.07 + wheel, s * (zo + .032)), (x2, y2, s * (zo + .032)))
+                bag.quad("trim", (x1, y1, s * (zo + .008)), (x2, y2, s * (zo + .008)), (x2, y2, s * (zo - .32)), (x1, y1, s * (zo - .32)))
+                bag.quad("trim", (x1, y1, s * (zo + .01)), ((x1 - a) * 1.07 + a, (y1 - wheel) * 1.07 + wheel, s * (zo + .01)), ((x2 - a) * 1.07 + a, (y2 - wheel) * 1.07 + wheel, s * (zo + .01)), (x2, y2, s * (zo + .01)))
                 bag.quad("trim", (x1, y1, s * (zo - .32)), (x2, y2, s * (zo - .32)), (x2, wheel * .5, s * (zo - .32)), (x1, wheel * .5, s * (zo - .32)))
             wheel_at(bag, a, wheel, s * (zo - .015), s)
 
@@ -180,8 +184,13 @@ def build(kind):
         bag.box("lamp", nose + .008, S[-1][2] - .07, s * S[-1][4] * .70, .03, .085, S[-1][4] * .42, .012)
         bag.box("chrome", tail - .02, S[0][1] + .03, s * w * .5, .08, .06, .1, .02)  # выхлоп
 
-    # снег на крыше
-    top = [x for x in xs if rear[1] + .05 <= x <= wind[0] - .02]
+    if kind == "sport":  # антикрыло и вторая выхлопная пара
+        bag.box("paint", tail + .2, .99, 0, .3, .05, 1.6, .02)
+        for s in (-1, 1):
+            bag.box("trim", tail + .26, .93, s * .55, .1, .1, .07, .01)
+            bag.box("chrome", tail - .02, S[0][1] - .02, s * .3, .1, .08, .12, .025)
+    # снег на крыше (спортивную перед выездом обмели)
+    top = [] if kind == "sport" else [x for x in xs if rear[1] + .05 <= x <= wind[0] - .02]
     if len(top) > 1:
         def cap(x, k):
             t, tw = smooth(S, x, 3), min(smooth(S, x, 5), w_at(x) * .94)
@@ -230,6 +239,12 @@ def export():
             me.from_pydata(verts, [], faces)
             me.materials.append(material(mat))
             me.validate()
+            # грани добавлялись по одной: склеиваем вершины, иначе кузов гранёный
+            bm = bmesh.new()
+            bm.from_mesh(me)
+            bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=.0015)
+            bm.to_mesh(me)
+            bm.free()
             me.shade_smooth()
             me.set_sharp_from_angle(angle=math.radians(38))
             o = bpy.data.objects.new(me.name, me)

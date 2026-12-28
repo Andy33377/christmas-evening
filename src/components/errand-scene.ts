@@ -1,6 +1,6 @@
 import { buildCar, type CarKind, type CarKit } from "./cars";
 import * as THREE from "three";
-import { drive, DRIVE, exits, GATE, nearGate, parkedCar, type Driving } from "@/lib/car";
+import { drive, exits, GATE, nearGate, parkedCar, type Driving } from "@/lib/car";
 import { advance, asksFor, begin, follower, goals, inBay, passenger, priceOf, REACH, RIDE_REACH, stepOf, waiting, type Run } from "@/lib/game/errand-run";
 import { FILM, inShot } from "@/lib/game/camera";
 import { BAYS, CARS, isNpc, PASSERS, STUDIO, type Npc, type Place, type PropId, type Studio } from "@/lib/game/errands";
@@ -50,8 +50,8 @@ type Host = {
 
 type Who = keyof typeof PASSERS;
 const WHO = Object.keys(PASSERS) as Who[];
-/** машина дедушки и синяя: тип и краска */
-const PAINT: [CarKind, number][] = [["sedan", 0xa8895a], ["suv", 0x1d4a86]];
+/** машина дедушки и спорткар: тип, краска и предел скорости на улицах города, м/с */
+const PAINT: [CarKind, number, number][] = [["sedan", 0xa8895a, 14], ["sport", 0xb3121f, 30]];
 /** Столько мест бывает в одном шаге */
 const PINS = 6;
 const NEAR_NPC = 2;
@@ -435,7 +435,7 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
       const c = cars[mine!];
       const v = c.v;
       const block = people.filter((p) => p.body && !p.real && !(passenger(run) === p.who)).map((p) => p.me.at);
-      const hit = drive(c, ahead, side, dt, [...others(), ...hall.traffic()], [...walkers, ...block]);
+      const hit = drive(c, ahead, side, dt, [...others(), ...hall.traffic()], [...walkers, ...block], PAINT[mine!][2]);
       const a = autos[mine!];
       if (dt > 0) a.dip += (THREE.MathUtils.clamp((c.v - v) / dt, -9, 9) * 0.0045 - a.dip) * (1 - Math.exp(-dt * 6));
       a.lean += (c.wheel * c.v * 0.012 - a.lean) * (1 - Math.exp(-dt * 6));
@@ -592,4 +592,4 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
   };
 }
 /** Скорость для указателя на приборах, км/ч */
-export const kmh = (v: number) => Math.round(Math.abs(v) * 3.6 * (40 / (DRIVE.fast * 3.6)));
+export const kmh = (v: number) => Math.round(Math.abs(v) * 3.6);

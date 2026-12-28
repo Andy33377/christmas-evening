@@ -1,3 +1,5 @@
+import { ARM, createCurbs, createLampPosts, createTrafficLights } from "./city-street";
+import { held, junctions, stopsOn } from "@/lib/traffic";
 import { loadTile } from "./venue-model";
 import * as THREE from "three";
 import { CITY, HOUSES, ROADS } from "@/lib/city";
@@ -139,12 +141,13 @@ void main() {
   float asphalt = smoothstep(at.y + .5, at.y - .3, abs(at.x));
   // две накатанные колеи на каждой полосе, между ними снег
   float rut = .6 + .4 * smoothstep(.25, .85, abs(sin(at.x * 1.75)));
-  vec3 c = mix(vec3(.17, .19, .33), vec3(.055, .06, .11), asphalt * rut * .92);
   float stone = texture2D(gravel, wp.xz / 2.6).r, flake = texture2D(flakes, wp.xz / 3.7).r;
+  vec3 c = mix(vec3(.17, .19, .33), vec3(.055, .06, .11), asphalt * rut * .92);
   // в колеях зерно асфальта, между ними и по краям комки снега
   c *= mix(.1 + 1.8 * flake, -.3 + 2.6 * stone, asphalt * rut);
   // осевая на широких улицах
   c = mix(c, vec3(.45, .46, .52), step(3., at.y) * step(abs(at.x), .07) * step(fract(at.z / 6.), .5) * .7);
+  c = mix(c, vec3(.4, .42, .5), step(3., at.y) * step(abs(abs(at.x) - at.y + .35), .06) * .6 * flake);
   // мокрый асфальт: под острым углом в нём видно небо
   float graze = pow(1. - abs(normalize(cameraPosition - wp).y), 5.);
   c = mix(c, vec3(.22, .16, .38), graze * asphalt * (.95 - .6 * stone));
@@ -400,14 +403,14 @@ void main() {
 function createGlow(lamps: number[][]): THREE.Object3D[] {
   const halo = shown(
     new THREE.Points(
-      new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(lamps.flatMap(([x, z]) => [x, GROUND + 7.2, z]), 3)),
+      new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(lamps.flatMap(([x, z, ax, az]) => [x + ax * ARM, GROUND + 7.2, z + az * ARM]), 3)),
       new THREE.PointsMaterial({ map: glowTexture(), size: 4.6, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffc27a, toneMapped: false }),
     ),
     2,
   );
   const pools = shown(
     new THREE.Mesh(
-      instanced(new THREE.PlaneGeometry(17, 17).rotateX(-Math.PI / 2), { at: [lamps.flatMap(([x, z]) => [x, GROUND + 0.03, z]), 3] }),
+      instanced(new THREE.PlaneGeometry(17, 17).rotateX(-Math.PI / 2), { at: [lamps.flatMap(([x, z, ax, az]) => [x + ax * ARM, GROUND + 0.03, z + az * ARM]), 3] }),
       new THREE.ShaderMaterial({
         transparent: true,
         depthWrite: false,
@@ -486,14 +489,14 @@ export function cityLamps(): number[][] {
   return along(34, 6, random(9)).flatMap((p, i) => {
     const off = (i % 2 ? 1 : -1) * (p.w / 2 + 0.8);
     const [x, z] = [p.x - p.dz * off, p.z + p.dx * off];
-    return outside(x, z, 2) ? [[x, z]] : [];
+    return outside(x, z, 2) ? [[x, z, p.dz * Math.sign(off), -p.dx * Math.sign(off)]] : [];
   });
 }
 
 export function createCity(kit: HouseKit | null = null, models: CarKit | null = null): THREE.Group {
   const lamps = cityLamps();
   const mine: number[][] = [];
-  const blocks = createBlocks(lamps.map(([x, z]) => ({ x, z })), mine);
+  const blocks = createBlocks([], mine);
   const roofs = createRoofs();
   const lanes: Lane[] = [];
   const traffic = createTraffic(lanes);
@@ -501,7 +504,17 @@ export function createCity(kit: HouseKit | null = null, models: CarKit | null = 
   group.add(createGround(), createRoads(), blocks, roofs, createTrees(), ...createGlow(lamps), traffic, createSigns(citySigns()));
   const cars = models && createCars(models, lanes);
   if (cars) group.add(cars.group);
+  const crossings = junctions(ROADS, (x, z) => outside(x, z, 14) && Math.hypot(x, z) < CITY.reach);
+  for (const l of lanes) l.stops = stopsOn(l.pts, l.len, crossings);
+  const signals = createTrafficLights(crossings, HAZE);
+  group.add(createCurbs(ROADS, (x, z) => outside(x, z, 1), HAZE), createLampPosts(lamps, HAZE), signals.group);
+  let before = twinkle.value;
   traffic.onBeforeRender = (_, __, camera) => {
+    const now = twinkle.value;
+    const dt = Math.max(0, Math.min(0.1, now - before));
+    before = now;
+    signals.update(now);
+    for (const l of lanes) l.phase += held(l, now, dt);
     traffic.userData.move(twinkle.value);
     cars?.update(twinkle.value, camera.position.x, camera.position.z);
   };

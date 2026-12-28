@@ -1,3 +1,4 @@
+import type { Stop } from "@/lib/traffic";
 import { carMaterial, carShadow, type CarKind, type CarKit } from "./cars";
 import * as THREE from "three";
 import { HOUSES, ROADS, type CityHouse } from "@/lib/city";
@@ -179,7 +180,7 @@ export function createNearHouses(kit: HouseKit, hide: (house: number, gone: bool
 }
 
 /** Кольцо по дороге: туда по своей стороне, обратно по встречной. Машина не появляется из воздуха и не исчезает */
-export type Lane = { pts: [number, number][]; len: number; phase: number; speed: number };
+export type Lane = { pts: [number, number][]; len: number; phase: number; speed: number; stops?: Stop[] };
 const DRIVE = 150; // м: дальше хватает одних фар
 const SIDE = 1.6; // от осевой до середины полосы
 

@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { load } from "./venue-model";
 
 /** Машины из scripts/blender/cars.py: краска, стекло и хром отражают зимнее небо и фонари */
-export const CAR_KINDS = ["sedan", "hatch", "suv", "van"] as const;
+export const CAR_KINDS = ["sedan", "hatch", "suv", "van", "sport"] as const;
 export type CarKind = (typeof CAR_KINDS)[number];
 export type CarKit = Record<CarKind, { material: string; geometry: THREE.BufferGeometry }[]>;
 

@@ -53,7 +53,7 @@ export type Bay = Spot & { yaw: number };
 /** Машины, на которых можно ездить: дедушкина у ворот и ещё одна в глубине двора */
 export const CARS: readonly (Bay & { name: string })[] = [
   { name: "Машина дедушки", x: -9.4, z: -21.8, yaw: Math.PI / 2 },
-  { name: "Синяя машина", x: -14.6, z: 13.6, yaw: 0 },
+  { name: "Спорткар", x: -14.6, z: 13.6, yaw: 0 },
 ];
 export const BAYS: Record<"ded" | "church", Bay> = { ded: { x: -14.4, z: -3.2, yaw: 0 }, church: { x: -14.4, z: 6.6, yaw: 0 } };
 const bayAt = (b: Bay): Place => ({ x: b.x, z: b.z, feet: G });

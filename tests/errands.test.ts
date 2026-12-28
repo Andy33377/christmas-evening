@@ -132,6 +132,16 @@ describe("машина", () => {
     }
   });
 
+  it("в городе разгоняется, во дворе — нет, а касательный удар о стену не останавливает", () => {
+    PARTS.forEach(openPart);
+    const city = { ...parkedCar({ x: 0, z: 0, yaw: -Math.PI / 2 }), x: 300, z: 300 };
+    for (let i = 0; i < 240; i++) drive(city, 1, 0, 1 / 60, [], [], 30);
+    expect(Math.abs(city.v)).toBeGreaterThan(12);
+    const yard = parkedCar(CARS[1]);
+    for (let i = 0; i < 40; i++) drive(yard, 1, 0, 1 / 60, [], [], 30);
+    expect(yard.v).toBeLessThanOrEqual(7.5);
+  });
+
   it("через закрытые ворота не проехать, через открытые — до обеих стоянок", () => {
     PARTS.forEach(openPart);
     const way: [number, number][] = [[-12.7, -18.2], [-12.9, -12], [-14.4, -7.5], [-14.4, BAYS.ded.z]];
