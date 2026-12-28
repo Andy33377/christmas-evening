@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { wrap } from "@/components/others";
 import { createPace, keepDpr, startDpr } from "@/components/pace";
-import { CHAT, pack, unpack, type FromRelay, type Pose } from "@/lib/online/protocol";
+import { CHAT, pack, PASSENGER, unpack, type FromRelay, type Pose } from "@/lib/online/protocol";
 import { createTicket, readGift } from "@/lib/online/ticket";
 import { Track } from "@/lib/online/track";
 import { cleanText, readTicket, startRelay } from "../server/online/relay.mjs";
@@ -408,4 +408,13 @@ describe("сад и конец улицы", () => {
     // возле зала всё как раньше: старые телефоны это понимают
     expect(pack(0, { ...STAND, x: 1, z: 2, yaw: 0.5 }).slice(1, 5)).toEqual([100, 200, 0, 50]);
   });
+});
+
+it("по сети доезжают и дальний край города, и пассажир машины", () => {
+  const far = { x: 251.3, z: -243.7, feet: -0.4, yaw: 1.2, sit: 1, low: 0, pray: 0, hold: 0, kneel: 0, air: false, seat: PASSENGER + 1, out: 0 };
+  const { pose } = unpack(pack(0, far));
+  expect(pose.x).toBeCloseTo(far.x, 1);
+  expect(pose.z).toBeCloseTo(far.z, 1);
+  expect(pose.yaw).toBeCloseTo(far.yaw, 2);
+  expect(pose.seat).toBe(PASSENGER + 1);
 });

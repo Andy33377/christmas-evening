@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Armchair, ArrowBigLeft, ArrowBigRight, ArrowBigUp, CarFront, ChevronsDown, ChevronsUp, Circle, DoorClosed, DoorOpen, Grab, Grip, HandCoins, HandsFolded, Lightbulb, LightbulbOff, Megaphone, MessageCircle, MonitorPlay, PersonStanding, Smartphone, Square, Video, X, Zap, type LucideIcon } from "lucide-react";
+import { Armchair, ArrowBigLeft, ArrowBigRight, ArrowBigUp, CarFront, ChevronsDown, ChevronsUp, Circle, DoorClosed, DoorOpen, Eye, Grab, Grip, HandCoins, HandsFolded, Lightbulb, LightbulbOff, Megaphone, MessageCircle, MonitorPlay, PersonStanding, Smartphone, Square, Video, X, Zap, type LucideIcon } from "lucide-react";
 import { haptic } from "@/lib/telegram/webapp-client";
 
 /**
@@ -115,7 +115,7 @@ function DriveControls({ send }: { send: (part: Partial<WalkInput>) => void }) {
 }
 
 /** Управление как в играх от первого лица: джойстик слева, обзор пальцем, кнопки справа; на компьютере — мышь и клавиши. */
-export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, together, chatting, onChat, onActions, tithe, onTithe, thing, racing, news, busy, aim, driving = false, film = null }: { /** камера студии в руке: finder — смотрит в неё, rec — идёт запись */ film?: { finder: boolean; rec: boolean; onFinder: (yes: boolean) => void; onRecord: () => void } | null; /** за рулём: вместо прыжка — сигнал, вместо остального — выйти */ driving?: boolean; onInput: (change: (input: WalkInput) => void) => void; chair: ChairAct; door: DoorAct; /** сидит за компьютером с камерами */ desk: boolean; onWatch: () => void; lights: LampState; praying: boolean; /** открыть круг действий */ onActions: () => void; /** в зале есть связь с другими людьми */ together: boolean; chatting: boolean; onChat: (open: boolean) => void; /** рядом ящик для десятины */ tithe: boolean; onTithe: () => void; /** вещь рядом: что с ней можно сделать */ thing: { label: string; Icon: LucideIcon } | null; /** идёт игра на время: сверху её часы */ racing: boolean; /** там же видна награда: подсказка подождёт */ news: boolean; /** открыто окно чата или десятины: кнопки под ним спрятаны */ busy: boolean; aim: boolean }) {
+export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, together, chatting, onChat, onActions, tithe, onTithe, thing, racing, news, busy, aim, driving = false, riding = false, cabin = false, onCabin, film = null }: { /** камера студии в руке: finder — смотрит в неё, rec — идёт запись */ film?: { finder: boolean; rec: boolean; onFinder: (yes: boolean) => void; onRecord: () => void } | null; /** за рулём: вместо прыжка — сигнал, вместо остального — выйти */ driving?: boolean; /** сидит рядом с водителем: без педалей и руля */ riding?: boolean; /** вид из салона */ cabin?: boolean; onCabin?: () => void; onInput: (change: (input: WalkInput) => void) => void; chair: ChairAct; door: DoorAct; /** сидит за компьютером с камерами */ desk: boolean; onWatch: () => void; lights: LampState; praying: boolean; /** открыть круг действий */ onActions: () => void; /** в зале есть связь с другими людьми */ together: boolean; chatting: boolean; onChat: (open: boolean) => void; /** рядом ящик для десятины */ tithe: boolean; onTithe: () => void; /** вещь рядом: что с ней можно сделать */ thing: { label: string; Icon: LucideIcon } | null; /** идёт игра на время: сверху её часы */ racing: boolean; /** там же видна награда: подсказка подождёт */ news: boolean; /** открыто окно чата или десятины: кнопки под ним спрятаны */ busy: boolean; aim: boolean }) {
   const base = useRef<HTMLDivElement>(null);
   const knob = useRef<HTMLDivElement>(null);
   const touches = useRef(new Map<number, Touch>());
@@ -315,7 +315,7 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
         <ChevronsUp size={20} className="absolute inset-x-0 top-1.5 mx-auto text-ivory/45 transition-colors group-data-[run=true]:text-ivory" />
         <div ref={knob} className="absolute inset-0 m-auto h-12 w-12 rounded-full bg-ivory/75" />
       </div>
-      {driving && !busy && <DriveControls send={send} />}
+      {driving && !riding && !busy && <DriveControls send={send} />}
       {lights && !busy && !racing && (
         <div role="group" aria-label="Свет" className="fade absolute inset-x-0 top-[calc(var(--safe-top)+72px)] mx-auto flex w-fit max-w-[calc(100%-24px)] flex-wrap justify-center gap-2">
           {lights.map(({ name, on }, i) => (
@@ -326,7 +326,12 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
       {/* кнопки стоят два на два: столбиком они не помещаются, когда телефон набок */}
       <div className={`pointer-events-none absolute bottom-[calc(var(--safe-bottom)+22px)] short:bottom-[calc(var(--safe-bottom)+8px)] right-[calc(var(--safe-right)+16px)] flex flex-col items-end gap-3 *:pointer-events-auto ${driving ? "mb-32 short:mb-31" : ""} ${quiet}`}>
         {film && !film.finder && !driving && !near && chair !== "stand" && chair !== "put" && <PadButton label="Снимать" text="Снимать" Icon={Video} onPress={() => film.onFinder(true)} className="fade h-12 px-5" />}
-        {driving && <PadButton label="Выйти из машины" text="Выйти" Icon={CarFront} onPress={act} className="fade h-12 px-5" />}
+        {driving && (
+          <div className="flex gap-2">
+            <PadButton label={cabin ? "Вид сзади машины" : "Вид из салона"} text="Вид" Icon={Eye} pressed={cabin} onPress={() => onCabin?.()} className="fade h-12 px-4" />
+            <PadButton label="Выйти из машины" text="Выйти" Icon={CarFront} onPress={act} className="fade h-12 px-5" />
+          </div>
+        )}
         {near && <PadButton label={near.label} text={near.label} Icon={near.Icon} onPress={touch} className="fade h-12 px-5" />}
         {door && chair !== "stand" && chair !== "put" && (
           <div className="flex gap-2">

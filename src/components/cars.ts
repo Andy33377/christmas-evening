@@ -81,6 +81,9 @@ export function carMaterial(name: string, paint: number): THREE.Material {
     const common = { envMap: surroundings(), side: THREE.DoubleSide };
     // краска с лаком: под лаком цвет, по лаку бежит отражение
     m = name === "paint" ? new THREE.MeshPhysicalMaterial({ ...common, color: paint, metalness: 0.5, roughness: 0.34, envMapIntensity: 1.3, clearcoat: 1, clearcoatRoughness: 0.03 }) : new THREE.MeshStandardMaterial({ ...common, ...LOOKS[name] });
+    // изнутри краски не видно: потолок и стойки в салоне тёмные
+    if (name === "paint")
+      m.onBeforeCompile = (sh) => void (sh.fragmentShader = sh.fragmentShader.replace("#include <dithering_fragment>", "#include <dithering_fragment>\n  if (!gl_FrontFacing) gl_FragColor = vec4(0.012, 0.012, 0.015, 1.0);"));
     made.set(key, m);
   }
   return m;
@@ -105,8 +108,40 @@ export function carShadow() {
 
 export function buildCar(kit: CarKit, kind: CarKind, paint: number): THREE.Group {
   const group = new THREE.Group();
-  for (const p of kit[kind]) group.add(new THREE.Mesh(p.geometry, carMaterial(p.material, paint)));
+  for (const p of kit[kind]) {
+    const mesh = new THREE.Mesh(p.geometry, carMaterial(p.material, paint));
+    mesh.name = p.material;
+    group.add(mesh);
+  }
   const { geometry, material } = carShadow();
   group.add(new THREE.Mesh(geometry, material));
   return group;
+}
+
+/** Где в машине глаза водителя (вперёд и вверх, м) и где кончается капот салона */
+export const SEAT: Record<"sedan" | "sport", { eye: number; up: number; dash: number; belt: number }> = {
+  sedan: { eye: -0.2, up: 1.24, dash: 0.62, belt: 0.92 },
+  sport: { eye: -0.3, up: 1.1, dash: 0.55, belt: 0.77 },
+};
+
+/** Приборная панель и руль для вида из салона. wheel — сам руль, его крутят */
+export function cockpit(kind: "sedan" | "sport"): { group: THREE.Group; wheel: THREE.Object3D } {
+  const s = SEAT[kind];
+  const group = new THREE.Group();
+  const trim = carMaterial("trim", 0);
+  const dash = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.14, 1.62), trim);
+  dash.position.set(s.dash, s.belt - 0.06, 0);
+  const hump = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 0.36), trim);
+  hump.position.set(s.dash - 0.1, s.belt + 0.02, -0.38);
+  const column = new THREE.Group();
+  column.position.set(s.eye + 0.55, s.up - 0.33, -0.38);
+  column.rotation.z = 0.35;
+  const wheel = new THREE.Group();
+  wheel.add(new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.022, 10, 28).rotateY(Math.PI / 2), trim));
+  wheel.add(new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.035, 0.32), carMaterial("chrome", 0)));
+  wheel.add(new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.09, 0.09), trim));
+  column.add(wheel);
+  group.add(dash, hump, column);
+  group.visible = false;
+  return { group, wheel };
 }

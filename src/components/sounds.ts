@@ -97,3 +97,46 @@ export function play(sound: Sound, far = 0) {
     }
   }
 }
+
+let motor: { pitch: OscillatorNode; low: OscillatorNode; tone: BiquadFilterNode; loud: GainNode } | null = null;
+/** на какой передаче какая скорость, км/ч: при переключении обороты падают */
+const GEARS = [0, 18, 36, 58, 82, 130];
+
+/** Мотор своей машины: обороты по скорости, под газом — громче и звонче. null — заглушить */
+export function engine(run: { speed: number; gas: number } | null) {
+  if (!ctx || ctx.state !== "running") return;
+  const t = ctx.currentTime;
+  if (!run || document.hidden) {
+    if (!motor) return;
+    const { pitch, low, loud } = motor;
+    loud.gain.setTargetAtTime(0, t, 0.08);
+    pitch.stop(t + 0.5);
+    low.stop(t + 0.5);
+    motor = null;
+    return;
+  }
+  if (!motor) {
+    const [pitch, low] = [ctx.createOscillator(), ctx.createOscillator()];
+    pitch.type = "sawtooth";
+    low.type = "square";
+    const tone = ctx.createBiquadFilter();
+    tone.type = "lowpass";
+    const loud = ctx.createGain();
+    loud.gain.value = 0;
+    pitch.connect(tone);
+    low.connect(tone);
+    tone.connect(loud).connect(ctx.destination);
+    pitch.start();
+    low.start();
+    motor = { pitch, low, tone, loud };
+  }
+  const kmh = Math.abs(run.speed) * 3.6;
+  const gear = Math.max(1, GEARS.findIndex((g) => kmh < g));
+  const revs = Math.min(1, (kmh - GEARS[gear - 1]) / (GEARS[gear] - GEARS[gear - 1]));
+  const hz = 42 + revs * 62 + gear * 7 + Math.abs(run.gas) * 6;
+  motor.pitch.frequency.setTargetAtTime(hz, t, 0.07);
+  motor.low.frequency.setTargetAtTime(hz / 2, t, 0.07);
+  motor.tone.frequency.setTargetAtTime(260 + hz * 3 + Math.abs(run.gas) * 500, t, 0.1);
+  motor.loud.gain.setTargetAtTime(0.07 + Math.abs(run.gas) * 0.06 + revs * 0.03, t, 0.1);
+}
+if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => document.hidden && engine(null));

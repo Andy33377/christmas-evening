@@ -28,6 +28,8 @@ export const down = (feet: number) => (feet > 2 ? feet - BELOW : feet);
 
 /** За рулём: вместо номера стула идёт этот номер и номер машины. Сервер и старые телефоны видят просто сидящего */
 export const DRIVER = 900;
+/** Рядом с водителем: этот номер и номер машины */
+export const PASSENGER = 950;
 
 const cm = (v: number) => Math.round(v * 100);
 const digit = (v: number) => Math.min(9, Math.max(0, Math.round(v * 9)));
@@ -40,7 +42,9 @@ const fifth = (p: Pose) => (p.air ? 1 : 0) + 2 * Math.min(4, Math.max(0, Math.ro
  * квадрата, а номер квадрата прибавлен к повороту — он занимает только ±3,15 рад. Возле зала номер нулевой.
  */
 const TILE = 60, TURN = 1000;
-const tileOf = (v: number) => Math.max(-2, Math.min(2, Math.round(v / TILE)));
+/** по шесть квадратов в каждую сторону — весь город; ряд квадратов — это ROW номеров */
+const FAR = 6, ROW = 2 * FAR + 1;
+const tileOf = (v: number) => Math.max(-FAR, Math.min(FAR, Math.round(v / TILE)));
 const inside = (v: number) => Math.max(-TILE / 2, Math.min(TILE / 2, v - tileOf(v) * TILE));
 /**
  * Кто не на стуле зала, у того поле out свободно: сервер его не трогает. 1 — ступни и правда выше двух метров (чердак), это не нижний этаж;
@@ -52,7 +56,7 @@ export const pack = (at: number, p: Pose): number[] => {
   const garden = loose && p.z > 30 && p.z <= 40;
   const z = garden ? p.z - NEARER : p.z;
   return [
-    Math.round(at), cm(inside(p.x)), cm(inside(z)), cm(up(p.feet)), cm(Math.atan2(Math.sin(p.yaw), Math.cos(p.yaw))) + TURN * (tileOf(p.x) + 5 * tileOf(z)),
+    Math.round(at), cm(inside(p.x)), cm(inside(z)), cm(up(p.feet)), cm(Math.atan2(Math.sin(p.yaw), Math.cos(p.yaw))) + TURN * (tileOf(p.x) + ROW * tileOf(z)),
     digit(p.sit) + digit(p.low) * 10 + digit(p.pray) * 100 + digit(p.hold) * 1000 + fifth(p) * 10000,
     p.seat, loose ? (p.feet > 2 ? HIGH : 0) + (garden ? GARDEN : 0) : cm(p.out),
   ];
@@ -63,8 +67,8 @@ export const unpack = ([at, x, z, feet, yaw, body, seat, out]: number[]): { at: 
   const top = Math.floor(body / 10000);
   const flags = seat < 0 ? out : 0;
   const tile = Math.round(yaw / TURN);
-  const row = Math.round(tile / 5);
-  return { at, pose: { x: x / 100 + (tile - row * 5) * TILE, z: z / 100 + row * TILE + (flags & GARDEN ? NEARER : 0), feet: flags & HIGH ? feet / 100 : down(feet / 100), yaw: (yaw - tile * TURN) / 100, sit: part(1), low: part(10), pray: part(100), hold: part(1000), kneel: Math.floor(top / 2) / 4, air: top % 2 === 1, seat, out: seat < 0 ? 0 : out / 100 } };
+  const row = Math.round(tile / ROW);
+  return { at, pose: { x: x / 100 + (tile - row * ROW) * TILE, z: z / 100 + row * TILE + (flags & GARDEN ? NEARER : 0), feet: flags & HIGH ? feet / 100 : down(feet / 100), yaw: (yaw - tile * TURN) / 100, sit: part(1), low: part(10), pray: part(100), hold: part(1000), kneel: Math.floor(top / 2) / 4, air: top % 2 === 1, seat, out: seat < 0 ? 0 : out / 100 } };
 };
 
 export type Card = [id: number, hero: Hero, /** у того, кто играет персонажа, — с его ролью (badge в game/npc.ts) */ name: string, state: number[] | null, wear?: number];

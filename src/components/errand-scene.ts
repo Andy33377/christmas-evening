@@ -1,4 +1,4 @@
-import { buildCar, type CarKind, type CarKit } from "./cars";
+import { cockpit, SEAT, buildCar, type CarKind, type CarKit } from "./cars";
 import * as THREE from "three";
 import { drive, exits, GATE, nearGate, parkedCar, type Driving } from "@/lib/car";
 import { advance, asksFor, begin, follower, goals, inBay, passenger, priceOf, REACH, RIDE_REACH, stepOf, waiting, type Run } from "@/lib/game/errand-run";
@@ -203,8 +203,14 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
   const placeOf = (at: Place | Npc) => (isNpc(at) ? whereIs(at) : at);
 
   // --- машины ---
-  type Auto = { root: THREE.Group; set: (k: number) => void; lean: number; dip: number };
+  type Auto = { root: THREE.Group; set: (k: number) => void; lean: number; dip: number; inside: ReturnType<typeof cockpit>; seat: (typeof SEAT)["sedan"] };
   const autos: Auto[] = [];
+  /** сижу рядом с водителем: машину не веду */
+  let riding = false;
+  /** где уже есть пассажир */
+  let seated: ReadonlySet<number> = new Set();
+  /** где и когда пассажир последний раз мерил скорость */
+  let mark = { x: 0, z: 0, at: 0, speed: 0 };
   const cars: Driving[] = CARS.map(parkedCar);
   const taken = new Set<number>();
   let mine: number | null = null;
@@ -339,7 +345,9 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
         set(0);
         root.add(buildCar(kit, kind, hex), ...parts);
         group.add(root);
-        autos.push({ root, set, lean: 0, dip: 0 });
+        const inside = cockpit(kind as "sedan" | "sport");
+        root.add(inside.group);
+        autos.push({ root, set, lean: 0, dip: 0, inside, seat: SEAT[kind as "sedan" | "sport"] });
       });
       if (walking) park();
     },
@@ -386,14 +394,21 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
         }
       }
       if (autos.length && !run?.carry && Math.abs(me.feet + 0.3) < 0.5) {
-        const i = cars.findIndex((c, i) => !taken.has(i) && toCar(me, c) < 0.75);
-        if (i >= 0) return { kind: "drive", label: "За руль", at: new THREE.Vector3(cars[i].x, cars[i].y + 0.9, cars[i].z), run: () => this.board(i) };
+        const i = cars.findIndex((c, i) => !(taken.has(i) && seated.has(i)) && toCar(me, c) < 0.75);
+        if (i >= 0) return { kind: "drive", label: taken.has(i) ? "Сесть рядом" : "За руль", at: new THREE.Vector3(cars[i].x, cars[i].y + 0.9, cars[i].z), run: () => this.board(i) };
       }
       return null;
     },
     board(i: number) {
       if (follower(run)) return note("Сначала проводите гостя пешком");
       mine = i;
+      riding = taken.has(i);
+      if (riding) {
+        mark = { x: cars[i].x, z: cars[i].z, at: performance.now(), speed: 0 };
+        play("latch");
+        note("Вы пассажир. Водитель везёт — оглядывайтесь");
+        return invalidate();
+      }
       cars[i].v = 0;
       autos[i].set(1);
       park();
@@ -411,8 +426,12 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
         park();
         return null;
       }
-      c.v = 0;
-      autos[mine].set(0);
+      if (!riding) {
+        c.v = 0;
+        autos[mine].set(0);
+      }
+      this.cabin(false);
+      riding = false;
       mine = null;
       park();
       play("latch");
@@ -420,6 +439,23 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
     },
     car: () => (mine === null ? null : cars[mine]),
     carIndex: () => mine,
+    riding: () => riding,
+    /** глаза в салоне: водитель слева от середины, пассажир справа */
+    eye(): THREE.Vector3 {
+      const [c, a] = [cars[mine!], autos[mine!]];
+      const side = riding ? 0.38 : -0.38;
+      const [sin, cos] = [Math.sin(c.yaw), Math.cos(c.yaw)];
+      return new THREE.Vector3(c.x - a.seat.eye * sin + side * cos, c.y + a.seat.up, c.z - a.seat.eye * cos - side * sin);
+    },
+    /** вид из салона: стёкла своей машины убираем, показываем панель и руль */
+    cabin(inside: boolean, steer = 0) {
+      autos.forEach((a, i) => {
+        const on = inside && i === mine;
+        a.inside.group.visible = on;
+        a.inside.wheel.rotation.x = -steer * 4;
+        a.root.traverse((o) => void (o.name === "glass" && (o.visible = !on)));
+      });
+    },
     /** люди и машины, которых пропускают на дороге */
     road: () => cars,
     /** true — открылись ворота */
@@ -449,17 +485,23 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
       return hit;
     },
     /** машину ведёт другой человек */
-    follow(drivers: ReadonlyMap<number, Car & { feet: number }>) {
+    follow(drivers: ReadonlyMap<number, Car & { feet: number }>, riders: ReadonlySet<number> = new Set()) {
       let moved = false;
+      seated = riders;
+      const now = performance.now();
       for (const i of taken) if (!drivers.has(i)) autos[i]?.set(0);
       taken.clear();
       for (const [i, d] of drivers) {
-        if (i === mine || !cars[i]) continue;
+        if ((i === mine && !riding) || !cars[i]) continue;
         taken.add(i);
         autos[i]?.set(1);
         moved ||= Math.hypot(d.x - cars[i].x, d.z - cars[i].z) > 0.005;
-        Object.assign(cars[i], { x: d.x, z: d.z, yaw: d.yaw, y: d.feet, v: 0 });
+        // скорость чужой машины — по пройденному за четверть секунды: по ней пассажир видит спидометр и слышит мотор
+        if (i === mine && now - mark.at >= 250) mark = { x: d.x, z: d.z, at: now, speed: Math.min(40, Math.hypot(d.x - mark.x, d.z - mark.z) / Math.max(0.25, (now - mark.at) / 1000)) };
+        Object.assign(cars[i], { x: d.x, z: d.z, yaw: d.yaw, y: d.feet, v: i === mine ? mark.speed : 0 });
       }
+      // водитель вышел — машина стоит
+      if (riding && mine !== null && !drivers.has(mine)) cars[mine].v = 0;
       if (moved) park();
     },
     /** вещь в руках человека: где он стоит и куда повёрнут. Возвращает, где держат руки, в осях фигуры */
@@ -546,6 +588,9 @@ export function createErrands({ hall, prepare, local, note, done, points, finish
     reset() {
       walking = false;
       run = null;
+      this.cabin(false);
+      riding = false;
+      seated = new Set();
       mine = null;
       sending = false;
       taken.clear();

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Online, Other } from "@/lib/online/client";
-import { DRIVER, PHRASES, SALAM } from "@/lib/online/protocol";
+import { DRIVER, PASSENGER, PHRASES, SALAM } from "@/lib/online/protocol";
 import { GEAR } from "@/lib/shop/items";
 import type { Look } from "@/lib/game/npc";
 import { astray, carryChair, floorAt, LIFT, looseChair, placeAt, putChair, type Loose } from "@/lib/walk";
@@ -30,6 +30,7 @@ export type Others = {
   sitter(seatId: string): number | null;
   /** кто какую машину ведёт и где она */
   drivers: Map<number, { x: number; z: number; feet: number; yaw: number }>;
+  riders: ReadonlySet<number>;
   /** кто какой стул несёт; 0 — дядя Коля */
   loads: Map<number, Loose>;
   /** у кого в руке камера студии */
@@ -133,6 +134,8 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
   let taken = new Map<string, number>();
   const loads: Others["loads"] = new Map();
   const drivers: Others["drivers"] = new Map();
+  /** в каких машинах кто-то уже сидит рядом с водителем */
+  const riders = new Set<number>();
   /** где руки держат стул, в осях фигуры */
   const carried = { L: new THREE.Vector3(), R: new THREE.Vector3(), k: { L: 1, R: 1 } };
   let last = 0;
@@ -182,6 +185,7 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
   return {
     loads,
     drivers,
+    riders,
     filming: new Set<number>(),
     step(online, now, camera, you) {
       const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
@@ -190,6 +194,7 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
       const seats = new Map<string, number>();
       const close: { b: Body; d: number }[] = [];
       drivers.clear();
+      riders.clear();
       for (const id of bodies.keys()) if (!online.others.has(id)) remove(id);
       for (const o of online.others.values()) {
         const where = o.track.at(now);
@@ -226,7 +231,8 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
         }
         b.seat = seat;
         const drives = pose.seat >= DRIVER;
-        if (drives) drivers.set(pose.seat - DRIVER, pose);
+        if (pose.seat >= PASSENGER) riders.add(pose.seat - PASSENGER);
+        else if (drives) drivers.set(pose.seat - DRIVER, pose);
         b.figure.root.visible = !drives; // из машины видно только имя
         if (o.said !== b.phrase) {
           if (b.speech) discard(b.speech);
@@ -341,6 +347,7 @@ export function createOthers(hall: HallScene, prepare: (o: THREE.Object3D) => Pr
       taken.clear();
       loads.clear();
       drivers.clear();
+      riders.clear();
       last = 0;
     },
     dispose() {

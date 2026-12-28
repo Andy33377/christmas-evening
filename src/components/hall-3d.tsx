@@ -21,7 +21,7 @@ import { createCamcorder, NO_CAMERA, type Camcorder, type CamView } from "./camc
 import { BagWindow, Finder } from "./game/bag";
 import { PhotoMode, type Lens, type Snapshot } from "./photo-mode";
 import { aimSelfie, snapshot } from "./snapshot";
-import { createErrands, type Cast, type ErrandScene, type ErrandView, type Offer } from "./errand-scene";
+import { createErrands, kmh, type Cast, type ErrandScene, type ErrandView, type Offer } from "./errand-scene";
 import { createWatch, type Watch } from "./watch";
 import { WatchScreen } from "./watch-screen";
 import { createHeading, under } from "./gait";
@@ -35,7 +35,7 @@ import { avatarOf } from "./npc-look";
 import { loadGuests, type Avatar } from "./people";
 import { TitheSheet } from "./tithe-sheet";
 import { ChatFeed, ChatPanel, type ChatLine } from "./walk-chat";
-import { DRIVER, PHRASES, SALAM } from "@/lib/online/protocol";
+import { DRIVER, PASSENGER, PHRASES, SALAM } from "@/lib/online/protocol";
 import { GATE } from "@/lib/car";
 import type { Deed } from "@/lib/game/rules";
 import { censor } from "../../server/online/censor.mjs";
@@ -43,7 +43,7 @@ import { ActionWheel, Ask, type ActionId } from "./walk-actions";
 import { ANSWER_MS, dealMs, passMs, type Deal } from "@/lib/online/deal";
 import { createCheer, dealPose, GIFT_GAP } from "./gift";
 import { HUG_GAP, HUG_MS, HUG_SIDE, hugAt, SHAKE_GAP, SHAKE_MS, SHAKE_REACH, shakeAt } from "./hug";
-import { play, readySounds } from "./sounds";
+import { engine, play, readySounds } from "./sounds";
 import { useShop } from "./use-shop";
 import { GEAR, giftBit, ITEMS, PROPOSE, type ItemId } from "@/lib/shop/items";
 import { gearSample } from "./gear";
@@ -188,6 +188,15 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
   const [task, setTask] = useState<ErrandView | null>(null);
   const [job, setJob] = useState<{ kind: Offer["kind"]; label: string } | null>(null);
   const [driving, setDriving] = useState(false);
+  const [riding, setRiding] = useState(false);
+  /** вид из салона; выбор остаётся до следующей поездки */
+  const [cabin, setCabin] = useState(false);
+  const cabinRef = useRef(false);
+  useEffect(() => {
+    cabinRef.current = cabin;
+    api.current?.invalidate();
+  }, [cabin]);
+  const speed = useRef<HTMLSpanElement>(null);
   /** камера студии Эдика: в инвентаре ли она, смотрит ли человек в неё и что снято */
   const [cam, setCam] = useState<CamView>(NO_CAMERA);
   const compass = useRef<HTMLSpanElement>(null);
@@ -371,7 +380,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       }
       if (online && others.step(online, now, view, walker && { ...walker.at, feet: walker.feet, free: !walker.chair && !walker.air && !walker.hug })) more = true;
       if (walker) {
-        errands.follow(others.drivers);
+        errands.follow(others.drivers, others.riders);
         if (errands.step(errandsAt ? (now - errandsAt) / 1000 : 0, now, { ...walker.at, yaw: walker.yaw, feet: walker.feet }, view, !reduced, casting(now))) {
           if (reduced) tickLater(250);
           else more = true;
@@ -934,21 +943,23 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       const inp = walkInput.current;
       const car = errands.car()!;
       const was = car.yaw;
-      const hit = errands.drive(dt, inp.ahead, inp.side, others.people());
+      const passenger = errands.riding();
+      const inside = cabinRef.current;
+      const hit = passenger ? 0 : errands.drive(dt, inp.ahead, inp.side, others.people().filter((p) => p.seat < DRIVER));
       if (hit > 1) {
         play("slam", 4);
         haptic("heavy");
         if (!reduced) w.quake = Math.min(1, hit / 5);
       }
-      if (inp.jump && errands.honk()) cb.current.quest.tried("gate");
+      if (inp.jump && !passenger && errands.honk()) cb.current.quest.tried("gate");
       if (inp.say !== null) online?.say(inp.say);
       const turned = inp.lookX !== 0 || inp.lookY !== 0;
       Object.assign(w, turn(w, inp.lookX, inp.lookY, 0.5));
-      w.yaw += car.yaw - was;
+      w.yaw += car.yaw - (passenger ? w.body : was);
       // не крутят головой — камера сама встаёт за машину; назад — смотрит назад
       // на скорости камера держится за машиной крепче
       if (!turned && Math.abs(car.v) > 0.3) w.yaw += near(w.yaw, car.yaw) * (1 - Math.exp(-dt * (1.6 + Math.abs(car.v) * 0.2)));
-      w.pitch = clamp(turned ? w.pitch : damp(w.pitch, -0.2, 1.5, dt), -0.9, 0.15);
+      w.pitch = clamp(turned ? w.pitch : damp(w.pitch, inside ? -0.09 : -0.2, 1.5, dt), -0.9, inside ? 0.4 : 0.15);
       w.zoom = clamp(w.zoom * inp.zoom, 1.1, 3.6);
       Object.assign(w, { at: { x: car.x, z: car.z }, feet: car.y, body: car.yaw, pace: 0, up: 0, air: false, chair: null, press: null, hug: null, slip: null, low: 0 });
       w.pray.on = false;
@@ -960,6 +971,8 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
         if (spot) {
           Object.assign(w, { at: spot, feet: floorAt(spot, car.y), yaw: car.yaw, pitch: -0.08 });
           setDriving(false);
+          setRiding(false);
+          engine(null);
           return true;
         }
         setToast(Math.abs(car.v) > 1.5 ? "Сначала остановитесь" : "Здесь двери не открыть. Отъедьте немного");
@@ -973,16 +986,20 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
         p.y = Math.max(p.y, floorAt(p, w.feet + 0.6) + 0.4);
         return p;
       };
-      const free = leash(eyes, want, others.people());
+      const free = leash(eyes, want, others.people().filter((p) => p.seat < DRIVER));
       const reach = free < want ? Math.max(0, free - 0.15) : want;
       w.boom = Math.min(free, damp(w.boom, reach, reach < w.boom ? 14 : 4, dt));
       w.quake = w.quake < 0.02 ? 0 : damp(w.quake, 0, 7, dt);
-      camera.position.copy(eyes(w.boom));
-      camera.position.y += Math.sin(performance.now() * 0.09) * w.quake * 0.05;
+      camera.position.copy(inside ? errands.eye() : eyes(w.boom));
+      camera.position.y += Math.sin(performance.now() * 0.09) * w.quake * (inside ? 0.02 : 0.05);
+      errands.cabin(inside, (car as { wheel?: number }).wheel ?? 0);
+      const shown = String(kmh(car.v));
+      if (speed.current && speed.current.textContent !== shown) speed.current.textContent = shown;
+      engine({ speed: car.v, gas: passenger ? 0 : inp.ahead });
       controls.target.copy(camera.position).add(heading);
       camera.lookAt(controls.target);
       // чем быстрее, тем шире угол: так чувствуется скорость
-      const wide = w.fov + (reduced ? 0 : Math.min(16, Math.abs(car.v) * 0.6));
+      const wide = w.fov + (inside ? 12 : 0) + (reduced ? 0 : Math.min(16, Math.abs(car.v) * 0.6));
       if (camera.fov !== wide) {
         camera.fov = Math.abs(camera.fov - wide) < 0.05 ? wide : damp(camera.fov, wide, 7, dt);
         camera.updateProjectionMatrix();
@@ -991,7 +1008,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
       for (const clear of [offer, offerLights, offerDoor, offerThing, offerJob]) clear(null);
       offerTithe(false);
       offerDesk(false);
-      online?.send({ x: car.x, z: car.z, feet: car.y, yaw: car.yaw, sit: 1, low: 0, pray: 0, hold: 0, kneel: 0, air: false, seat: DRIVER + errands.carIndex()!, out: 0 });
+      online?.send({ x: car.x, z: car.z, feet: car.y, yaw: car.yaw, sit: 1, low: 0, pray: 0, hold: 0, kneel: 0, air: false, seat: (passenger ? PASSENGER : DRIVER) + errands.carIndex()!, out: 0 });
       return Math.abs(car.v) > 0 || Math.abs(inp.ahead) > 0.05 || turned || w.quake > 0 || Math.abs(near(w.yaw, car.yaw)) > 0.01 || Math.abs(w.boom - reach) > 0.01 || camera.fov !== wide;
     };
     const dodge = new THREE.Vector3();
@@ -1121,7 +1138,8 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
         else errand.run();
         if (errands.car()) {
           setDriving(true);
-          w.yaw = errands.car()!.yaw;
+          setRiding(errands.riding());
+          w.yaw = w.body = errands.car()!.yaw;
         }
       } else if (point && (inp.use || (tap && !reachable && ray.ray.distanceToPoint(point) < 0.5))) reachFor(point, () => cb.current.quest.use(ahead.id), true);
       else if (tap && !reachable && !boxAhead) {
@@ -1772,6 +1790,8 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
         seenParts.clear();
         offerJob(null);
         setDriving(false);
+        setRiding(false);
+        engine(null);
         resetWalk(); // стулья и двери снова на местах
         hall.stepRooms(1e6);
         hall.arrange(false); // места выбирают за столами
@@ -1861,6 +1881,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
 
     return () => {
       disposed = true;
+      engine(null);
       online?.leave();
       others.dispose();
       window.removeEventListener("pointerup", waken, true);
@@ -2006,6 +2027,14 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
           onClose={() => showCamera(null)}
         />
       )}
+      {walking && driving && watching === null && !opened && (
+        <p className="pointer-events-none absolute inset-x-0 top-[calc(var(--safe-top)+12px)] z-20 mx-auto w-fit rounded-2xl bg-night/70 px-4 py-2 text-ivory portrait:top-[calc(var(--safe-top)+68px)]">
+          <span ref={speed} className="font-display text-[30px] font-medium leading-none tabular-nums">
+            0
+          </span>
+          <span className="ml-1.5 text-[13px] text-soft">км/ч</span>
+        </p>
+      )}
       {walking && watching === null && (
         <WalkPad
           chair={chairAct}
@@ -2022,6 +2051,9 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
           tithe={atBox}
           onTithe={() => setOpened("tithe")}
           driving={driving}
+          riding={riding}
+          cabin={cabin}
+          onCabin={() => setCabin((v) => !v)}
           film={cam.hand ? { finder: cam.finder, rec: cam.rec, onFinder: finder, onRecord: record } : null}
           thing={job ? { label: job.label, Icon: JOB_ICONS[job.kind] } : thing && { label: quest.label(thing), Icon: quest.icon(thing) }}
           racing={!!quest.race}
