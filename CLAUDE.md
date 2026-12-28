@@ -17,6 +17,7 @@
 - `npm run people:hands` — только формы кистей (сложенные ладони, указательный палец, хват), веки и место кольца, без пересборки фигур.
 - `npm run heroes:shots` — портреты персонажей для меню `public/heroes/*.webp` (Chromium из Playwright). Запускать после `people:build`.
 - `$BLENDER_PYTHON scripts/blender/city_houses.py && npx tsx scripts/blender/compress.mts rooms_city` — дома города (`public/models/rooms_city.glb`; появившийся `src/lib/rooms/city.json` удалить, плана у них нет).
+- `$BLENDER_PYTHON scripts/blender/cars.py && npx tsx scripts/blender/compress.mts cars` — машины (`public/models/cars.glb`): все ездящие и припаркованные, кроме фургонов с будкой. Места припаркованных — в планах `yard`/`back` (`autos`).
 - `python3 scripts/city/build_city.py` — город вокруг церкви `src/lib/city.json` по OpenStreetMap (нужна сеть). Руками не править.
 - `npm run views:build` — что видно из окон зала, столовой и кухни: `public/models/view-*.webp`, снимки с моделей двора и стоянки (Chromium из Playwright). Запускать после `rooms:build -- yard back`.
 - `npm run winter:build` — эскиз зимнего кадра (`assets/brand/winter-render.webp`) и гирлянда. Сама картинка главной `public/winter.webp` фотореалистичная, сделана по эскизу в Canva: скрипт её не трогает.
