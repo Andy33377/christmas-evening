@@ -1,5 +1,6 @@
+import { fitHouse } from "@/components/city-houses";
 import { afterEach, describe, expect, it } from "vitest";
-import { CITY, HOUSES, ROADS } from "@/lib/city";
+import { CITY, HOUSES, ROADS, type CityHouse } from "@/lib/city";
 import { carFits, free, move, openPart, partAt, resetWalk, type Spot } from "@/lib/walk";
 
 const walk = (from: Spot, to: Spot) => {
@@ -52,5 +53,28 @@ describe("город по карте", () => {
   it("за край карты не выйти", () => {
     open();
     expect(free({ x: CITY.reach + 5, z: -26 }, -0.4)).toBe(false);
+  });
+});
+
+describe("настоящие дома вместо коробок", () => {
+  const h = (w: number, d: number, floors: number): CityHouse => ({ x: 200, z: 200, w, d, a: 0, floors });
+
+  it("обычный дом встаёт одним домом на свой участок", () => {
+    const [one, ...rest] = fitHouse(h(10, 8, 1), 0);
+    expect(rest).toEqual([]);
+    expect(one.matrix.elements[12]).toBeCloseTo(200);
+    expect(one.matrix.elements[14]).toBeCloseTo(200);
+  });
+
+  it("длинная многоэтажка собирается из секций вдоль длинной стороны", () => {
+    const parts = fitHouse(h(12, 55, 5), 0);
+    expect(parts).toHaveLength(5);
+    const zs = parts.map((p) => p.matrix.elements[14]).sort((a, b) => a - b);
+    expect(zs[4] - zs[0]).toBeCloseTo(44);
+  });
+
+  it("сарай и ангар остаются коробками", () => {
+    expect(fitHouse(h(3, 3, 1), 0)).toEqual([]);
+    expect(fitHouse(h(60, 40, 1), 0)).toEqual([]);
   });
 });

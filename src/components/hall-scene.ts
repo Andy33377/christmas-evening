@@ -760,12 +760,12 @@ export function createHallScene(): HallScene {
         scene.children.forEach((o, i) => (o.visible = shown[i]));
       };
     },
-    usePart({ part, root, fit, screen: pc, cars }) {
+    usePart({ part, root, fit, screen: pc, cars, houses }) {
       root.visible = false;
       const small = (re: RegExp) => root.children.filter((o) => re.test(o.name));
       if (part === "yard") {
         hidden.church.push(...small(/^(DECOR|SNOW_lumps|DETAILS|WOOD)_far_yard/));
-        root.add((street = createYardLife(cars)).group);
+        root.add((street = createYardLife(cars, houses)).group);
       }
       if (part === "back") {
         // пока лестничной площадки не видно или она не загружена, проём двери на стоянку закрыт тёмной нишей: иначе в щель у петель видно небо

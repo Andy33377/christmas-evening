@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { CITY, HOUSES, ROADS } from "@/lib/city";
+import { createNearHouses, type HouseKit } from "./city-houses";
 import { glowTexture, twinkle } from "./venue-model";
 
 /**
@@ -125,7 +126,7 @@ void main() {
 }
 
 /** Коробки: дома, надстройки на крышах, столбы и вышка. look: этажей (0 — без окон), зерно, оттенок */
-function createBlocks(posts: { x: number; z: number }[]): THREE.Mesh {
+function createBlocks(posts: { x: number; z: number }[], mine: number[][]): THREE.Mesh {
   const [at, size, look, turn]: number[][] = [[], [], [], []];
   const add = (x: number, y: number, z: number, w: number, h: number, d: number, a: number, floors: number, seed: number, tint: number) => {
     at.push(x, y, z);
@@ -135,9 +136,13 @@ function createBlocks(posts: { x: number; z: number }[]): THREE.Mesh {
   };
   const q = random(77);
   HOUSES.forEach((b, i) => {
+    mine.push([at.length / 3]);
     add(b.x, GROUND, b.z, b.w, b.floors * 2.8 + 0.3, b.d, b.a, b.floors, (i % 200) + 1, q());
     // печная труба у частного дома
-    if (b.floors < 3 && b.w > 5) add(b.x + Math.cos(b.a) * b.w * 0.22, GROUND + b.floors * 2.8 + 0.5, b.z + Math.sin(b.a) * b.w * 0.22, 0.45, 1.9, 0.45, b.a, 0, i, 0.4);
+    if (b.floors < 3 && b.w > 5) {
+      mine[i].push(at.length / 3);
+      add(b.x + Math.cos(b.a) * b.w * 0.22, GROUND + b.floors * 2.8 + 0.5, b.z + Math.sin(b.a) * b.w * 0.22, 0.45, 1.9, 0.45, b.a, 0, i, 0.4);
+    }
   });
   for (const p of posts) add(p.x, GROUND, p.z, 0.16, 7.2, 0.16, 0, 0, 1, 0);
   const g = instanced(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), { at: [at, 3], size: [size, 3], look: [look, 3], turn: [turn, 2] });
@@ -446,9 +451,26 @@ export function cityLamps(): number[][] {
   });
 }
 
-export function createCity(): THREE.Group {
+export function createCity(kit: HouseKit | null = null): THREE.Group {
   const lamps = cityLamps();
+  const mine: number[][] = [];
+  const blocks = createBlocks(lamps.map(([x, z]) => ({ x, z })), mine);
+  const roofs = createRoofs();
   const group = new THREE.Group();
-  group.add(createGround(), createRoads(), createBlocks(lamps.map(([x, z]) => ({ x, z }))), createRoofs(), createTrees(), ...createGlow(lamps), createTraffic());
+  group.add(createGround(), createRoads(), blocks, roofs, createTrees(), ...createGlow(lamps), createTraffic());
+  if (kit) {
+    // вместо коробок рядом встают настоящие дома: у коробки и крыши на это время нулевой размер
+    const [walls, tops] = [blocks, roofs].map((m) => m.geometry.getAttribute("size") as THREE.InstancedBufferAttribute);
+    const was = [Float32Array.from(walls.array), Float32Array.from(tops.array)];
+    const near = createNearHouses(kit, (house, gone) => {
+      for (const [a, source, list] of [[walls, was[0], mine[house]], [tops, was[1], [house]]] as const)
+        for (const i of list) {
+          for (let c = 0; c < 3; c++) a.array[i * 3 + c] = gone ? 0 : source[i * 3 + c];
+          a.needsUpdate = true;
+        }
+    });
+    group.add(near.group);
+    blocks.onBeforeRender = (_, __, camera) => near.update(camera.position.x, camera.position.z);
+  }
   return group;
 }

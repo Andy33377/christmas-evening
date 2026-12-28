@@ -1,3 +1,4 @@
+import { splitKit, type HouseKit } from "./city-houses";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { DOORS, knocks, LOOSE, type Loose } from "@/lib/walk";
@@ -14,7 +15,7 @@ import { detail, flatten, load, loadTile, loadView, reliefBody, type Tiles } fro
  * их двигает lib/walk.ts, а здесь они только показываются.
  */
 export type Extra = { marble: THREE.Texture; brick: THREE.Texture; art: THREE.Texture };
-export type PartModel = { part: Part; root: THREE.Object3D; fit: Fittings; screen: THREE.Mesh | null; cars: THREE.Mesh[] };
+export type PartModel = { part: Part; root: THREE.Object3D; fit: Fittings; screen: THREE.Mesh | null; cars: THREE.Mesh[]; houses: HouseKit | null };
 
 const f = (n: number) => n.toFixed(3);
 
@@ -196,6 +197,14 @@ function finish(m: THREE.MeshBasicMaterial, name: string, t: Tiles, x: Extra): b
 
 /** Стёкла окон: чуть видная плёнка с небесным отблеском */
 const pane = () => new THREE.MeshBasicMaterial({ color: 0xb7cbe0, side: THREE.DoubleSide, transparent: true, opacity: 0.12, forceSinglePass: true, depthWrite: false, toneMapped: false });
+
+async function loadHouses(tiles: Tiles, x: Extra): Promise<HouseKit> {
+  const root = await load("rooms_city");
+  flatten(root, tiles, (m, name) => finish(m as THREE.MeshBasicMaterial, name, tiles, x) || !/FOLIAGE/.test(name));
+  let glow: THREE.Material = new THREE.PointsMaterial();
+  root.traverse((o) => void (o instanceof THREE.Points && o.name.startsWith("LIGHTS") && (glow = o.material as THREE.Material)));
+  return splitKit(root, glow);
+}
 
 export type Dressing = { sample: THREE.Object3D; put(): void };
 
@@ -516,7 +525,9 @@ export async function loadPart(part: Exclude<Part, "hall" | "corridor">, tiles: 
   // после flatten: материалы створок и стульев свои, общий разбор их не трогает
   const fit = createFittings(part, root, tiles, (m) => roomLit(m, part));
   if (behind) root.add(backWindows(behind));
-  return { part, root, fit, screen: screen ?? null, cars };
+  // дома для города: без них город просто остаётся из коробок
+  const houses = part === "yard" ? await loadHouses(tiles, x).catch(() => null) : null;
+  return { part, root, fit, screen: screen ?? null, cars, houses };
 }
 
 /** Картинки и камень в главном зале: их фактуры приходят вместе с остальными помещениями. Сначала sample готовят к показу, потом put ставит на место */

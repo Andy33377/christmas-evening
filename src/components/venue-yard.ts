@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { PLANS } from "@/lib/rooms";
 import { createCity, cityLamps } from "./venue-city";
+import type { HouseKit } from "./city-houses";
 import { createBeams, createReflections, type Light } from "./venue-fx";
 import { glowTexture, twinkle } from "./venue-model";
 
@@ -252,9 +253,9 @@ const ENDS = [-55, 35];
 const CRUISE = 7.5;
 
 /** Двор с улицей: группа для сцены и шаг. who — все, кто сейчас стоит на улице: машина их пропускает */
-export function createYardLife(cars: THREE.Mesh[]) {
+export function createYardLife(cars: THREE.Mesh[], houses: HouseKit | null) {
   const group = new THREE.Group();
-  group.add(createSky(), createCity(), createLamps(), ...createShine(), createSmoke(), createFire());
+  group.add(createSky(), createCity(houses), createLamps(), ...createShine(), createSmoke(), createFire());
   const lanes: Lane[] = cars.map((mesh, i) => {
     const root = new THREE.Group();
     const dir = i ? -1 : 1;
