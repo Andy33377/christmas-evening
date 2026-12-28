@@ -1,4 +1,4 @@
-import { carAt, fitHouse } from "@/components/city-houses";
+import { carAt, fitHouse, ringRoad } from "@/components/city-houses";
 import { afterEach, describe, expect, it } from "vitest";
 import { CITY, HOUSES, ROADS, type CityHouse } from "@/lib/city";
 import { carFits, free, move, openPart, partAt, resetWalk, type Spot } from "@/lib/walk";
@@ -80,15 +80,22 @@ describe("настоящие дома вместо коробок", () => {
 });
 
 describe("машины на дорогах", () => {
-  const lane = { ax: 0, az: 0, bx: 100, bz: 0, phase: 0, speed: 10 };
+  const lane = ringRoad([[0, 0], [100, 0]], 0, 10);
 
-  it("едет от начала полосы к концу и начинает заново", () => {
-    expect(carAt(lane, 2)).toMatchObject({ x: 20, z: 0 });
-    expect(carAt(lane, 12).x).toBeCloseTo(20);
+  it("едет по своей стороне, в конце разворачивается и возвращается по другой", () => {
+    expect(carAt(lane, 2)).toMatchObject({ x: 20, z: 1.6 });
+    const back = carAt(lane, 10 + 0.32 + 2);
+    expect(back.z).toBeCloseTo(-1.6);
+    expect(back.x).toBeCloseTo(80);
+    expect(Math.abs(back.yaw)).toBeCloseTo(Math.PI);
   });
 
-  it("смотрит передом туда, куда едет", () => {
-    expect(carAt(lane, 0).yaw).toBeCloseTo(0);
-    expect(carAt({ ...lane, bx: 0, bz: -100 }, 0).yaw).toBeCloseTo(Math.PI / 2);
+  it("не прыгает: за десятую долю секунды не дальше пары метров", () => {
+    let was = carAt(lane, 0);
+    for (let t = 0.1; t < 45; t += 0.1) {
+      const now = carAt(lane, t);
+      expect(Math.hypot(now.x - was.x, now.z - was.z)).toBeLessThan(1.5);
+      was = now;
+    }
   });
 });

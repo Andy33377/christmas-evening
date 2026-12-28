@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { CITY, HOUSES, ROADS } from "@/lib/city";
 import { citySigns, createSigns } from "./city-signs";
-import { createCars, createNearHouses, type HouseKit, type Lane } from "./city-houses";
+import { carAt, createCars, createNearHouses, ringRoad, type HouseKit, type Lane } from "./city-houses";
 import { glowTexture, twinkle } from "./venue-model";
 
 /**
@@ -394,49 +394,31 @@ void main() {
 }
 
 /** Машины на дальних улицах: видны только фары и красные огни */
+/** Свет фар и стоп-сигналы: едут там же, где машины */
 function createTraffic(lanes: Lane[]): THREE.Points {
   const q = random(12);
-  const [from, to, look]: number[][] = [[], [], []];
   for (const r of ROADS) {
     if (r.w < 6) continue;
-    for (let i = 1; i < r.pts.length; i++) {
-      const [[ax, az], [bx, bz]] = [r.pts[i - 1], r.pts[i]];
-      const len = Math.hypot(bx - ax, bz - az);
-      if (len < 40 || q() > 0.75 || !outside((ax + bx) / 2, (az + bz) / 2, len / 2)) continue;
-      const [sx, sz] = [-(bz - az) / len, (bx - ax) / len];
-      const [phase, speed, dir] = [q(), 7 + q() * 5, q() > 0.5 ? 1 : -1];
-      const lane = dir * 1.6;
-      const [p0, p1] = [[ax + sx * lane, az + sz * lane], [bx + sx * lane, bz + sz * lane]];
-      const [start, end] = dir > 0 ? [p0, p1] : [p1, p0];
-      lanes.push({ ax: start[0], az: start[1], bx: end[0], bz: end[1], phase, speed });
-      for (const side of [-0.6, 0.6]) {
-        const off = dir * 1.6 + side;
-        from.push(ax + sx * off, az + sz * off);
-        to.push(bx + sx * off, bz + sz * off);
-        look.push(phase, speed, dir);
-      }
-    }
+    const length = r.pts.reduce((n, p, i) => n + (i ? Math.hypot(p[0] - r.pts[i - 1][0], p[1] - r.pts[i - 1][1]) : 0), 0);
+    // только улицы целиком за пределами двора: внутри него свои машины
+    if (length < 120 || q() > 0.6 || !r.pts.every(([x, z]) => outside(x, z))) continue;
+    lanes.push(ringRoad(r.pts as [number, number][], q(), 7 + q() * 5));
   }
+  const [at, way] = [new Float32Array(lanes.length * 6), new Float32Array(lanes.length * 4)];
   const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array((from.length / 2) * 3), 3));
-  g.setAttribute("from", new THREE.Float32BufferAttribute(from, 2));
-  g.setAttribute("to", new THREE.Float32BufferAttribute(to, 2));
-  g.setAttribute("look", new THREE.Float32BufferAttribute(look, 3));
+  g.setAttribute("position", new THREE.BufferAttribute(at, 3));
+  g.setAttribute("way", new THREE.BufferAttribute(way, 2));
   const m = new THREE.ShaderMaterial({
-    uniforms: { time: twinkle, map: { value: glowTexture() } },
+    uniforms: { map: { value: glowTexture() } },
     transparent: true,
     depthWrite: false,
     toneMapped: false,
     blending: THREE.AdditiveBlending,
-    vertexShader: `uniform float time; attribute vec2 from, to; attribute vec3 look; varying vec3 tone;
+    vertexShader: `attribute vec2 way; varying vec3 tone;
 void main() {
-  float len = distance(from, to), k = fract(look.x + time * look.y / len);
-  vec2 q = look.z > 0. ? mix(from, to, k) : mix(to, from, k);
-  vec3 p = vec3(q.x, ${(GROUND + 0.7).toFixed(2)}, q.y);
-  vec2 way = normalize(to - from) * look.z;
   vec3 go = vec3(way.x, 0., way.y);
-  float front = dot(normalize(cameraPosition - p), go);
-  p += go * (front > 0. ? 2.45 : -2.45);
+  float front = dot(normalize(cameraPosition - position), go);
+  vec3 p = position + go * (front > 0. ? 2.45 : -2.45);
   tone = mix(vec3(.9, .07, .04), vec3(1., .9, .7) * 1.2, smoothstep(-.1, .1, front)) * smoothstep(0., .25, abs(front) + .08);
   vec4 m = viewMatrix * vec4(p, 1.);
   gl_PointSize = clamp(projectionMatrix[1][1] * 520. / max(-m.z, 1.), 2., 40.);
@@ -448,7 +430,21 @@ void main() {
   #include <colorspace_fragment>
 }`,
   });
-  return shown(new THREE.Points(g, m), 2);
+  const points = shown(new THREE.Points(g, m), 2);
+  const move = (time: number) => {
+    lanes.forEach((l, i) => {
+      const c = carAt(l, time);
+      const [fx, fz] = [Math.cos(c.yaw), -Math.sin(c.yaw)];
+      [-0.6, 0.6].forEach((side, k) => {
+        at.set([c.x - fz * side, GROUND + 0.7, c.z + fx * side], (i * 2 + k) * 3);
+        way.set([fx, fz], (i * 2 + k) * 2);
+      });
+    });
+    g.attributes.position.needsUpdate = g.attributes.way.needsUpdate = true;
+  };
+  move(0);
+  points.userData.move = move;
+  return points;
 }
 
 /** Где стоят фонари дальних улиц */
@@ -469,10 +465,13 @@ export function createCity(kit: HouseKit | null = null): THREE.Group {
   const traffic = createTraffic(lanes);
   const group = new THREE.Group();
   group.add(createGround(), createRoads(), blocks, roofs, createTrees(), ...createGlow(lamps), traffic, createSigns(citySigns()));
+  const cars = kit && createCars(kit, lanes);
+  if (cars) group.add(cars.group);
+  traffic.onBeforeRender = (_, __, camera) => {
+    traffic.userData.move(twinkle.value);
+    cars?.update(twinkle.value, camera.position.x, camera.position.z);
+  };
   if (kit) {
-    const cars = createCars(kit, lanes);
-    group.add(cars.group);
-    traffic.onBeforeRender = (_, __, camera) => cars.update(twinkle.value, camera.position.x, camera.position.z);
     // вместо коробок рядом встают настоящие дома: у коробки и крыши на это время нулевой размер
     const [walls, tops] = [blocks, roofs].map((m) => m.geometry.getAttribute("size") as THREE.InstancedBufferAttribute);
     const was = [Float32Array.from(walls.array), Float32Array.from(tops.array)];

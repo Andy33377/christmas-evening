@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { isHd } from "./quality";
 
 /**
  * Память видеокарты на телефоне. Текстура хранится без сжатия: 2048×1024 — это 8 МБ, 2048×2048 — 16 МБ (плюс треть на мипмапы).
@@ -13,6 +14,8 @@ export function textureLimit(): number {
   const touch = navigator.maxTouchPoints > 0 || matchMedia("(pointer: coarse)").matches;
   const small = Math.min(screen.width, screen.height) < 900;
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  // «Графика HD»: человек сам попросил полные картинки
+  if (isHd()) return (cached = 2048);
   return (cached = touch && small ? 1024 : memory !== undefined && memory <= 4 ? 1024 : 2048);
 }
 

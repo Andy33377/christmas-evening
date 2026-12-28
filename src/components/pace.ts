@@ -36,13 +36,13 @@ export function keepDpr(dpr: number) {
  * поэтому один шаг вниз часто ничего не меняет: снижаем дальше, пока не станет плавно. В режиме энергосбережения iPhone рисует
  * 30 кадров в секунду при любой чёткости — тогда возвращаем прежнюю.
  */
-export function createPace(start: number) {
+export function createPace(start: number, least = LEAST) {
   let dpr = start;
   /** с какой скорости и чёткости начали снижать */
   let from: { ms: number; dpr: number } | null = null;
   let settled = false;
   let frames: number[] = [];
-  const lower = () => void (dpr = Math.max(LEAST, dpr - STEP));
+  const lower = () => void (dpr = Math.max(least, dpr - STEP));
   return {
     /** чёткость, с которой рисовать сейчас */
     get dpr() {
@@ -59,14 +59,14 @@ export function createPace(start: number) {
       if (from) {
         const helped = typical < from.ms * 0.88;
         if (typical <= SMOOTH_MS) from = null;
-        else if (dpr > LEAST && (helped || dpr > from.dpr * PROOF)) {
+        else if (dpr > least && (helped || dpr > from.dpr * PROOF)) {
           lower();
           return null;
         } else {
           if (!helped) [dpr, settled] = [from.dpr, true];
           from = null;
         }
-      } else if (typical > SMOOTH_MS && dpr > LEAST && !settled) {
+      } else if (typical > SMOOTH_MS && dpr > least && !settled) {
         from = { ms: typical, dpr };
         lower();
         return null;

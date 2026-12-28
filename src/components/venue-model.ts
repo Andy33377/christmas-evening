@@ -48,6 +48,8 @@ const FLOOR_GAIN = 1.5;
 /** Адрес файла из public/models с отпечатком содержимого (next.config.ts) */
 const VERSIONS: Record<string, string> = JSON.parse(process.env.NEXT_PUBLIC_MODELS ?? "{}");
 export const modelUrl = (file: string) => `/models/${file}?v=${VERSIONS[file]}`;
+/** адреса всех файлов графики */
+export const modelFiles = () => Object.keys(VERSIONS).map(modelUrl);
 export const load = async (name: string) => fitTextures((await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(modelUrl(`${name}.glb`))).scene);
 
 export function glowTexture() {

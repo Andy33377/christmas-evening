@@ -251,7 +251,7 @@ export function headlights(): { parts: THREE.Object3D[]; set(k: number): void } 
 }
 
 type Lane = { root: THREE.Group; shine: (k: number) => void; dir: 1 | -1; z: number; x: number; v: number; wait: number };
-const ENDS = [-55, 35];
+const ENDS = [-150, 150]; // до конца видимой улицы: раньше машины таяли прямо перед глазами
 const CRUISE = 7.5;
 
 /** Двор с улицей: группа для сцены и шаг. who — все, кто сейчас стоит на улице: машина их пропускает */

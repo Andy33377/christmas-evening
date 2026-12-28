@@ -1,3 +1,4 @@
+import { inTown, partOf } from "@/lib/where";
 import type { Figure } from "@/lib/figure";
 import * as THREE from "three";
 import { createExitSigns } from "./exit-signs";
@@ -6,7 +7,7 @@ import { createTitheBox, type TitheBox } from "./tithe-box";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { HALL, PILLARS, ROOMS, SEATS, SIZES, STAGE, TABLES } from "@/lib/hall-layout";
 import { chairYaw, NURSERY, toWorld, VENUE, settingPose } from "@/lib/venue";
-import { LINKS, PLACES, type Part } from "@/lib/rooms";
+import { LINKS, type Part } from "@/lib/rooms";
 import { doorOpen, inSight, looseChair, LOOSE, shifted, type Car } from "@/lib/walk";
 import { createLevel, Field, type Level } from "./field";
 import type { Avatar, Guest } from "./people";
@@ -635,7 +636,7 @@ export function createHallScene(): HallScene {
   /** где была камера, когда она была в какой-нибудь комнате: в толще стены комнаты нет */
   const places = new Map<object, Part>();
   const placeOf = (who: object, p: { x: number; y: number; z: number }) => {
-    const now = Math.abs(p.x) < W / 2 + 0.1 && Math.abs(p.z) < D / 2 + 0.1 && p.y > -0.3 && p.y < 3.5 ? "hall" : PLACES.find((r) => p.x > r.x0 - 0.2 && p.x < r.x1 + 0.2 && p.z > r.z0 - 0.2 && p.z < r.z1 + 0.2 && p.y > r.y - 0.2 && p.y < r.y + r.h + 0.1)?.part;
+    const now = partOf(p);
     if (now) places.set(who, now);
     return places.get(who) ?? "hall";
   };
@@ -667,7 +668,7 @@ export function createHallScene(): HallScene {
     if (open.has("garden")) open.add("yard").add("back");
     nave.visible = open.has("hall");
     for (const [part, { root }] of parts) root.visible = open.has(part);
-    for (const o of hidden.church) o.visible = camera.position.z < WALL_Z;
+    for (const o of hidden.church) o.visible = camera.position.z < WALL_Z || inTown(camera.position);
     for (const o of hidden.garden) o.visible = camera.position.z >= WALL_Z - 6 || camera.position.y > 2.4;
     if (niche) niche.visible = !open.has("ground");
     for (const j of joints) {

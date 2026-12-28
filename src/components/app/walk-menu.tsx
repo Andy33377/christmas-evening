@@ -7,6 +7,7 @@ import { HeroPicture, LevelLine } from "@/components/game/bits";
 import type { Tab } from "@/components/game/panel";
 import type { Game } from "@/components/game/use-game";
 import { PrimaryButton, SecondaryButton } from "@/components/ui";
+import { HdButton } from "./hd-button";
 import { cleanNick, NICK, nickFits } from "@/lib/game/rules";
 import { haptic } from "@/lib/telegram/webapp-client";
 import { NPCS, type Npc } from "@/lib/game/npc";
@@ -185,7 +186,10 @@ export function WalkMenu({ game, gold, npc, hero, onHero, ready, changing, onEnt
                   {!hero ? "Зал готовится" : ready ? "Зал готов" : "Готовим зал, чтобы всё шло плавно…"}
                 </p>
               )}
-              <p className="mt-1 text-center text-[11px] text-soft">Карта города: {CITY.source}</p>
+              <div className="mt-3">
+                <HdButton />
+              </div>
+              <p className="mt-2 text-center text-[11px] text-soft">Карта города: {CITY.source}</p>
             </div>
           </section>
         </div>

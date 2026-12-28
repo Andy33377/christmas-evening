@@ -178,15 +178,38 @@ export function createNearHouses(kit: HouseKit, hide: (house: number, gone: bool
   };
 }
 
-/** Полоса дороги, по которой ездит машина: те же числа двигают свет фар в venue-city.ts */
-export type Lane = { ax: number; az: number; bx: number; bz: number; phase: number; speed: number };
-const DRIVE = 140; // м: дальше хватает одних фар
+/** Кольцо по дороге: туда по своей стороне, обратно по встречной. Машина не появляется из воздуха и не исчезает */
+export type Lane = { pts: [number, number][]; len: number; phase: number; speed: number };
+const DRIVE = 220; // м: дальше хватает одних фар
+const SIDE = 1.6; // от осевой до середины полосы
 
-/** Где сейчас машина на своей полосе и куда смотрит */
+export function ringRoad(road: [number, number][], phase: number, speed: number): Lane {
+  // правая сторона по ходу; у обратного пути она сама оказывается встречной
+  const side = (pts: [number, number][]) =>
+    pts.map(([x, z], i): [number, number] => {
+      const [[ax, az], [bx, bz]] = [pts[Math.max(0, i - 1)], pts[Math.min(pts.length - 1, i + 1)]];
+      const d = Math.hypot(bx - ax, bz - az) || 1;
+      return [x - ((bz - az) / d) * SIDE, z + ((bx - ax) / d) * SIDE];
+    });
+  const pts = [...side(road), ...side([...road].reverse())];
+  pts.push(pts[0]);
+  let len = 0;
+  for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  return { pts, len, phase, speed };
+}
+
+/** Где сейчас машина и куда смотрит */
 export function carAt(l: Lane, time: number) {
-  const len = Math.hypot(l.bx - l.ax, l.bz - l.az);
-  const k = (l.phase + (time * l.speed) / len) % 1;
-  return { x: l.ax + (l.bx - l.ax) * k, z: l.az + (l.bz - l.az) * k, yaw: Math.atan2(l.az - l.bz, l.bx - l.ax) };
+  let left = ((l.phase + (time * l.speed) / l.len) % 1) * l.len;
+  for (let i = 1; ; i++) {
+    const [[ax, az], [bx, bz]] = [l.pts[i - 1], l.pts[i]];
+    const d = Math.hypot(bx - ax, bz - az);
+    if (left <= d || i === l.pts.length - 1) {
+      const k = d ? Math.min(1, left / d) : 0;
+      return { x: ax + (bx - ax) * k, z: az + (bz - az) * k, yaw: Math.atan2(az - bz, bx - ax) };
+    }
+    left -= d;
+  }
 }
 
 /** Настоящие машины на дорогах рядом с игроком */
@@ -195,7 +218,7 @@ export function createCars(kit: HouseKit, lanes: Lane[]) {
   const meshes = kit.parts
     .filter((p) => p.type >= TYPES.length)
     .map((p) => {
-      const mesh = new THREE.InstancedMesh(p.geometry, p.material, 8);
+      const mesh = new THREE.InstancedMesh(p.geometry, p.material, 10);
       mesh.count = 0;
       mesh.frustumCulled = false;
       group.add(mesh);
@@ -210,7 +233,7 @@ export function createCars(kit: HouseKit, lanes: Lane[]) {
         const at = carAt(l, time);
         if (Math.hypot(at.x - x, at.z - z) > DRIVE) return;
         m.makeRotationY(at.yaw).setPosition(at.x, -0.4, at.z);
-        for (const { mesh, car } of meshes) if (car === i % CARS && mesh.count < 8) mesh.setMatrixAt(mesh.count++, m);
+        for (const { mesh, car } of meshes) if (car === i % CARS && mesh.count < 10) mesh.setMatrixAt(mesh.count++, m);
       });
       for (const { mesh } of meshes) mesh.instanceMatrix.needsUpdate = true;
     },

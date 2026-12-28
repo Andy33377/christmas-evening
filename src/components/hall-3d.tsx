@@ -26,6 +26,7 @@ import { createWatch, type Watch } from "./watch";
 import { WatchScreen } from "./watch-screen";
 import { createHeading, under } from "./gait";
 import { createPace, keepDpr, startDpr } from "./pace";
+import { isHd } from "./quality";
 import { warmUp } from "./warm-up";
 import { roomLights } from "./room-light";
 import { createShared } from "./shared";
@@ -243,7 +244,9 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
     renderer.toneMappingExposure = 1.05;
     /** Чёткость одна и та же в покое и в движении: иначе картинка «мылится» при каждом шаге */
     // больше 2 глаз на телефоне не различает, а пикселей при 3 вдвое больше: начинаем с 2
-    const pace = createPace(startDpr(Math.min(window.devicePixelRatio || 1, 2)));
+    // в HD чёткость не опускаем ниже двух точек на точку экрана
+    const sharp = Math.min(window.devicePixelRatio || 1, 2);
+    const pace = isHd() ? createPace(sharp, sharp) : createPace(startDpr(sharp));
     let dpr = pace.dpr;
     keepDpr(dpr); // шаг вверх запоминается сразу: если всё плавно, за несколько входов чёткость вернётся к полной
 
