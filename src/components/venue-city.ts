@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { CITY, HOUSES, ROADS } from "@/lib/city";
-import { createNearHouses, type HouseKit } from "./city-houses";
+import { citySigns, createSigns } from "./city-signs";
+import { createCars, createNearHouses, type HouseKit, type Lane } from "./city-houses";
 import { glowTexture, twinkle } from "./venue-model";
 
 /**
@@ -12,7 +13,7 @@ const GROUND = -0.5;
 const HAZE = `vec3 hazed(vec3 c, vec3 p) {
   vec3 to = p - cameraPosition;
   float west = smoothstep(.1, 1., -normalize(to).x);
-  return mix(c, vec3(.27, .26, .37) + vec3(.22, .12, .04) * west, 1. - exp(-max(length(to) - 45., 0.) * .0068));
+  return mix(c, vec3(.2, .15, .31) + vec3(.2, .09, .05) * west, 1. - exp(-max(length(to) - 45., 0.) * .0068));
 }`;
 const HASH = `float hash(vec2 p) { p = fract(p * vec2(.1031, .1130)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 57.31); }`;
 
@@ -115,9 +116,12 @@ void main() {
   float asphalt = smoothstep(at.y + .5, at.y - .3, abs(at.x));
   // две накатанные колеи на каждой полосе, между ними снег
   float rut = .6 + .4 * smoothstep(.25, .85, abs(sin(at.x * 1.75)));
-  vec3 c = mix(vec3(.27, .32, .45), vec3(.11, .12, .17), asphalt * rut * .85);
+  vec3 c = mix(vec3(.25, .28, .44), vec3(.055, .06, .11), asphalt * rut * .92);
   // осевая на широких улицах
   c = mix(c, vec3(.45, .46, .52), step(3., at.y) * step(abs(at.x), .07) * step(fract(at.z / 6.), .5) * .7);
+  // мокрый асфальт: под острым углом в нём видно небо
+  float graze = pow(1. - abs(normalize(cameraPosition - wp).y), 5.);
+  c = mix(c, vec3(.36, .27, .52), graze * asphalt * .65);
   gl_FragColor = vec4(hazed(c, wp), 1.);
   #include <colorspace_fragment>
 }`,
@@ -390,7 +394,7 @@ void main() {
 }
 
 /** Машины на дальних улицах: видны только фары и красные огни */
-function createTraffic(): THREE.Points {
+function createTraffic(lanes: Lane[]): THREE.Points {
   const q = random(12);
   const [from, to, look]: number[][] = [[], [], []];
   for (const r of ROADS) {
@@ -398,9 +402,13 @@ function createTraffic(): THREE.Points {
     for (let i = 1; i < r.pts.length; i++) {
       const [[ax, az], [bx, bz]] = [r.pts[i - 1], r.pts[i]];
       const len = Math.hypot(bx - ax, bz - az);
-      if (len < 45 || q() > 0.5 || !outside((ax + bx) / 2, (az + bz) / 2, len / 2)) continue;
+      if (len < 40 || q() > 0.75 || !outside((ax + bx) / 2, (az + bz) / 2, len / 2)) continue;
       const [sx, sz] = [-(bz - az) / len, (bx - ax) / len];
       const [phase, speed, dir] = [q(), 7 + q() * 5, q() > 0.5 ? 1 : -1];
+      const lane = dir * 1.6;
+      const [p0, p1] = [[ax + sx * lane, az + sz * lane], [bx + sx * lane, bz + sz * lane]];
+      const [start, end] = dir > 0 ? [p0, p1] : [p1, p0];
+      lanes.push({ ax: start[0], az: start[1], bx: end[0], bz: end[1], phase, speed });
       for (const side of [-0.6, 0.6]) {
         const off = dir * 1.6 + side;
         from.push(ax + sx * off, az + sz * off);
@@ -423,11 +431,12 @@ function createTraffic(): THREE.Points {
     vertexShader: `uniform float time; attribute vec2 from, to; attribute vec3 look; varying vec3 tone;
 void main() {
   float len = distance(from, to), k = fract(look.x + time * look.y / len);
-  vec2 q = mix(from, to, look.z > 0. ? k : 1. - k);
+  vec2 q = look.z > 0. ? mix(from, to, k) : mix(to, from, k);
   vec3 p = vec3(q.x, ${(GROUND + 0.7).toFixed(2)}, q.y);
   vec2 way = normalize(to - from) * look.z;
   vec3 go = vec3(way.x, 0., way.y);
   float front = dot(normalize(cameraPosition - p), go);
+  p += go * (front > 0. ? 2.45 : -2.45);
   tone = mix(vec3(.9, .07, .04), vec3(1., .9, .7) * 1.2, smoothstep(-.1, .1, front)) * smoothstep(0., .25, abs(front) + .08);
   vec4 m = viewMatrix * vec4(p, 1.);
   gl_PointSize = clamp(projectionMatrix[1][1] * 520. / max(-m.z, 1.), 2., 40.);
@@ -456,9 +465,14 @@ export function createCity(kit: HouseKit | null = null): THREE.Group {
   const mine: number[][] = [];
   const blocks = createBlocks(lamps.map(([x, z]) => ({ x, z })), mine);
   const roofs = createRoofs();
+  const lanes: Lane[] = [];
+  const traffic = createTraffic(lanes);
   const group = new THREE.Group();
-  group.add(createGround(), createRoads(), blocks, roofs, createTrees(), ...createGlow(lamps), createTraffic());
+  group.add(createGround(), createRoads(), blocks, roofs, createTrees(), ...createGlow(lamps), traffic, createSigns(citySigns()));
   if (kit) {
+    const cars = createCars(kit, lanes);
+    group.add(cars.group);
+    traffic.onBeforeRender = (_, __, camera) => cars.update(twinkle.value, camera.position.x, camera.position.z);
     // вместо коробок рядом встают настоящие дома: у коробки и крыши на это время нулевой размер
     const [walls, tops] = [blocks, roofs].map((m) => m.geometry.getAttribute("size") as THREE.InstancedBufferAttribute);
     const was = [Float32Array.from(walls.array), Float32Array.from(tops.array)];

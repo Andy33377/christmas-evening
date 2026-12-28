@@ -13,7 +13,7 @@ import { CORRIDOR, LAMPS, seatById, STAGE_FOCUS, toWorld, VENUE } from "@/lib/ve
 import { Snowfall } from "./app/winter";
 import { createHallScene } from "./hall-scene";
 import type { SeatVisual } from "./seat-map";
-import { loadVenue, type Tiles } from "./venue-model";
+import { loadVenue, modelUrl, type Tiles } from "./venue-model";
 import { joinHall, type Online } from "@/lib/online/client";
 import { createOthers, shakePoints } from "./others";
 import type { Janitor } from "./janitor";
@@ -494,7 +494,7 @@ export default function Hall3D({ frame: area, statuses, figures, onSeatTap, focu
     /** карта для камеры: пока её нет, камеру держат только стены и колонны */
     const loadSolid = () =>
       insist(async () => {
-        const res = await fetch(`/models/solid.bin?v=${process.env.NEXT_PUBLIC_MODELS}`);
+        const res = await fetch(modelUrl("solid.bin"));
         if (!res.ok) throw new Error("solid");
         const [{ readSolid, setSolid, unpack }, file] = await Promise.all([import("@/lib/solid"), res.arrayBuffer()]);
         if (disposed) return;

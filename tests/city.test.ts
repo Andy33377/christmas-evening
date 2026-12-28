@@ -1,4 +1,4 @@
-import { fitHouse } from "@/components/city-houses";
+import { carAt, fitHouse } from "@/components/city-houses";
 import { afterEach, describe, expect, it } from "vitest";
 import { CITY, HOUSES, ROADS, type CityHouse } from "@/lib/city";
 import { carFits, free, move, openPart, partAt, resetWalk, type Spot } from "@/lib/walk";
@@ -76,5 +76,19 @@ describe("настоящие дома вместо коробок", () => {
   it("сарай и ангар остаются коробками", () => {
     expect(fitHouse(h(3, 3, 1), 0)).toEqual([]);
     expect(fitHouse(h(60, 40, 1), 0)).toEqual([]);
+  });
+});
+
+describe("машины на дорогах", () => {
+  const lane = { ax: 0, az: 0, bx: 100, bz: 0, phase: 0, speed: 10 };
+
+  it("едет от начала полосы к концу и начинает заново", () => {
+    expect(carAt(lane, 2)).toMatchObject({ x: 20, z: 0 });
+    expect(carAt(lane, 12).x).toBeCloseTo(20);
+  });
+
+  it("смотрит передом туда, куда едет", () => {
+    expect(carAt(lane, 0).yaw).toBeCloseTo(0);
+    expect(carAt({ ...lane, bx: 0, bz: -100 }, 0).yaw).toBeCloseTo(Math.PI / 2);
   });
 });

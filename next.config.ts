@@ -2,12 +2,14 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import type { NextConfig } from "next";
 
-/** Отпечаток содержимого public/models: меняется файл — меняется адрес, и телефон не покажет старый зал с новым кодом. */
-const models = createHash("sha256");
-for (const name of readdirSync("public/models").sort()) models.update(name).update(readFileSync(`public/models/${name}`));
+/**
+ * Отпечаток каждого файла из public/models: меняется файл — меняется его адрес, и телефон не покажет старый зал с новым кодом.
+ * Остальные файлы остаются в кэше телефона: после обновления докачивается только изменённое.
+ */
+const models = Object.fromEntries(readdirSync("public/models").map((name) => [name, createHash("sha256").update(readFileSync(`public/models/${name}`)).digest("hex").slice(0, 10)]));
 
 const nextConfig: NextConfig = {
-  env: { NEXT_PUBLIC_MODELS: models.digest("hex").slice(0, 10) },
+  env: { NEXT_PUBLIC_MODELS: JSON.stringify(models) },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

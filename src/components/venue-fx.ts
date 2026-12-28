@@ -5,7 +5,7 @@ import { twinkle } from "./venue-model";
  * Вечерняя улица: лучи под фонарями в снегопаде и блики на мокрой дороге.
  * Без постобработки и второй отрисовки сцены, чтобы телефон не тормозил: по одному вызову на всё.
  */
-export type Light = { x: number; y: number; z: number };
+export type Light = { x: number; y: number; z: number; /** цвет отражения; без него тёплый свет фонаря */ color?: number };
 
 function instanced(base: THREE.BufferGeometry, at: Light[], ground: number): THREE.InstancedBufferGeometry {
   const g = new THREE.InstancedBufferGeometry();
@@ -59,27 +59,31 @@ void main() {
 /** Отражение фонаря в мокром асфальте: дрожащая дорожка от подножия к глазам */
 export function createReflections(at: Light[], ground: number): THREE.Mesh {
   const strip = new THREE.PlaneGeometry(1, 1, 1, 8).translate(0, 0.5, 0);
+  const g = instanced(strip, at, ground);
+  const tint = new THREE.Color();
+  g.setAttribute("tint", new THREE.InstancedBufferAttribute(new Float32Array(at.flatMap((l) => tint.setHex(l.color ?? 0xffd59a).toArray())), 3));
   return placed(
-    instanced(strip, at, ground),
+    g,
     additive(
-      `attribute vec3 at; varying vec2 q; varying vec3 wp; varying float far;
+      `attribute vec3 at, tint; varying vec2 q; varying vec3 wp, hue; varying float far;
 void main() {
   q = vec2(position.x * 2., position.y);
+  hue = tint;
   vec2 to = cameraPosition.xz - at.xz;
   float d = length(to);
   to /= max(d, .001);
-  float len = min(d * .75, at.y * 2.2);
+  float len = min(d * .85, at.y * 3.);
   vec2 xz = at.xz + to * position.y * len + vec2(-to.y, to.x) * position.x * (.5 + position.y * 1.1);
   wp = vec3(xz.x, 0., xz.y);
   far = smoothstep(2., 5., d) * (1. - smoothstep(55., 120., d));
   gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(wp, 1.);
 }`,
-      `uniform float time; varying vec2 q; varying vec3 wp; varying float far;
+      `uniform float time; varying vec2 q; varying vec3 wp, hue; varying float far;
 void main() {
   // рябь растянута поперёк взгляда, как на настоящей луже
   float ripple = .55 + .45 * sin(q.y * 41. + sin(wp.x * 2.7 + time * .8) * 2.) * sin(wp.z * 3.3 + wp.x * 1.9);
-  float a = pow(max(0., 1. - abs(q.x)), 2.) * smoothstep(0., .08, q.y) * pow(1. - q.y, 1.3) * ripple * far * .5;
-  gl_FragColor = vec4(vec3(1., .66, .32) * a, 1.);
+  float a = pow(max(0., 1. - abs(q.x)), 2.) * smoothstep(0., .08, q.y) * pow(1. - q.y, 1.3) * ripple * far * .8;
+  gl_FragColor = vec4(hue * a, 1.);
   #include <colorspace_fragment>
 }`,
     ),

@@ -120,6 +120,11 @@ with place(6 * 40.0, 0, 0):
         bulb((0, 2.42, 0.6), 0.09, lamp_lit)
         light("POINT", "home_lamp", STACK[-1] @ P(0, 2.35, 0.8), 40, 0xffc27a, shadow_soft_size=0.1)
 
-zone(-10, 250, -10, 10, 0, 16.0)
-light("SUN", "dusk", P(-20, 30, 20), 0.7, 0x9db8e8, P(120, 0, 0), angle=0.6)
+# машины для дорог города: после домов, в том же ряду через 40 м, передом к +x
+for i, (color, kind) in enumerate(((0x8c9298, "sedan"), (0x6d2326, "hatch"), (0x2b3a55, "suv"), (0xd9d6cc, "van"), (0x23272b, "sedan"))):
+    with place((7 + i) * 40.0, 0, 0):
+        car(color, kind, 0.55, True)
+
+zone(-10, 460, -10, 10, 0, 16.0)
+light("SUN", "dusk", P(-20, 30, 20), 0.7, 0x9db8e8, P(220, 0, 0), angle=0.6)
 finish("city", 2048, 1.28, world=(0.115, 0.15, 0.235), rays=0.8, tints=TINTS)

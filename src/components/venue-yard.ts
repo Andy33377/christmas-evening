@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { PLANS } from "@/lib/rooms";
 import { createCity, cityLamps } from "./venue-city";
 import type { HouseKit } from "./city-houses";
+import { citySigns } from "./city-signs";
 import { createBeams, createReflections, type Light } from "./venue-fx";
 import { glowTexture, twinkle } from "./venue-model";
 
@@ -27,8 +28,8 @@ void main() {
   // ранние зимние сумерки: тёплая полоса на западе, выше — синева
   vec3 d = normalize(dir);
   float up = clamp(d.y, 0., 1.);
-  vec3 c = mix(vec3(.52, .44, .5), vec3(.14, .2, .38), smoothstep(0., .28, up));
-  c = mix(c, vec3(.035, .06, .15), smoothstep(.2, .95, up));
+  vec3 c = mix(vec3(.46, .27, .48), vec3(.13, .12, .34), smoothstep(0., .28, up));
+  c = mix(c, vec3(.03, .028, .12), smoothstep(.2, .95, up));
   c += vec3(.5, .24, .08) * exp(-up * 9.) * smoothstep(.1, 1., -d.x);
   c += vec3(.16, .09, .05) * exp(-up * 8.); // зарево города
   float cloud = sin(d.x * 5. + d.z * 3. + sin(d.z * 7.) * .8) * sin(d.z * 4. - d.x * 2.);
@@ -114,7 +115,8 @@ function createLamps(): THREE.Points {
 function createShine(): THREE.Object3D[] {
   const near: Light[] = spots("lamp").map((s) => ({ x: s.x, y: s.y, z: s.z }));
   const far: Light[] = cityLamps().map(([x, z]) => ({ x, y: 6.7, z }));
-  return [createBeams([...near, ...far], -0.42), createReflections([...near, ...far], -0.36)];
+  const signs: Light[] = citySigns().map((s) => ({ x: s.x, y: s.y, z: s.z, color: s.color }));
+  return [createBeams([...near, ...far], -0.42), createReflections([...near, ...far, ...signs], -0.36)];
 }
 
 const PUFFS = 14;

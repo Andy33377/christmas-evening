@@ -14,16 +14,19 @@ const SPACING = 40; // так дома расставлены в модели
 const TYPES = [[9, 7.5, 1], [10.5, 8, 1], [8, 7, 1], [11, 8.5, 2], [9.5, 9, 1], [12, 9, 2], [12, 12, 5]] as const;
 /** секция многоэтажки: повторяется по длине дома и тянется по высоте */
 const BLOCK = 6;
+/** после домов в модели стоят машины */
+const CARS = 5;
+const SLOTS = TYPES.length + CARS;
 
 export type HouseKit = { parts: { type: number; geometry: THREE.BufferGeometry; material: THREE.Material }[]; lights: Float32Array[]; glow: THREE.Material };
 
 /** Разобрать модель по типам: у каждого своя геометрия вокруг начала координат */
 export function splitKit(root: THREE.Object3D, glow: THREE.Material): HouseKit {
   root.updateMatrixWorld(true);
-  const kit: HouseKit = { parts: [], lights: TYPES.map(() => new Float32Array(0)), glow };
-  const lights: number[][] = TYPES.map(() => []);
+  const kit: HouseKit = { parts: [], lights: [], glow };
+  const lights: number[][] = Array.from({ length: SLOTS }, () => []);
   const v = new THREE.Vector3();
-  const typeAt = (x: number) => Math.max(0, Math.min(TYPES.length - 1, Math.round(x / SPACING)));
+  const typeAt = (x: number) => Math.max(0, Math.min(SLOTS - 1, Math.round(x / SPACING)));
   root.traverse((o) => {
     if (o instanceof THREE.Points) {
       const at = o.geometry.attributes.position;
@@ -36,7 +39,7 @@ export function splitKit(root: THREE.Object3D, glow: THREE.Material): HouseKit {
       const g = o.geometry as THREE.BufferGeometry;
       const pos = g.attributes.position;
       const index = g.index;
-      const used = TYPES.map(() => ({ remap: new Map<number, number>(), from: [] as number[], tris: [] as number[] }));
+      const used = Array.from({ length: SLOTS }, () => ({ remap: new Map<number, number>(), from: [] as number[], tris: [] as number[] }));
       const n = index ? index.count : pos.count;
       for (let i = 0; i < n; i += 3) {
         const tri = [0, 1, 2].map((k) => (index ? index.getX(i + k) : i + k));
@@ -171,6 +174,45 @@ export function createNearHouses(kit: HouseKit, hide: (house: number, gone: bool
       }
       bulbs.geometry.dispose();
       bulbs.geometry = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(at, 3));
+    },
+  };
+}
+
+/** Полоса дороги, по которой ездит машина: те же числа двигают свет фар в venue-city.ts */
+export type Lane = { ax: number; az: number; bx: number; bz: number; phase: number; speed: number };
+const DRIVE = 140; // м: дальше хватает одних фар
+
+/** Где сейчас машина на своей полосе и куда смотрит */
+export function carAt(l: Lane, time: number) {
+  const len = Math.hypot(l.bx - l.ax, l.bz - l.az);
+  const k = (l.phase + (time * l.speed) / len) % 1;
+  return { x: l.ax + (l.bx - l.ax) * k, z: l.az + (l.bz - l.az) * k, yaw: Math.atan2(l.az - l.bz, l.bx - l.ax) };
+}
+
+/** Настоящие машины на дорогах рядом с игроком */
+export function createCars(kit: HouseKit, lanes: Lane[]) {
+  const group = new THREE.Group();
+  const meshes = kit.parts
+    .filter((p) => p.type >= TYPES.length)
+    .map((p) => {
+      const mesh = new THREE.InstancedMesh(p.geometry, p.material, 8);
+      mesh.count = 0;
+      mesh.frustumCulled = false;
+      group.add(mesh);
+      return { mesh, car: p.type - TYPES.length };
+    });
+  const m = new THREE.Matrix4();
+  return {
+    group,
+    update(time: number, x: number, z: number) {
+      for (const { mesh } of meshes) mesh.count = 0;
+      lanes.forEach((l, i) => {
+        const at = carAt(l, time);
+        if (Math.hypot(at.x - x, at.z - z) > DRIVE) return;
+        m.makeRotationY(at.yaw).setPosition(at.x, -0.4, at.z);
+        for (const { mesh, car } of meshes) if (car === i % CARS && mesh.count < 8) mesh.setMatrixAt(mesh.count++, m);
+      });
+      for (const { mesh } of meshes) mesh.instanceMatrix.needsUpdate = true;
     },
   };
 }
