@@ -29,7 +29,7 @@ window.shoot = async (name) => {
       if (!m) throw new Error("модель " + part + " от другого плана");
       scene.add(m.root);
       if (part === "yard") {
-        const { group } = createYardLife([]);
+        const { group } = createYardLife(null, null);
         // снег за стеклом рисует само окно, здесь остаются только небо, город и фонари
         group.traverse((o) => { if (o.isPoints && o.material.fragmentShader && !o.material.uniforms.map) o.visible = false; });
         scene.add(group);
