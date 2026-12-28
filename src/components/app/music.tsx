@@ -99,7 +99,8 @@ export function leaveHallMusic() {
 
 export function toggle() {
   haptic("tap");
-  held = false;
+  // выключил в общем зале то, что играло: включат обратно — заиграет и здесь
+  held = on && hall !== null;
   // в общем зале выключают музыку зала, а не свою: в другой раз она снова заиграет сама
   if (hall === null || !on) remember(on);
   if (hall !== null) hall = !on;
@@ -109,7 +110,7 @@ export function toggle() {
 }
 
 /** Человек выключил музыку: мотор тоже молчит */
-export const musicOff = () => !on && muted();
+export const musicOff = () => !on && (muted() || hall === false);
 export const onMusic = (w: () => void) => void watchers.add(w);
 
 /** Пока человек играет на рояле, музыка молчит. Возвращает, как её вернуть. На iPhone громкость страницам не подчиняется, поэтому пауза */

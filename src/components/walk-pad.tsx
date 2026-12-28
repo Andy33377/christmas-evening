@@ -382,9 +382,9 @@ export function WalkPad({ onInput, chair, door, desk, onWatch, lights, praying, 
             </button>
           </div>
         ) : (
-        <div className="flex items-end gap-3">
+        <div className="flex gap-3">
           {voice && (
-            <HoldButton label="Говорить: держите кнопку" onHold={voice.onTalk} className="h-17 w-17 rounded-full">
+            <HoldButton label="Говорить: держите кнопку" onHold={voice.onTalk} className="h-17 w-17 self-end rounded-full portrait:fixed portrait:right-[calc(var(--safe-right)+16px)] portrait:top-[calc(var(--safe-top)+128px)] portrait:h-13 portrait:w-13">
               <Mic aria-hidden size={26} />
             </HoldButton>
           )}
